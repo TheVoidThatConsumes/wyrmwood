@@ -378,7 +378,8 @@ Event admission is capped at 10 per listener/source IP per minute and 120 per
 listener per minute; excess events produce one `rate_limited` summary per
 window with `throttled_count`. `wyrm-health` includes
 `data.health.honeypot`, and `wyrm doctor` checks config, unit state, and the
-`0600` state file.
+`0600` state file. Full host-profile and netns enable/disable/rollback steps:
+[`docs/honeypot.md`](docs/honeypot.md).
 
 ```bash
 sudo systemctl enable --now wyrm-honeypot.service
