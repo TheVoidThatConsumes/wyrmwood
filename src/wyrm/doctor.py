@@ -254,6 +254,16 @@ def _check_services() -> list[Check]:
     return checks
 
 
+def _unit_enabled(unit: str) -> str:
+    if not which("systemctl"):
+        return "unknown"
+    try:
+        proc = run(["systemctl", "is-enabled", unit])
+        return proc.stdout.strip() or proc.stderr.strip() or "unknown"
+    except Exception as exc:
+        return f"error: {exc}"
+
+
 def _check_health_timer() -> Check:
     status, detail = _service_state("wyrm-health.timer")
     if status == "PASS":
@@ -356,6 +366,131 @@ def _check_ocelli_ca(config: Config) -> Check:
     return Check("ocelli CA", "PASS", f"sha256={digest[:16]}... mode={mode:04o}")
 
 
+def _check_vpn(config: Config) -> list[Check]:
+    from .vpn import interface_state
+
+    cfg = config.vpn
+    present, up = interface_state(cfg.interface)
+    if not cfg.enabled:
+        if present:
+            return [
+                Check(
+                    "vpn",
+                    "WARN",
+                    f"{cfg.interface} exists while vpn.enabled=false",
+                    "sudo wyrm vpn down",
+                )
+            ]
+        return [Check("vpn", "PASS", "disabled (vpn.enabled=false)")]
+
+    checks: list[Check] = []
+    wg = which("wg")
+    ip = which("ip")
+    missing = [name for name, path in (("wg", wg), ("ip", ip)) if not path]
+    checks.append(
+        Check(
+            "vpn tools",
+            "FAIL" if missing else "PASS",
+            "missing: " + ", ".join(missing) if missing else "wg, ip present",
+            "install wireguard-tools and iproute2, or set vpn.enabled=false",
+        )
+    )
+
+    key = Path(cfg.private_key_file)
+    if not key.exists():
+        checks.append(
+            Check(
+                "vpn server key",
+                "WARN",
+                "not generated yet",
+                "sudo wyrm vpn apply",
+            )
+        )
+    else:
+        try:
+            mode = stat.S_IMODE(key.stat().st_mode)
+        except OSError as exc:
+            checks.append(Check("vpn server key", "FAIL", str(exc), "check key permissions"))
+        else:
+            checks.append(
+                Check(
+                    "vpn server key",
+                    "FAIL" if mode & 0o077 else "PASS",
+                    f"{key} mode={mode:04o}",
+                    f"sudo chmod 0600 {key}",
+                )
+            )
+
+    peer_dir = Path(cfg.peer_dir)
+    if not peer_dir.exists():
+        checks.append(Check("vpn peer keys", "PASS", "no peers yet"))
+    else:
+        problems: list[str] = []
+        try:
+            dir_mode = stat.S_IMODE(peer_dir.stat().st_mode)
+        except OSError as exc:
+            problems.append(str(exc))
+        else:
+            if dir_mode & 0o077:
+                problems.append(f"dir mode={dir_mode:04o}")
+        for pattern in ("*.key", "*.json"):
+            for path in peer_dir.glob(pattern):
+                try:
+                    file_mode = stat.S_IMODE(path.stat().st_mode)
+                except OSError:
+                    continue
+                if file_mode & 0o077:
+                    problems.append(f"{path.name} mode={file_mode:04o}")
+        checks.append(
+            Check(
+                "vpn peer keys",
+                "FAIL" if problems else "PASS",
+                "; ".join(problems) if problems else "0600 keys/metadata in 0700 dir",
+                f"sudo chmod 0700 {peer_dir} && sudo chmod 0600 {peer_dir}/*.key {peer_dir}/*.json",
+            )
+        )
+
+    service = _unit_enabled("wyrm-vpn.service")
+    active_status, active_detail = _service_state("wyrm-vpn.service")
+    if active_status == "PASS":
+        checks.append(
+            Check(
+                "vpn service",
+                "PASS" if service == "enabled" else "WARN",
+                "enabled, active" if service == "enabled" else f"active but {service}; enable for boot",
+                "sudo systemctl enable wyrm-vpn.service",
+            )
+        )
+    elif service == "enabled":
+        checks.append(
+            Check(
+                "vpn service",
+                "WARN",
+                f"enabled, {active_detail}",
+                "sudo systemctl start wyrm-vpn.service",
+            )
+        )
+    else:
+        checks.append(
+            Check(
+                "vpn service",
+                "WARN",
+                f"{service}; vpn.enabled=true",
+                "sudo systemctl enable --now wyrm-vpn.service",
+            )
+        )
+
+    checks.append(
+        Check(
+            "vpn interface",
+            "PASS" if up else "WARN",
+            f"{cfg.interface} {'up' if up else 'not up'}",
+            "sudo wyrm vpn apply",
+        )
+    )
+    return checks
+
+
 def _check_outbox(config: Config) -> Check:
     if not config.outputs.ocelli_url:
         return Check("outbox", "PASS", "disabled (no Ocelli URL)")
@@ -443,6 +578,7 @@ def run_doctor(config: Config, config_path: str) -> list[Check]:
     checks.extend(_check_services())
     checks.append(_check_health_timer())
     checks.append(_check_ocelli_ca(config))
+    checks.extend(_check_vpn(config))
     checks.append(_check_capture(config))
     checks.append(_check_alerts(config))
     checks.append(_check_outbox(config))

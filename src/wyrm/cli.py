@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -28,7 +29,7 @@ from .system import (
     service_action,
     status,
 )
-from .util import is_root, which
+from .util import is_root, now_iso, which
 from .watchdog import run_watchdog
 
 
@@ -137,6 +138,12 @@ def build_parser() -> argparse.ArgumentParser:
     _add_config(vrev)
     vrev.add_argument("--name", required=True)
     vrev.add_argument("--json", action="store_true")
+    vapply = vsub.add_parser("apply", help="create/update the interface when vpn.enabled=true")
+    _add_config(vapply)
+    vapply.add_argument("--json", action="store_true")
+    vdown = vsub.add_parser("down", help="remove the WireGuard interface")
+    _add_config(vdown)
+    vdown.add_argument("--json", action="store_true")
 
     p = sub.add_parser("outbox", help="inspect or run the Ocelli delivery outbox")
     _add_config(p)
@@ -360,6 +367,40 @@ def cmd_health(args) -> int:
     return 2
 
 
+def _queue_vpn_event(
+    config: Config,
+    event: str,
+    *,
+    peer: str | None = None,
+    public_key: str | None = None,
+    reason: str | None = None,
+) -> dict:
+    from .contracts import vpn_event
+
+    if not config.outputs.ocelli_url:
+        return {"status": "disabled", "reason": "no Ocelli URL"}
+    payload = vpn_event(
+        host=config.outputs.ocelli_host or socket.gethostname(),
+        timestamp=now_iso(),
+        event=event,
+        interface=config.vpn.interface,
+        peer=peer,
+        public_key=public_key,
+        reason=reason,
+    )
+    outbox = Outbox.from_config(config)
+    try:
+        queued = outbox.enqueue_events([payload], config)
+    finally:
+        outbox.close()
+    return {"status": "queued", "id": payload["id"], "queued": queued}
+
+
+def _report_event_failure(event: dict | None) -> None:
+    if event and event.get("status") == "error":
+        print(f"wyrm: warning: VPN event not queued: {event.get('reason')}", file=sys.stderr)
+
+
 def cmd_vpn(args) -> int:
     from .vpn import get_provider
 
@@ -380,7 +421,10 @@ def cmd_vpn(args) -> int:
                 f"peers: {data['active_peer_count']} active, "
                 f"{data['revoked_peer_count']} revoked"
             )
-            print("apply: not available in this build (no interface changes)")
+            print(
+                f"state: {data['state']} (applied={str(data['applied']).lower()}, "
+                f"listening={str(data['listening']).lower()})"
+            )
         return 0
 
     if args.action == "add-peer":
@@ -391,14 +435,36 @@ def cmd_vpn(args) -> int:
                 print("wyrm: --allowed-ips is empty", file=sys.stderr)
                 return 2
         peer, created = provider.add_peer(args.name, allowed)
+        event = None
+        if created:
+            try:
+                event = _queue_vpn_event(
+                    config,
+                    "key_added",
+                    peer=peer.name,
+                    public_key=peer.public_key,
+                    reason="peer added",
+                )
+            except Exception as exc:
+                event = {"status": "error", "reason": str(exc)}
         if args.json:
-            print(json.dumps({"created": created, **peer.to_dict()}, indent=2, sort_keys=True))
+            print(
+                json.dumps(
+                    {"created": created, "event": event, **peer.to_dict()},
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
         else:
             action = "added" if created else "already exists (unchanged)"
             print(f"peer {peer.name} {action}")
             print(f"public key: {peer.public_key}")
             print(f"allowed ips: {', '.join(peer.allowed_ips)}")
             print(f"private key: {config.vpn.peer_dir}/{peer.name}.key (0600)")
+            if event:
+                detail = event.get("id") or event.get("reason", "")
+                print(f"event: {event.get('status')} {detail}".rstrip())
+        _report_event_failure(event)
         return 0
 
     if args.action == "list":
@@ -419,11 +485,24 @@ def cmd_vpn(args) -> int:
 
     if args.action == "revoke":
         peer, changed = provider.revoke_peer(args.name)
+        event = None
+        if changed and peer is not None:
+            try:
+                event = _queue_vpn_event(
+                    config,
+                    "key_revoked",
+                    peer=peer.name,
+                    public_key=peer.public_key,
+                    reason="peer revoked",
+                )
+            except Exception as exc:
+                event = {"status": "error", "reason": str(exc)}
         if args.json:
             print(
                 json.dumps(
                     {
                         "revoked": changed,
+                        "event": event,
                         "peer": peer.to_dict() if peer else None,
                     },
                     indent=2,
@@ -434,8 +513,49 @@ def cmd_vpn(args) -> int:
             print(f"no such peer: {args.name}")
         elif changed:
             print(f"peer {peer.name} revoked; private key removed")
+            if event:
+                detail = event.get("id") or event.get("reason", "")
+                print(f"event: {event.get('status')} {detail}".rstrip())
         else:
             print(f"peer {peer.name} already revoked")
+        _report_event_failure(event)
+        return 0
+
+    if args.action == "apply":
+        result = provider.apply()
+        event = None
+        if result.get("server_key_generated"):
+            try:
+                event = _queue_vpn_event(
+                    config,
+                    "key_added",
+                    reason="server key generated",
+                )
+            except Exception as exc:
+                event = {"status": "error", "reason": str(exc)}
+        result["event"] = event
+        if args.json:
+            print(json.dumps(result, indent=2, sort_keys=True))
+        else:
+            print(
+                f"vpn applied: {result['interface']} {result['address']} "
+                f"listen={result['listen_port']}, {result['peers']} peer(s)"
+            )
+            print("no routes, NAT, forwarding, DNS, or firewall rules changed")
+            if event:
+                detail = event.get("id") or event.get("reason", "")
+                print(f"event: {event.get('status')} {detail}".rstrip())
+        _report_event_failure(event)
+        return 0
+
+    if args.action == "down":
+        result = provider.down()
+        if args.json:
+            print(json.dumps(result, indent=2, sort_keys=True))
+        elif result["status"] == "down":
+            print(f"vpn down: {result['interface']} removed")
+        else:
+            print(f"vpn down: {result['interface']} already absent")
         return 0
 
     print(f"wyrm: unknown vpn action: {args.action}", file=sys.stderr)

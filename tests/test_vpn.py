@@ -3,17 +3,21 @@ from __future__ import annotations
 import json
 import os
 import socket
+import sqlite3
 import stat
 import subprocess
+import time
 
 import pytest
 
+import wyrm.vpn as vpn_mod
 from wyrm.cli import main
 from wyrm.config import Config
 from wyrm.vpn import (
     VpnError,
     WireGuardPeerStore,
     WireGuardProvider,
+    collect_vpn_health,
     generate_keypair,
 )
 
@@ -193,10 +197,10 @@ def test_no_listener_or_network_calls(tmp_path, monkeypatch):
     provider = WireGuardProvider(cfg)
     status = provider.status()
     assert status["enabled"] is True
-    assert status["state"] == "configured"
+    assert status["state"] == "down"
     assert status["listening"] is False
     assert status["applied"] is False
-    assert status["apply_supported"] is False
+    assert status["apply_supported"] is True
 
     peer, created = provider.add_peer("laptop")
     assert created is True
@@ -241,3 +245,212 @@ def test_store_can_be_used_directly(tmp_path):
     store = WireGuardPeerStore(tmp_path / "peers", "10.8.0.1/24")
     peer, created = store.add_peer("router", ["10.8.0.9/32"])
     assert created and peer.allowed_ips == ("10.8.0.9/32",)
+
+
+def test_apply_refuses_when_disabled_and_makes_no_calls(tmp_path, monkeypatch):
+    cfg = make_config(tmp_path)
+    cfg.vpn.enabled = False
+    provider = WireGuardProvider(cfg)
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("disabled VPN must not invoke ip or wg")
+
+    monkeypatch.setattr(vpn_mod.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(vpn_mod.subprocess, "run", forbidden)
+
+    with pytest.raises(VpnError, match="disabled"):
+        provider.apply()
+
+
+def test_apply_fails_closed_without_wg(tmp_path, monkeypatch):
+    cfg = make_config(tmp_path)
+    provider = WireGuardProvider(cfg)
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("missing tools must fail before any command")
+
+    monkeypatch.setattr(vpn_mod.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(
+        vpn_mod.shutil,
+        "which",
+        lambda name: "/usr/bin/ip" if name == "ip" else None,
+    )
+    monkeypatch.setattr(vpn_mod.subprocess, "run", forbidden)
+
+    with pytest.raises(VpnError, match="wireguard-tools"):
+        provider.apply()
+
+
+def test_apply_uses_explicit_ip_and_wg_without_routes(tmp_path, monkeypatch):
+    cfg = make_config(tmp_path)
+    provider = WireGuardProvider(cfg)
+    peer, _ = provider.add_peer("laptop")
+
+    calls: list[tuple[list[str], dict]] = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append((cmd, kwargs))
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(vpn_mod.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(
+        vpn_mod.shutil,
+        "which",
+        lambda name: f"/usr/bin/{name}" if name in {"wg", "ip"} else None,
+    )
+    monkeypatch.setattr(vpn_mod, "interface_state", lambda name: (False, False))
+    monkeypatch.setattr(vpn_mod.subprocess, "run", fake_run)
+
+    result = provider.apply()
+    assert result["status"] == "applied"
+    assert result["created_interface"] is True
+    assert result["server_key_generated"] is True
+    assert result["peers"] == 1
+
+    commands = [" ".join(cmd) for cmd, _ in calls]
+    assert any("ip link add dev wg0 type wireguard" in command for command in commands)
+    assert any("ip addr replace 10.8.0.1/24 dev wg0" in command for command in commands)
+    assert any("wg setconf wg0 /dev/stdin" in command for command in commands)
+    assert any("ip link set dev wg0 up" in command for command in commands)
+
+    flattened = " ".join(commands).lower()
+    for forbidden in ("route", "iptables", "nft", "sysctl", "wg-quick", "resolv"):
+        assert forbidden not in flattened
+
+    private_key = (tmp_path / "server.key").read_text(encoding="ascii").strip()
+    for cmd, _ in calls:
+        assert private_key not in " ".join(cmd)
+    wg_calls = [(cmd, kwargs) for cmd, kwargs in calls if cmd[0].endswith("/wg")]
+    assert len(wg_calls) == 1
+    assert private_key in wg_calls[0][1]["input"]
+    assert peer.public_key in wg_calls[0][1]["input"]
+    assert "ListenPort = 51820" in wg_calls[0][1]["input"]
+
+    second = provider.apply()
+    assert second["server_key_generated"] is False
+
+
+def test_down_removes_only_wireguard_interface(tmp_path, monkeypatch):
+    cfg = make_config(tmp_path)
+    provider = WireGuardProvider(cfg)
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        if "-d" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, "wireguard", "")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(vpn_mod.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(vpn_mod.shutil, "which", lambda name: "/usr/bin/ip" if name == "ip" else None)
+    monkeypatch.setattr(vpn_mod, "interface_state", lambda name: (True, True))
+    monkeypatch.setattr(vpn_mod.subprocess, "run", fake_run)
+
+    assert provider.down()["status"] == "down"
+    assert ["/usr/bin/ip", "link", "del", "dev", "wg0"] in calls
+
+
+def test_down_refuses_non_wireguard_interface(tmp_path, monkeypatch):
+    cfg = make_config(tmp_path)
+    provider = WireGuardProvider(cfg)
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, "ether", "")
+
+    monkeypatch.setattr(vpn_mod.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(vpn_mod.shutil, "which", lambda name: "/usr/bin/ip" if name == "ip" else None)
+    monkeypatch.setattr(vpn_mod, "interface_state", lambda name: (True, True))
+    monkeypatch.setattr(vpn_mod.subprocess, "run", fake_run)
+
+    with pytest.raises(VpnError, match="not a WireGuard"):
+        provider.down()
+    assert not any("del" in cmd for cmd in calls)
+
+
+def test_health_vpn_none_when_disabled(tmp_path):
+    cfg = make_config(tmp_path)
+    cfg.vpn.enabled = False
+    assert collect_vpn_health(cfg) is None
+
+
+def test_health_vpn_reports_down_when_enabled_but_not_applied(tmp_path, monkeypatch):
+    cfg = make_config(tmp_path)
+    monkeypatch.setattr(vpn_mod, "interface_state", lambda name: (False, False))
+    monkeypatch.setattr(vpn_mod.shutil, "which", lambda name: None)
+
+    health = collect_vpn_health(cfg)
+    assert health is not None
+    assert health["state"] == "down"
+    assert health["listening"] is False
+    assert health["wg_available"] is False
+    assert health["peer_count"] == 0
+
+
+def test_health_vpn_reports_connected_peer(tmp_path, monkeypatch):
+    cfg = make_config(tmp_path)
+    cfg.vpn.enabled = True
+    provider = WireGuardProvider(cfg)
+    peer, _ = provider.add_peer("laptop")
+
+    monkeypatch.setattr(vpn_mod, "interface_state", lambda name: (True, True))
+    monkeypatch.setattr(
+        vpn_mod.shutil,
+        "which",
+        lambda name: "/usr/bin/wg" if name == "wg" else None,
+    )
+    handshake = int(time.time()) - 10
+    dump = (
+        "server-private\t server-public\t51820\toff\n"
+        f"{peer.public_key}\t(none)\t203.0.113.9:5555\t"
+        f"{peer.allowed_ips[0]}\t{handshake}\t0\t0\toff\n"
+    )
+    monkeypatch.setattr(
+        vpn_mod,
+        "_run",
+        lambda cmd, input_text=None: subprocess.CompletedProcess(cmd, 0, dump, ""),
+    )
+
+    health = collect_vpn_health(cfg)
+    assert health is not None
+    assert health["state"] == "up"
+    assert health["listening"] is True
+    assert health["peer_count"] == 1
+    assert health["connected_peer_count"] == 1
+    assert health["peers"][0]["name"] == "laptop"
+    assert health["query_error"] is None
+    assert "server-private" not in json.dumps(health)
+
+
+def test_lifecycle_events_are_queued_in_outbox(tmp_path, capsys):
+    cfg = make_config(tmp_path)
+    cfg.vpn.enabled = False
+    cfg.outputs.ocelli_url = "https://127.0.0.1:8443"
+    cfg.outputs.ocelli_host = "sensor-1"
+    path = cfg.save(tmp_path / "config.json")
+
+    assert main(["--config", str(path), "vpn", "add-peer", "--name", "laptop", "--json"]) == 0
+    added = json.loads(capsys.readouterr().out)
+    assert added["event"]["status"] == "queued"
+    private_key = (tmp_path / "peers" / "laptop.key").read_text(encoding="ascii").strip()
+
+    assert main(["--config", str(path), "vpn", "revoke", "--name", "laptop", "--json"]) == 0
+    revoked = json.loads(capsys.readouterr().out)
+    assert revoked["event"]["status"] == "queued"
+
+    conn = sqlite3.connect(str(tmp_path / "state" / "outbox.db"))
+    try:
+        rows = [json.loads(row[0]) for row in conn.execute("SELECT payload FROM outbox")]
+    finally:
+        conn.close()
+    by_event = {row["data"]["vpn"]["event"]: row for row in rows}
+    assert set(by_event) == {"key_added", "key_revoked"}
+    for payload in rows:
+        assert payload["source"] == "wyrm-vpn"
+        assert payload["event_type"] == "alert"
+        assert payload["data"]["alert"]["category"] == "vpn"
+        assert isinstance(payload["data"]["alert"]["severity"], int)
+        assert private_key not in json.dumps(payload)
+    assert by_event["key_added"]["data"]["vpn"]["peer"] == "laptop"
+    assert by_event["key_revoked"]["data"]["vpn"]["peer"] == "laptop"

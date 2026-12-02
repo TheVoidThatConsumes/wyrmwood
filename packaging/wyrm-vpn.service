@@ -1,0 +1,24 @@
+[Unit]
+Description=wyrm: opt-in WireGuard VPN
+Documentation=man:wg(8)
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/wyrm/config.json
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=root
+Group=root
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+Environment=PYTHONDONTWRITEBYTECODE=1
+TimeoutStartSec=30
+TimeoutStopSec=20
+ExecStart=/opt/wyrm/venv/bin/wyrm --config /etc/wyrm/config.json vpn apply
+ExecStop=/opt/wyrm/venv/bin/wyrm --config /etc/wyrm/config.json vpn down
+
+[Install]
+WantedBy=multi-user.target

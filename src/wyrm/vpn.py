@@ -1,12 +1,14 @@
 """WireGuard provider and peer lifecycle store.
 
-M3.1 is configuration-only. Nothing in this module creates a network
-interface, opens a listener, changes routes/firewall state, or invokes ``wg``.
-The feature stays disabled until an explicit apply path (M3.2) is enabled.
+Nothing here runs unless ``vpn.enabled=true`` and an operator explicitly calls
+``wyrm vpn apply`` (or starts the opt-in unit). Apply uses explicit ``ip`` and
+``wg`` operations only: no ``wg-quick``, routes, NAT, forwarding, DNS, firewall,
+or default-interface changes.
 
 Private keys are generated locally and written once to ``0600`` files inside a
 ``0700`` peer directory. They are never returned by the public API, printed,
-placed in metadata, passed on a command line, or sent to Ocelli.
+placed in metadata, passed on a command line, or sent to Ocelli. The WireGuard
+config is fed to ``wg setconf`` over stdin, not argv.
 """
 from __future__ import annotations
 
@@ -17,7 +19,9 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import tempfile
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -30,6 +34,7 @@ from .config import Config
 from .contracts import public_key_fingerprint
 
 PEER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$")
+VPN_CONNECTED_WITHIN_SECONDS = 180
 
 
 class VpnError(ValueError):
@@ -66,6 +71,52 @@ def _validate_name(name: str) -> str:
             "or dash; it must start with a letter or digit"
         )
     return name
+
+
+def _valid_key(value: str) -> bool:
+    try:
+        return len(base64.b64decode(value, validate=True)) == 32
+    except (ValueError, TypeError):
+        return False
+
+
+def interface_state(name: str) -> tuple[bool, bool]:
+    """Return (present, up) using sysfs; no subprocess or netlink access."""
+    base = Path("/sys/class/net") / name
+    try:
+        if not base.exists():
+            return False, False
+        flags = int((base / "flags").read_text(encoding="ascii").strip(), 16)
+    except OSError:
+        return True, False
+    return True, bool(flags & 1)
+
+
+def _run(cmd: list[str], *, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
+    """Run one explicit command and convert failures into VpnError.
+
+    ``input_text`` is never included in the error message. This is how the
+    WireGuard private key reaches ``wg setconf`` without appearing in argv.
+    """
+    try:
+        proc = subprocess.run(
+            cmd,
+            input=input_text,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise VpnError(f"{cmd[0]} failed: {exc}") from exc
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()
+        raise VpnError(f"{cmd[0]} failed: {detail or 'exit ' + str(proc.returncode)}")
+    return proc
+
+
+def _is_wireguard_interface(ip: str, name: str) -> bool:
+    proc = _run([ip, "-d", "link", "show", "dev", name])
+    return "wireguard" in proc.stdout.lower()
 
 
 @dataclass(frozen=True)
@@ -375,6 +426,12 @@ class VpnProvider:
     def revoke_peer(self, name: str) -> tuple[Peer | None, bool]:
         raise NotImplementedError
 
+    def apply(self) -> dict:
+        raise NotImplementedError
+
+    def down(self) -> dict:
+        raise NotImplementedError
+
 
 class WireGuardProvider(VpnProvider):
     engine = "wireguard"
@@ -384,6 +441,7 @@ class WireGuardProvider(VpnProvider):
         peers, errors = self.store._iter_peers()
         active = [peer for peer in peers if peer.active]
         revoked = len(peers) - len(active)
+        present, up = interface_state(cfg.interface)
         peer_dir_mode = None
         peer_dir_secure = False
         if self.store.peer_dir.exists():
@@ -393,16 +451,25 @@ class WireGuardProvider(VpnProvider):
             except OSError:
                 pass
         server_key = Path(cfg.private_key_file)
+        if not cfg.enabled:
+            state = "disabled"
+        elif up:
+            state = "up"
+        else:
+            state = "down"
         return {
             "enabled": cfg.enabled,
             "engine": self.engine,
             "interface": cfg.interface,
             "address": cfg.address,
             "listen_port": cfg.listen_port,
-            "state": "disabled" if not cfg.enabled else "configured",
-            "listening": False,
-            "applied": False,
-            "apply_supported": False,
+            "state": state,
+            "listening": up,
+            "applied": present,
+            "apply_supported": True,
+            "interface_present": present,
+            "interface_up": up,
+            "leftover": (not cfg.enabled) and present,
             "wg_available": shutil.which("wg") is not None,
             "server_key_present": server_key.exists(),
             "server_key_mode": (
@@ -417,6 +484,146 @@ class WireGuardProvider(VpnProvider):
             "metadata_errors": errors,
         }
 
+    def _ensure_server_key(self) -> tuple[str, bool]:
+        cfg = self.config.vpn
+        path = Path(cfg.private_key_file)
+        if path.exists():
+            mode = stat.S_IMODE(path.stat().st_mode)
+            if mode & 0o077:
+                raise VpnError(
+                    f"server private key permissions are too open ({mode:04o}): {path}; "
+                    "chmod 0600"
+                )
+            key = path.read_text(encoding="ascii").strip()
+            if not _valid_key(key):
+                raise VpnError(f"server private key is not a valid WireGuard key: {path}")
+            return key, False
+
+        path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+        private_key, _ = generate_keypair()
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        try:
+            fd = os.open(path, flags, 0o600)
+        except FileExistsError:
+            # Another apply won the race; use the key it wrote.
+            return self._ensure_server_key()
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="ascii") as fh:
+                fh.write(private_key)
+                fh.write("\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+        except Exception:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            try:
+                path.unlink()
+            except OSError:
+                pass
+            raise
+        os.chmod(path, 0o600)
+        return private_key, True
+
+    def _render_config(self, server_key: str, peers: Iterable[Peer]) -> str:
+        cfg = self.config.vpn
+        lines = [
+            "[Interface]",
+            f"PrivateKey = {server_key}",
+            f"ListenPort = {cfg.listen_port}",
+            "",
+        ]
+        for peer in peers:
+            if not peer.active:
+                continue
+            lines.append("[Peer]")
+            lines.append(f"PublicKey = {peer.public_key}")
+            if peer.allowed_ips:
+                lines.append("AllowedIPs = " + ", ".join(peer.allowed_ips))
+            lines.append("")
+        return "\n".join(lines)
+
+    def apply(self) -> dict:
+        cfg = self.config.vpn
+        if not cfg.enabled:
+            raise VpnError("VPN is disabled; set vpn.enabled=true first")
+        if os.geteuid() != 0:
+            raise VpnError("vpn apply requires root (CAP_NET_ADMIN)")
+        wg = shutil.which("wg")
+        ip = shutil.which("ip")
+        if not wg or not ip:
+            raise VpnError(
+                "vpn apply requires wireguard-tools (wg) and iproute2 (ip); "
+                "install them or keep vpn.enabled=false"
+            )
+
+        self.store._ensure_dir()
+        server_key, key_generated = self._ensure_server_key()
+        peers = self.store.list_peers()
+        present, _ = interface_state(cfg.interface)
+        created = False
+        try:
+            if present:
+                if not _is_wireguard_interface(ip, cfg.interface):
+                    raise VpnError(
+                        f"refusing to apply: {cfg.interface} exists and is not a WireGuard interface"
+                    )
+            else:
+                _run([ip, "link", "add", "dev", cfg.interface, "type", "wireguard"])
+                created = True
+            # Connected-subnet address only. No route, NAT, forwarding, DNS, or
+            # firewall commands are issued.
+            _run([ip, "addr", "replace", cfg.address, "dev", cfg.interface])
+            _run(
+                [wg, "setconf", cfg.interface, "/dev/stdin"],
+                input_text=self._render_config(server_key, peers),
+            )
+            _run([ip, "link", "set", "dev", cfg.interface, "up"])
+        except Exception:
+            if created:
+                try:
+                    subprocess.run(
+                        [ip, "link", "del", "dev", cfg.interface],
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                    )
+                except Exception:
+                    pass
+            raise
+
+        return {
+            "status": "applied",
+            "engine": self.engine,
+            "interface": cfg.interface,
+            "address": cfg.address,
+            "listen_port": cfg.listen_port,
+            "peers": len(peers),
+            "created_interface": created,
+            "server_key_generated": key_generated,
+        }
+
+    def down(self) -> dict:
+        cfg = self.config.vpn
+        if os.geteuid() != 0:
+            raise VpnError("vpn down requires root (CAP_NET_ADMIN)")
+        ip = shutil.which("ip")
+        if not ip:
+            raise VpnError("vpn down requires iproute2 (ip)")
+        present, _ = interface_state(cfg.interface)
+        if not present:
+            return {"status": "absent", "interface": cfg.interface}
+        if not _is_wireguard_interface(ip, cfg.interface):
+            raise VpnError(
+                f"refusing to delete {cfg.interface}: it is not a WireGuard interface"
+            )
+        _run([ip, "link", "del", "dev", cfg.interface])
+        return {"status": "down", "interface": cfg.interface}
+
     def add_peer(self, name: str, allowed_ips: Iterable[str] | None = None) -> tuple[Peer, bool]:
         return self.store.add_peer(name, allowed_ips)
 
@@ -425,6 +632,104 @@ class WireGuardProvider(VpnProvider):
 
     def revoke_peer(self, name: str) -> tuple[Peer | None, bool]:
         return self.store.revoke_peer(name)
+
+
+def collect_vpn_health(config: Config) -> dict | None:
+    """Read-only VPN health for the heartbeat; None when disabled."""
+    cfg = config.vpn
+    if not cfg.enabled:
+        return None
+
+    present, up = interface_state(cfg.interface)
+    wg = shutil.which("wg")
+    wg_peers: dict[str, dict] = {}
+    query_error = None
+    if wg and present:
+        try:
+            proc = _run([wg, "show", cfg.interface, "dump"])
+        except VpnError as exc:
+            query_error = str(exc)
+        else:
+            # The first dump line contains the server private key. Skip it and
+            # never expose that field.
+            for line in proc.stdout.splitlines()[1:]:
+                parts = line.split("\t")
+                if len(parts) < 8:
+                    continue
+                public_key = parts[0]
+                endpoint = None if parts[2] in {"", "(none)"} else parts[2]
+                allowed = [ip for ip in parts[3].split(",") if ip]
+                try:
+                    handshake = int(parts[4] or 0)
+                except ValueError:
+                    handshake = 0
+                wg_peers[public_key] = {
+                    "endpoint": endpoint,
+                    "allowed_ips": allowed,
+                    "latest_handshake": handshake,
+                }
+
+    store_peers: list[Peer] = []
+    store_error = None
+    try:
+        store_peers = WireGuardPeerStore(cfg.peer_dir, cfg.address).list_peers()
+    except (VpnError, OSError) as exc:
+        store_error = str(exc)
+
+    now = int(time.time())
+    rows: list[dict] = []
+    ages: list[int] = []
+    seen: set[str] = set()
+    for peer in store_peers:
+        seen.add(peer.public_key)
+        live = wg_peers.get(peer.public_key, {})
+        handshake = live.get("latest_handshake", 0)
+        age = max(0, now - handshake) if handshake else None
+        if age is not None:
+            ages.append(age)
+        rows.append(
+            {
+                "name": peer.name,
+                "public_key_fingerprint": peer.fingerprint,
+                "connected": age is not None and age <= VPN_CONNECTED_WITHIN_SECONDS,
+                "latest_handshake_age_s": age,
+                "endpoint": live.get("endpoint"),
+                "allowed_ips": list(peer.allowed_ips),
+            }
+        )
+    for public_key, live in wg_peers.items():
+        if public_key in seen:
+            continue
+        handshake = live["latest_handshake"]
+        age = max(0, now - handshake) if handshake else None
+        if age is not None:
+            ages.append(age)
+        rows.append(
+            {
+                "name": None,
+                "public_key_fingerprint": public_key_fingerprint(public_key),
+                "connected": age is not None and age <= VPN_CONNECTED_WITHIN_SECONDS,
+                "latest_handshake_age_s": age,
+                "endpoint": live["endpoint"],
+                "allowed_ips": live["allowed_ips"],
+            }
+        )
+    rows.sort(key=lambda row: (row["name"] or "", row["public_key_fingerprint"]))
+
+    return {
+        "enabled": True,
+        "engine": "wireguard",
+        "interface": cfg.interface,
+        "state": "up" if up else "down",
+        "listening": up,
+        "wg_available": wg is not None,
+        "peer_count": len(rows),
+        "connected_peer_count": sum(1 for row in rows if row["connected"]),
+        "last_handshake_age_s": min(ages) if ages else None,
+        "query_error": query_error,
+        "store_error": store_error,
+        "peers": rows,
+    }
 
 
 def get_provider(config: Config) -> VpnProvider:

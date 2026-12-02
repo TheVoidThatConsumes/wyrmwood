@@ -21,6 +21,7 @@ from .contracts import (
 )
 from .outbox import Outbox
 from .util import run, which
+from .vpn import collect_vpn_health
 
 
 def _service_state(unit: str) -> str:
@@ -100,6 +101,7 @@ def collect_health(config: Config) -> dict:
     detector_state = _service_state("wyrm-detector.service")
     monitor, channel = _monitor_state(config)
     spool = _spool_state(config)
+    vpn_state = collect_vpn_health(config)
 
     if config.outputs.ocelli_url:
         outbox = Outbox.from_config(config)
@@ -141,6 +143,10 @@ def collect_health(config: Config) -> dict:
     elif spool["backlog_pcaps"] > 10:
         status, severity = "degraded", "warning"
         reasons.append("pcap backlog")
+    if vpn_state is not None and vpn_state["state"] != "up":
+        status = "degraded" if status == "ok" else status
+        severity = "warning" if severity == "info" else severity
+        reasons.append("vpn down")
     if sink["blocked"]:
         status, severity = "critical", "critical"
         reasons.append("outbox blocked")
@@ -163,7 +169,7 @@ def collect_health(config: Config) -> dict:
             "last_processed_age_s": spool["last_processed_age_s"],
             "backlog_pcaps": spool["backlog_pcaps"],
         },
-        "vpn": None,
+        "vpn": vpn_state,
         "honeypot": None,
         "disk": {
             "free_bytes": free_bytes,

@@ -127,6 +127,8 @@ install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-detector.service /etc/systemd/syste
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-outbox.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-health.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-health.timer /etc/systemd/system/
+# Installed but deliberately not enabled. WireGuard is opt-in via vpn.enabled.
+install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-vpn.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-monitor.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-monitor.timer /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-retention.service /etc/systemd/system/
