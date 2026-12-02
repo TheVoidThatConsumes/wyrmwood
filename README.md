@@ -105,8 +105,7 @@ tcpdump -y IEEE802_11_RADIO  →  rotating pcap spool
 Scapy parser  →  sliding-window detector  →  alerts.jsonl
         │
         ├── wyrm alerts / report
-        ├── optional webhook / SIEM forwarding
-        └── optional EveBox (separate output file)
+        └── JSONL consumers (jq, SIEM shipper, etc.)
 ```
 
 - **Capture** runs as the `wyrm` user with `CAP_NET_RAW` + `CAP_NET_ADMIN`.
@@ -200,6 +199,15 @@ control.
 - No 802.11w/PMF bypass or decryption.
 - Alert quality depends on thresholds and your environment; tune them.
 - The live test requires `aireplay-ng` and root.
+- No built-in webhook/SIEM forwarding or web UI yet; alerts are JSONL.
+
+## Roadmap
+
+- channel hopping / multi-adapter support
+- EVE-compatible output and optional EveBox dashboard
+- webhook / syslog / Elastic forwarding
+- richer detection: PMF/802.11w, rogue-AP allowlists by SSID, association floods
+- packaged `.deb` / container image for the parser
 
 ## License
 
