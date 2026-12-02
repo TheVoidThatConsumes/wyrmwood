@@ -2,11 +2,29 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 DEFAULT_CONFIG_PATH = "/etc/wyrm/config.json"
+_IFACE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,32}$")
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _is_http_url(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    parsed = urlparse(value)
+    return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
 
 
 def _known(cls: type, data: dict[str, Any]) -> dict[str, Any]:
@@ -96,6 +114,116 @@ class Config:
             outputs=OutputConfig(**_known(OutputConfig, data.get("outputs", {}))),
         )
 
+    def validate(self) -> None:
+        """Reject configs that can break capture or cause alert floods."""
+        errors: list[str] = []
+
+        def check(condition: bool, message: str) -> None:
+            if not condition:
+                errors.append(message)
+
+        check(
+            isinstance(self.interface, str)
+            and bool(_IFACE_RE.fullmatch(self.interface)),
+            f"interface must match {_IFACE_RE.pattern}",
+        )
+        check(
+            self.channel is None
+            or (_is_int(self.channel) and 1 <= self.channel <= 233),
+            "channel must be null or an integer 1..233",
+        )
+        check(isinstance(self.spool_dir, str) and bool(self.spool_dir), "spool_dir is required")
+        check(isinstance(self.alert_file, str) and bool(self.alert_file), "alert_file is required")
+
+        cap = self.capture
+        check(
+            isinstance(cap.interfaces, list)
+            and all(isinstance(i, str) and _IFACE_RE.fullmatch(i) for i in cap.interfaces),
+            "capture.interfaces must be a list of interface names",
+        )
+        check(
+            _is_int(cap.rotate_seconds) and 1 <= cap.rotate_seconds <= 86400,
+            "capture.rotate_seconds must be 1..86400",
+        )
+        check(
+            _is_int(cap.settle_seconds) and 0 <= cap.settle_seconds <= 3600,
+            "capture.settle_seconds must be 0..3600",
+        )
+        check(
+            _is_int(cap.hop_seconds) and 1 <= cap.hop_seconds <= 3600,
+            "capture.hop_seconds must be 1..3600",
+        )
+        check(
+            isinstance(cap.hop_channels, list)
+            and all(_is_int(c) and 1 <= c <= 233 for c in cap.hop_channels),
+            "capture.hop_channels must be a list of channels 1..233",
+        )
+
+        det = self.detection
+        check(
+            _is_int(det.window_seconds) and 1 <= det.window_seconds <= 3600,
+            "detection.window_seconds must be 1..3600",
+        )
+        for name in (
+            "deauth_threshold",
+            "disassoc_threshold",
+            "assoc_threshold",
+            "auth_threshold",
+            "probe_threshold",
+            "beacon_threshold",
+        ):
+            value = getattr(det, name)
+            check(
+                _is_int(value) and 1 <= value <= 1_000_000,
+                f"detection.{name} must be 1..1000000",
+            )
+        check(isinstance(det.emit_single, bool), "detection.emit_single must be boolean")
+        check(isinstance(det.require_pmf, bool), "detection.require_pmf must be boolean")
+        check(
+            isinstance(det.rogue_ap_allowlist, list)
+            and all(isinstance(m, str) for m in det.rogue_ap_allowlist),
+            "detection.rogue_ap_allowlist must be a list of MAC strings",
+        )
+
+        ret = self.retention
+        check(_is_int(ret.pcap_days) and 0 <= ret.pcap_days <= 3650, "retention.pcap_days must be 0..3650")
+        check(_is_int(ret.alert_days) and 0 <= ret.alert_days <= 3650, "retention.alert_days must be 0..3650")
+
+        out = self.outputs
+        if out.eve_file is not None:
+            check(isinstance(out.eve_file, str) and bool(out.eve_file), "outputs.eve_file must be a path")
+        if out.webhook_url:
+            check(_is_http_url(out.webhook_url), "outputs.webhook_url must be http(s)")
+        check(_is_number(out.webhook_timeout) and 1 <= out.webhook_timeout <= 120, "outputs.webhook_timeout must be 1..120")
+        if out.syslog_address:
+            check(isinstance(out.syslog_address, str), "outputs.syslog_address must be a string")
+            check(_is_int(out.syslog_port) and 1 <= out.syslog_port <= 65535, "outputs.syslog_port must be 1..65535")
+            check(out.syslog_protocol in {"udp", "tcp"}, "outputs.syslog_protocol must be udp or tcp")
+        if out.elastic_url:
+            check(_is_http_url(out.elastic_url), "outputs.elastic_url must be http(s)")
+            check(
+                isinstance(out.elastic_index, str)
+                and bool(re.fullmatch(r"[A-Za-z0-9._-]+", out.elastic_index)),
+                "outputs.elastic_index must contain only letters, digits, dot, underscore or dash",
+            )
+        if out.ocelli_url:
+            check(_is_http_url(out.ocelli_url), "outputs.ocelli_url must be http(s)")
+        check(isinstance(out.ocelli_verify_tls, bool), "outputs.ocelli_verify_tls must be boolean")
+        check(
+            bool(out.ocelli_cert) == bool(out.ocelli_key),
+            "outputs.ocelli_cert and outputs.ocelli_key must be set together",
+        )
+        for name in ("ocelli_token", "ocelli_ca", "ocelli_cert", "ocelli_key", "ocelli_host"):
+            value = getattr(out, name)
+            check(value is None or isinstance(value, str), f"outputs.{name} must be a string or null")
+        check(
+            out.elastic_api_key is None or isinstance(out.elastic_api_key, str),
+            "outputs.elastic_api_key must be a string or null",
+        )
+
+        if errors:
+            raise ValueError("invalid config: " + "; ".join(errors))
+
     @classmethod
     def load(cls, path: str | os.PathLike[str] = DEFAULT_CONFIG_PATH) -> "Config":
         p = Path(path)
@@ -107,9 +235,12 @@ class Config:
             data = json.load(fh)
         if not isinstance(data, dict):
             raise ValueError(f"config must be a JSON object: {p}")
-        return cls.from_dict(data)
+        config = cls.from_dict(data)
+        config.validate()
+        return config
 
     def save(self, path: str | os.PathLike[str] = DEFAULT_CONFIG_PATH) -> Path:
+        self.validate()
         p = Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_name(p.name + ".tmp")

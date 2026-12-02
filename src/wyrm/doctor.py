@@ -81,6 +81,28 @@ def _check_monitor(config: Config) -> Check:
     return Check("monitor mode", "PASS", f"monitor mode, channel {channel or '?'}")
 
 
+def _check_link(config: Config) -> Check:
+    try:
+        proc = run(["ip", "-brief", "link", "show", "dev", config.interface])
+    except Exception as exc:
+        return Check("link state", "FAIL", f"ip failed: {exc}", "check the adapter")
+    if proc.returncode != 0:
+        return Check(
+            "link state",
+            "FAIL",
+            proc.stderr.strip() or "interface not found",
+            "plug the adapter in",
+        )
+    if "UP" not in proc.stdout.split():
+        return Check(
+            "link state",
+            "FAIL",
+            f"interface is DOWN ({proc.stdout.strip()})",
+            "sudo wyrm ensure-monitor",
+        )
+    return Check("link state", "PASS", "interface is UP")
+
+
 def _check_monitor_support(config: Config) -> Check:
     if not which("iw"):
         return Check("monitor support", "FAIL", "iw not installed", "sudo apt install iw")
@@ -306,6 +328,7 @@ def run_doctor(config: Config, config_path: str) -> list[Check]:
     checks: list[Check] = [
         _check_config(config, config_path),
         _check_interface(config),
+        _check_link(config),
         _check_monitor_support(config),
         _check_monitor(config),
         _check_networkmanager(config),

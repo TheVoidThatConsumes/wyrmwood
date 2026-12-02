@@ -6,6 +6,7 @@ import socket
 import ssl
 from logging.handlers import SysLogHandler
 from typing import Iterable
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from .alerts import append_jsonl
@@ -114,6 +115,9 @@ def _post_json(
     headers: dict[str, str] | None = None,
     context: ssl.SSLContext | None = None,
 ) -> dict:
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError(f"refusing non-HTTP sink URL: {url!r}")
     body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
     req = Request(
         url,
@@ -121,7 +125,9 @@ def _post_json(
         headers={"Content-Type": "application/json", **(headers or {})},
         method="POST",
     )
-    with urlopen(req, timeout=timeout, context=context) as resp:
+    # Scheme is validated above; only http(s) URLs reach urlopen.
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
+    with urlopen(req, timeout=timeout, context=context) as resp:  # nosec B310
         raw = resp.read()
         if not raw:
             return {}
@@ -165,6 +171,8 @@ def _emit_syslog(alerts: list[Alert], cfg: OutputConfig) -> int:
         return 0
     socktype = socket.SOCK_STREAM if cfg.syslog_protocol.lower() == "tcp" else socket.SOCK_DGRAM
     handler = SysLogHandler(address=(cfg.syslog_address, cfg.syslog_port), socktype=socktype)
+    if getattr(handler, "socket", None) is not None:
+        handler.socket.settimeout(2.0)
     logger = logging.getLogger("wyrm.syslog")
     logger.setLevel(logging.INFO)
     logger.propagate = False
@@ -188,7 +196,11 @@ def _emit_elastic(alerts: list[Alert], cfg: OutputConfig) -> int:
     index = cfg.elastic_index.strip("/") or "wyrm-alerts"
     sent = 0
     for alert in alerts:
-        _post_json(f"{base}/{index}/_doc", alert.to_dict(), headers=headers)
+        try:
+            _post_json(f"{base}/{index}/_doc", alert.to_dict(), headers=headers)
+        except Exception as exc:
+            LOG.warning("elastic document failed: %s", exc)
+            continue
         sent += 1
     return sent
 

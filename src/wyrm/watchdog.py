@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 from pathlib import Path
 
@@ -14,6 +15,13 @@ from .util import now_iso
 LOG = logging.getLogger("wyrm.watchdog")
 
 
+def _safe_mtime(path: Path) -> float:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
 def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
     spool = Path(config.spool_dir)
     if not spool.exists():
@@ -21,7 +29,7 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
 
     files = sorted(
         list(spool.glob("*.pcap")) + list(spool.glob("*.cap")),
-        key=lambda p: p.stat().st_mtime,
+        key=_safe_mtime,
     )
     if not files:
         return 0, 0
@@ -35,7 +43,7 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
         if done.exists():
             continue
 
-        age = time.time() - pcap.stat().st_mtime
+        age = time.time() - _safe_mtime(pcap)
         if not force:
             # tcpdump is still writing the newest file. Wait for rotation.
             if pcap == newest and age < config.capture.rotate_seconds:
@@ -55,7 +63,7 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
 
         written = append_alerts(alerts, config.alert_file)
         sink_results = emit(alerts, config)
-        done.write_text(
+        payload = (
             json.dumps(
                 {
                     "processed_at": now_iso(),
@@ -65,9 +73,11 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
                 },
                 sort_keys=True,
             )
-            + "\n",
-            encoding="utf-8",
+            + "\n"
         )
+        tmp = done.with_name(done.name + ".tmp")
+        tmp.write_text(payload, encoding="utf-8")
+        os.replace(tmp, done)
         processed += 1
         total_alerts += written
         LOG.info("%s: %d alert(s) sinks=%s", pcap.name, written, sink_results)
@@ -93,7 +103,10 @@ def run_watchdog(config: Config, *, interval: float = 2.0, once: bool = False) -
     )
     try:
         while True:
-            process_once(config)
+            try:
+                process_once(config)
+            except Exception:
+                LOG.exception("watchdog pass failed; retrying")
             time.sleep(interval)
     except KeyboardInterrupt:
         LOG.info("stopping")

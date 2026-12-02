@@ -6,18 +6,29 @@ set -euo pipefail
 
 IFACE="${WYRM_INTERFACE:-wlan1}"
 CHANNEL="${WYRM_CHANNEL:-6}"
+ALLOW_DEFAULT=0
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --interface) IFACE="${2:?missing value}"; shift 2 ;;
     --channel)   CHANNEL="${2:?missing value}"; shift 2 ;;
+    --allow-default-interface) ALLOW_DEFAULT=1; shift ;;
     -h|--help)
-      echo "usage: sudo $0 [--interface wlan1] [--channel 6]"
+      echo "usage: sudo $0 [--interface wlan1] [--channel 6] [--allow-default-interface]"
       exit 0
       ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
+
+if ! [[ "$IFACE" =~ ^[A-Za-z0-9_.:-]{1,32}$ ]]; then
+  echo "wyrm: invalid interface name: $IFACE" >&2
+  exit 2
+fi
+if ! [[ "$CHANNEL" =~ ^[0-9]+$ ]] || [ "$CHANNEL" -lt 1 ] || [ "$CHANNEL" -gt 233 ]; then
+  echo "wyrm: channel must be 1..233" >&2
+  exit 2
+fi
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "wyrm: run as root: sudo $0" >&2
@@ -75,16 +86,20 @@ install -d -m 0750 -o root -g wyrm /etc/wyrm
 DEFAULT_IFACE="$(ip route 2>/dev/null | awk '/default/ {print $5; exit}' || true)"
 if command -v nmcli >/dev/null 2>&1; then
   if [ -n "$DEFAULT_IFACE" ] && [ "$IFACE" = "$DEFAULT_IFACE" ]; then
-    echo "  warning: $IFACE carries the default route; use a second adapter for monitor mode"
-  else
-    install -d -m 0755 /etc/NetworkManager/conf.d
-    cat > /etc/NetworkManager/conf.d/99-wyrm.conf <<EOF
+    if [ "$ALLOW_DEFAULT" -ne 1 ]; then
+      echo "wyrm: $IFACE carries the default route; monitor mode will disconnect you." >&2
+      echo "      Use a second adapter, or re-run with --allow-default-interface." >&2
+      exit 1
+    fi
+    echo "  warning: $IFACE carries the default route; monitor mode will disconnect it"
+  fi
+  install -d -m 0755 /etc/NetworkManager/conf.d
+  cat > /etc/NetworkManager/conf.d/99-wyrm.conf <<EOF
 [keyfile]
 unmanaged-devices=interface-name:$IFACE
 EOF
-    systemctl reload NetworkManager 2>/dev/null || true
-    echo "  marked $IFACE unmanaged in NetworkManager"
-  fi
+  systemctl reload NetworkManager 2>/dev/null || true
+  echo "  marked $IFACE unmanaged in NetworkManager"
 fi
 
 echo "[3/7] creating Python virtualenv"

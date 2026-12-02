@@ -26,6 +26,8 @@ for unit in "${UNITS[@]}"; do
   rm -f "/etc/systemd/system/$unit"
 done
 rm -f /usr/local/bin/wyrm
+rm -f /etc/NetworkManager/conf.d/99-wyrm.conf
+systemctl reload NetworkManager 2>/dev/null || true
 systemctl daemon-reload
 
 if [ "$PURGE" -eq 1 ]; then

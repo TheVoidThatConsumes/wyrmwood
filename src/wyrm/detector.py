@@ -60,12 +60,18 @@ def _channel(pkt, default: int | None) -> int | None:
 
 def _ssid(pkt) -> str | None:
     elt = pkt.getlayer(Dot11Elt)
-    if elt is None or getattr(elt, "ID", None) != 0:
-        return None
-    info = getattr(elt, "info", b"")
-    if isinstance(info, bytes):
-        return info.decode("utf-8", "replace")
-    return str(info)
+    while elt is not None:
+        if getattr(elt, "ID", None) == 0:
+            info = getattr(elt, "info", b"")
+            if isinstance(info, bytes):
+                return info.decode("utf-8", "replace")
+            return str(info)
+        payload = getattr(elt, "payload", None)
+        nxt = payload.getlayer(Dot11Elt) if payload is not None else None
+        if nxt is elt:
+            break
+        elt = nxt
+    return None
 
 
 def _protected(d11) -> bool | None:
@@ -96,7 +102,29 @@ class Detector:
         self._windows: dict[tuple, deque] = defaultdict(deque)
         self._last_alert: dict[tuple, float] = {}
         self._beacons: dict[str, dict[str, float]] = defaultdict(dict)
+        self._last_prune = 0.0
         self._allowlist = {mac_norm(m) for m in config.rogue_ap_allowlist if m}
+
+    def _prune_state(self, ts: float) -> None:
+        """Bound memory when randomized MACs create many short-lived keys."""
+        if ts - self._last_prune < max(5, self.config.window_seconds):
+            return
+        cutoff = ts - max(60, self.config.window_seconds * 4)
+        for key, dq in list(self._windows.items()):
+            while dq and dq[0][0] < cutoff:
+                dq.popleft()
+            if not dq:
+                del self._windows[key]
+        for key, last in list(self._last_alert.items()):
+            if last < cutoff:
+                del self._last_alert[key]
+        for src, seen in list(self._beacons.items()):
+            for ssid, seen_ts in list(seen.items()):
+                if seen_ts < cutoff:
+                    del seen[ssid]
+            if not seen:
+                del self._beacons[src]
+        self._last_prune = ts
 
     def _make_alert(
         self,
@@ -241,6 +269,7 @@ class Detector:
 
         subtype = int(getattr(d11, "subtype", -1))
         ts = _packet_time(pkt)
+        self._prune_state(ts)
         channel = _channel(pkt, self.default_channel)
         protected = _protected(d11)
 

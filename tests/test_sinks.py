@@ -4,9 +4,11 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+import pytest
+
 from wyrm.config import Config
 from wyrm.detector import Alert
-from wyrm.sinks import emit, eve_event, ocelli_event
+from wyrm.sinks import _post_json, emit, eve_event, ocelli_event
 
 
 def make_alert() -> Alert:
@@ -61,6 +63,11 @@ def test_emit_ignores_unconfigured_sinks(tmp_path):
     cfg = Config()
     cfg.outputs.eve_file = None
     assert emit([make_alert()], cfg) == {}
+
+
+def test_post_json_rejects_file_scheme():
+    with pytest.raises(ValueError, match="non-HTTP"):
+        _post_json("file:///etc/passwd", {"x": 1})
 
 
 def test_emit_ocelli_posts_envelope():

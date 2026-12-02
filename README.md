@@ -42,6 +42,10 @@ cd wyrm
 sudo ./packaging/install.sh --interface wlan1 --channel 6
 ```
 
+If `wlan1` is your only/default connection, the installer refuses because
+monitor mode will disconnect it. Use a second adapter, or pass
+`--allow-default-interface` if you accept the disconnect.
+
 The installer creates a `wyrm` service user, installs dependencies into
 `/opt/wyrm/venv`, writes `/etc/wyrm/config.json`, installs systemd
 units, and starts capture + detection.
@@ -59,10 +63,11 @@ sudo wyrm status
 docker compose up --build
 ```
 
-The compose file runs `capture` with host networking + privileges (needed for
-monitor mode) and a separate unprivileged `detector` sharing the data volume.
-Edit `packaging/config.example.json` first; the example uses `wlan1` and
-`/var/lib/wyrm`.
+The compose file runs `capture` with host networking and only `NET_ADMIN` +
+`NET_RAW` (needed for monitor mode and raw capture), plus a separate
+unprivileged `detector` sharing the data volume. Edit
+`packaging/config.example.json` first; the example uses `wlan1` and
+`/var/lib/wyrm`. If your adapter needs USB passthrough, add a `devices:` entry.
 
 ## Prove it works
 
@@ -253,6 +258,14 @@ python3 -m venv .venv
 ```
 
 Tests use synthetic Scapy frames only; no hardware or root required.
+
+## Security audit
+
+A full adversarial + tool-assisted audit is in
+[`docs/security-audit.md`](docs/security-audit.md). It covers config validation,
+sink URL handling, monitor-mode state, installer default-route safety, Docker
+capabilities, detector state growth, and Ocelli integration. Verdict:
+`CONCERNS` — no critical/high findings, with documented operational residuals.
 
 ## Legal and ethical use
 

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from wyrm.config import Config, DetectionConfig
 from wyrm.util import parse_duration
 
@@ -60,3 +62,23 @@ def test_parse_duration():
     assert parse_duration("24h") == 86400
     assert parse_duration("7d") == 604800
     assert parse_duration(12) == 12
+
+
+def test_invalid_threshold_is_rejected(tmp_path):
+    cfg = Config()
+    cfg.detection.deauth_threshold = 0
+    with pytest.raises(ValueError, match="deauth_threshold"):
+        cfg.save(tmp_path / "config.json")
+
+
+def test_invalid_interface_is_rejected(tmp_path):
+    cfg = Config(interface="wlan1;rm -rf /")
+    with pytest.raises(ValueError, match="interface"):
+        cfg.save(tmp_path / "config.json")
+
+
+def test_invalid_sink_url_is_rejected(tmp_path):
+    cfg = Config()
+    cfg.outputs.webhook_url = "file:///etc/passwd"
+    with pytest.raises(ValueError, match="webhook_url"):
+        cfg.save(tmp_path / "config.json")

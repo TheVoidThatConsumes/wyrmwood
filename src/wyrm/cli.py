@@ -147,7 +147,7 @@ def _alert_table(rows: list[dict]) -> None:
         print(
             f"{str(r.get('timestamp',''))[:19]:20} {str(r.get('type','')):18} "
             f"{str(r.get('severity','')):8} {str(r.get('src_mac') or '-'):18} "
-            f"{str(r.get('bssid') or '-'):18} {r.get('count', ''):>5}"
+            f"{str(r.get('bssid') or '-'):18} {str(r.get('count', '')):>5}"
         )
 
 
@@ -188,6 +188,9 @@ def cmd_detect(args) -> int:
 
 
 def cmd_alerts(args) -> int:
+    if args.limit is not None and args.limit < 1:
+        print("wyrm: --limit must be >= 1", file=sys.stderr)
+        return 2
     config = _load(args)
     rows = load_alerts(
         config.alert_file,
@@ -289,12 +292,15 @@ def cmd_test(args) -> int:
     )
     try:
         time.sleep(2)
-        subprocess.run(
-            [aireplay, "--deauth", "1", "-a", args.bssid, config.interface],
-            capture_output=True,
-            text=True,
-            timeout=max(5, args.timeout),
-        )
+        try:
+            subprocess.run(
+                [aireplay, "--deauth", "1", "-a", args.bssid, config.interface],
+                capture_output=True,
+                text=True,
+                timeout=max(5, args.timeout),
+            )
+        except subprocess.TimeoutExpired:
+            print("wyrm: aireplay-ng timed out", file=sys.stderr)
         time.sleep(3)
     finally:
         cap.terminate()

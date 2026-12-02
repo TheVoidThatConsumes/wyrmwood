@@ -22,6 +22,14 @@ def _iw_info(interface: str) -> str:
         return ""
 
 
+def _link_is_up(interface: str) -> bool:
+    try:
+        proc = run(["ip", "-brief", "link", "show", "dev", interface])
+        return proc.returncode == 0 and "UP" in proc.stdout.split()
+    except Exception:
+        return False
+
+
 def ensure_monitor(config: Config) -> int:
     iface = config.interface
     if not Path(f"/sys/class/net/{iface}").exists():
@@ -39,7 +47,11 @@ def ensure_monitor(config: Config) -> int:
             except (IndexError, ValueError):
                 pass
 
-    if is_monitor and (config.channel is None or current_channel == config.channel):
+    if (
+        is_monitor
+        and _link_is_up(iface)
+        and (config.channel is None or current_channel == config.channel)
+    ):
         print(f"wyrm: {iface} already in monitor mode (channel {current_channel or '?'})")
         return 0
 
@@ -240,12 +252,18 @@ def status(config: Config) -> dict:
     alerts_path = Path(config.alert_file)
     alert_count = 0
     last_alert = None
+    last_obj = None
     if alerts_path.exists():
         with alerts_path.open("r", encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 if line.strip():
                     alert_count += 1
                     last_alert = line.strip()
+        if last_alert:
+            try:
+                last_obj = json.loads(last_alert)
+            except json.JSONDecodeError:
+                last_obj = {"raw": last_alert[:200]}
 
     return {
         "interface": config.interface,
@@ -259,7 +277,7 @@ def status(config: Config) -> dict:
         "alerts": {
             "count": alert_count,
             "path": str(alerts_path),
-            "last": json.loads(last_alert) if last_alert else None,
+            "last": last_obj,
         },
     }
 
