@@ -15,6 +15,7 @@ SERVICES = [
     "wyrm-retention.service",
     "wyrm-vpn.service",
     "wyrm-vpn-watch.service",
+    "wyrm-honeypot.service",
 ]
 
 
@@ -51,12 +52,16 @@ def test_writable_paths_are_limited():
 
     vpn = unit_text("wyrm-vpn.service")
     assert "ReadWritePaths=/etc/wireguard /var/lib/wyrm/state" in vpn
+    honeypot = unit_text("wyrm-honeypot.service")
+    assert "ReadWritePaths=/var/lib/wyrm/state" in honeypot
 
 
-def test_installer_does_not_enable_vpn_units():
+def test_installer_does_not_enable_vpn_or_honeypot_units():
     installer = (PACKAGING / "install.sh").read_text(encoding="utf-8")
     assert "systemctl enable wyrm-vpn" not in installer
     assert "systemctl enable --now wyrm-vpn" not in installer
+    assert "systemctl enable wyrm-honeypot" not in installer
+    assert "systemctl enable --now wyrm-honeypot" not in installer
 
 
 def test_logrotate_policy_is_bounded():
@@ -71,5 +76,6 @@ def test_uninstaller_covers_vpn_and_keeps_data_by_default():
     uninstaller = (PACKAGING / "uninstall.sh").read_text(encoding="utf-8")
     assert "wyrm-vpn.service" in uninstaller
     assert "wyrm-vpn-watch.service" in uninstaller
+    assert "wyrm-honeypot.service" in uninstaller
     assert "kept /etc/wyrm" in uninstaller
     assert "kept /etc/wireguard" in uninstaller

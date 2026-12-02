@@ -35,6 +35,10 @@
     "watcher_state_days": 30,
     "watcher_state_max_peers": 1000
   },
+  "honeypot": {
+    "enabled": false,
+    "listeners": []
+  },
   "vpn": {
     "enabled": false,
     "interface": "wg0",

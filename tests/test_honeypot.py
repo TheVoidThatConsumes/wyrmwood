@@ -1,0 +1,179 @@
+from __future__ import annotations
+
+import json
+import socket
+import stat
+import time
+
+import pytest
+
+from wyrm.config import Config, HoneypotListenerConfig
+from wyrm.contracts import honeypot_event
+from wyrm.honeypot import (
+    HoneypotServer,
+    RateLimiter,
+    collect_honeypot_health,
+    emit_honeypot_event,
+    run_honeypot,
+)
+
+
+def free_port() -> int:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+    finally:
+        sock.close()
+
+
+def make_config(tmp_path, *, enabled=True) -> Config:
+    cfg = Config(
+        state_dir=str(tmp_path / "state"),
+        spool_dir=str(tmp_path / "spool"),
+    )
+    cfg.honeypot.enabled = enabled
+    if enabled:
+        cfg.honeypot.listeners = [
+            HoneypotListenerConfig(
+                name="ssh-test",
+                service="ssh",
+                bind="127.0.0.1",
+                port=free_port(),
+                protocol="tcp",
+                read_timeout_s=1,
+                max_connections=4,
+            )
+        ]
+    return cfg
+
+
+def test_rate_limiter_per_source_and_summary():
+    limiter = RateLimiter(window_seconds=60)
+    now = 120.0
+    for _ in range(10):
+        assert limiter.allow("ssh", "203.0.113.1", 50000, now)
+    assert not limiter.allow("ssh", "203.0.113.1", 50000, now)
+    assert limiter.flush(180.0) == [
+        {
+            "listener": "ssh",
+            "peer_ip": "203.0.113.1",
+            "peer_port": 50000,
+            "throttled_count": 1,
+            "window_start": 120,
+        }
+    ]
+    assert limiter.flush(181.0) == []
+
+
+def test_rate_limiter_per_listener_cap():
+    limiter = RateLimiter(window_seconds=60)
+    now = 240.0
+    for index in range(120):
+        assert limiter.allow("generic", f"198.51.100.{index % 250}", 50000 + index, now)
+    assert not limiter.allow("generic", "192.0.2.1", 50001, now)
+    summaries = limiter.flush(300.0)
+    assert len(summaries) == 1
+    assert summaries[0]["throttled_count"] == 1
+
+
+def test_server_accepts_and_discards_payload(tmp_path):
+    cfg = make_config(tmp_path)
+    events: list[dict] = []
+    state_path = tmp_path / "state" / "honeypot-state.json"
+    server = HoneypotServer(cfg, event_sink=events.append, state_path=state_path)
+    port = cfg.honeypot.listeners[0].port
+    server.start()
+    try:
+        client = socket.create_connection(("127.0.0.1", port), timeout=2)
+        client.sendall(b"secret payload that must be discarded")
+        client.shutdown(socket.SHUT_WR)
+        client.close()
+        deadline = time.time() + 3
+        while time.time() < deadline and len(events) < 2:
+            time.sleep(0.05)
+    finally:
+        server.stop()
+
+    assert [event["data"]["honeypot"]["outcome"] for event in events[:2]] == [
+        "connected",
+        "closed",
+    ]
+    assert events[1]["data"]["honeypot"]["bytes_in"] == len(
+        b"secret payload that must be discarded"
+    )
+    dumped = json.dumps(events)
+    assert "secret payload" not in dumped
+    assert "password" not in dumped.lower()
+    assert stat.S_IMODE(state_path.stat().st_mode) == 0o600
+    assert json.loads(state_path.read_text(encoding="utf-8"))["status"] == "stopped"
+
+
+def test_disabled_honeypot_makes_no_socket(tmp_path, monkeypatch, capsys):
+    cfg = make_config(tmp_path, enabled=False)
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("disabled honeypot must not bind sockets")
+
+    monkeypatch.setattr(socket, "socket", forbidden)
+    assert run_honeypot(cfg) == 0
+    assert "disabled" in capsys.readouterr().out
+    assert not (tmp_path / "state" / "honeypot-state.json").exists()
+
+
+def test_honeypot_outbox_delivery(tmp_path):
+    cfg = make_config(tmp_path)
+    cfg.outputs.ocelli_url = "https://127.0.0.1:8443"
+    cfg.outputs.ocelli_host = "sensor-1"
+    event = honeypot_event(
+        host="sensor-1",
+        timestamp="2026-12-02T20:00:00Z",
+        listener="ssh-test",
+        service="ssh",
+        port=2222,
+        protocol="tcp",
+        outcome="connected",
+        peer_ip="203.0.113.10",
+        peer_port=50000,
+        connection_id="connection-1",
+    )
+    assert emit_honeypot_event(cfg, event) == 1
+
+    import sqlite3
+
+    conn = sqlite3.connect(str(tmp_path / "state" / "outbox.db"))
+    try:
+        payload = json.loads(conn.execute("SELECT payload FROM outbox").fetchone()[0])
+    finally:
+        conn.close()
+    assert payload["source"] == "wyrm-honeypot"
+    assert payload["data"]["honeypot"]["listener"] == "ssh-test"
+    assert "private" not in json.dumps(payload).lower()
+
+
+def test_collect_honeypot_health(tmp_path):
+    cfg = make_config(tmp_path)
+    cfg.state_dir = str(tmp_path / "state")
+    assert collect_honeypot_health(Config()) is None
+
+    state_path = tmp_path / "state" / "honeypot-state.json"
+    state_path.parent.mkdir()
+    state_path.write_text(
+        json.dumps(
+            {
+                "status": "listening",
+                "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "listeners": [{"name": "ssh-test", "status": "listening"}],
+                "connections": 3,
+                "events": 4,
+                "throttled": 1,
+            }
+        ),
+        encoding="utf-8",
+    )
+    health = collect_honeypot_health(cfg)
+    assert health is not None
+    assert health["state"] == "listening"
+    assert health["connections"] == 3
+    assert health["events"] == 4
+    assert health["throttled"] == 1

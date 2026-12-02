@@ -19,6 +19,7 @@ from .contracts import (
     HEALTH_STALE_AFTER_SECONDS,
     health_event,
 )
+from .honeypot import collect_honeypot_health
 from .outbox import Outbox
 from .util import run, which
 from .vpn import collect_vpn_health
@@ -102,6 +103,7 @@ def collect_health(config: Config) -> dict:
     monitor, channel = _monitor_state(config)
     spool = _spool_state(config)
     vpn_state = collect_vpn_health(config)
+    honeypot_state = collect_honeypot_health(config)
 
     if config.outputs.ocelli_url:
         outbox = Outbox.from_config(config)
@@ -147,6 +149,10 @@ def collect_health(config: Config) -> dict:
         status = "degraded" if status == "ok" else status
         severity = "warning" if severity == "info" else severity
         reasons.append("vpn down")
+    if honeypot_state is not None and honeypot_state["state"] != "listening":
+        status = "degraded" if status == "ok" else status
+        severity = "warning" if severity == "info" else severity
+        reasons.append("honeypot down")
     if sink["blocked"]:
         status, severity = "critical", "critical"
         reasons.append("outbox blocked")
@@ -170,7 +176,7 @@ def collect_health(config: Config) -> dict:
             "backlog_pcaps": spool["backlog_pcaps"],
         },
         "vpn": vpn_state,
-        "honeypot": None,
+        "honeypot": honeypot_state,
         "disk": {
             "free_bytes": free_bytes,
             "free_pct": free_pct,

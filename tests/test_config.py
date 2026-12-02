@@ -84,6 +84,83 @@ def test_invalid_sink_url_is_rejected(tmp_path):
         cfg.save(tmp_path / "config.json")
 
 
+def test_honeypot_defaults_and_parsing():
+    cfg = Config()
+    assert cfg.honeypot.enabled is False
+    assert cfg.honeypot.listeners == []
+
+    cfg = Config.from_dict(
+        {
+            "honeypot": {
+                "enabled": True,
+                "listeners": [
+                    {
+                        "name": "ssh-test",
+                        "service": "ssh",
+                        "bind": "127.0.0.1",
+                        "port": 2222,
+                        "protocol": "tcp",
+                    },
+                    {
+                        "name": "generic-test",
+                        "service": "generic-tcp",
+                        "bind": "::1",
+                        "port": 2323,
+                        "protocol": "tcp",
+                    },
+                ],
+            }
+        }
+    )
+    assert cfg.honeypot.enabled is True
+    assert [item.name for item in cfg.honeypot.listeners] == ["ssh-test", "generic-test"]
+
+
+def test_honeypot_requires_explicit_safe_listeners():
+    cfg = Config()
+    cfg.honeypot.enabled = True
+    with pytest.raises(ValueError, match="at least one listener"):
+        cfg.validate()
+
+    cfg = Config.from_dict(
+        {
+            "honeypot": {
+                "enabled": True,
+                "listeners": [
+                    {
+                        "name": "bad",
+                        "service": "ssh",
+                        "bind": "0.0.0.0",
+                        "port": 2222,
+                        "protocol": "tcp",
+                    }
+                ],
+            }
+        }
+    )
+    with pytest.raises(ValueError, match="concrete unicast"):
+        cfg.validate()
+
+    cfg = Config.from_dict(
+        {
+            "honeypot": {
+                "enabled": True,
+                "listeners": [
+                    {
+                        "name": "bad",
+                        "service": "http",
+                        "bind": "127.0.0.1",
+                        "port": 80,
+                        "protocol": "udp",
+                    }
+                ],
+            }
+        }
+    )
+    with pytest.raises(ValueError, match="service must be"):
+        cfg.validate()
+
+
 def test_retention_caps_are_validated(tmp_path):
     cfg = Config()
     cfg.retention.outbox_max_rows = 0

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import stat
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .config import Config
@@ -563,6 +565,139 @@ def _check_vpn(config: Config) -> list[Check]:
     return checks
 
 
+def _check_honeypot(config: Config) -> list[Check]:
+    from .honeypot import STATE_STALE_SECONDS
+
+    hp = config.honeypot
+    state_path = Path(config.state_dir) / "honeypot-state.json"
+    if not hp.enabled:
+        problems: list[str] = []
+        for unit in ("wyrm-honeypot.service",):
+            enabled = _unit_enabled(unit)
+            active = _service_state(unit)[0] == "PASS"
+            if enabled == "enabled":
+                problems.append(f"{unit} enabled")
+            if active:
+                problems.append(f"{unit} active")
+        if problems:
+            return [
+                Check(
+                    "honeypot",
+                    "FAIL",
+                    "honeypot.enabled=false but " + ", ".join(problems),
+                    "sudo systemctl disable --now wyrm-honeypot.service",
+                )
+            ]
+        if state_path.exists():
+            return [
+                Check(
+                    "honeypot",
+                    "WARN",
+                    "honeypot.enabled=false but stale state file exists",
+                    f"remove {state_path} only if the service is stopped",
+                )
+            ]
+        return [Check("honeypot", "PASS", "disabled (honeypot.enabled=false)")]
+
+    checks: list[Check] = [
+        Check(
+            "honeypot listeners",
+            "PASS",
+            f"{len(hp.listeners)} configured: "
+            + ", ".join(
+                f"{item.name}={item.bind}:{item.port}/{item.protocol}"
+                for item in hp.listeners
+            ),
+        )
+    ]
+    enabled = _unit_enabled("wyrm-honeypot.service")
+    active_status, active_detail = _service_state("wyrm-honeypot.service")
+    if active_status == "PASS" and enabled == "enabled":
+        checks.append(Check("honeypot service", "PASS", "enabled, active"))
+    elif active_status == "PASS":
+        checks.append(
+            Check(
+                "honeypot service",
+                "WARN",
+                f"active but {enabled}; enable for boot",
+                "sudo systemctl enable wyrm-honeypot.service",
+            )
+        )
+    elif enabled == "enabled":
+        checks.append(
+            Check(
+                "honeypot service",
+                "FAIL",
+                f"enabled, {active_detail}",
+                "sudo systemctl start wyrm-honeypot.service",
+            )
+        )
+    else:
+        checks.append(
+            Check(
+                "honeypot service",
+                "FAIL",
+                f"{enabled}; honeypot.enabled=true",
+                "sudo systemctl enable --now wyrm-honeypot.service",
+            )
+        )
+
+    if not state_path.exists():
+        checks.append(
+            Check(
+                "honeypot state",
+                "FAIL",
+                "state file missing",
+                "sudo systemctl start wyrm-honeypot.service",
+            )
+        )
+    else:
+        try:
+            mode = stat.S_IMODE(state_path.stat().st_mode)
+            data = json.loads(state_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            checks.append(Check("honeypot state", "FAIL", str(exc), "check state permissions"))
+        else:
+            age = _unit_age(data.get("updated_at"))
+            if mode & 0o077:
+                checks.append(
+                    Check(
+                        "honeypot state",
+                        "FAIL",
+                        f"{state_path} mode={mode:04o}",
+                        f"sudo chmod 0600 {state_path}",
+                    )
+                )
+            elif age is None or age > STATE_STALE_SECONDS:
+                checks.append(
+                    Check(
+                        "honeypot state",
+                        "FAIL",
+                        f"stale state ({age if age is not None else 'unknown'}s)",
+                        "check wyrm-honeypot.service logs",
+                    )
+                )
+            else:
+                checks.append(
+                    Check(
+                        "honeypot state",
+                        "PASS",
+                        f"mode={mode:04o}, updated {age}s ago",
+                    )
+                )
+    return checks
+
+
+def _unit_age(value) -> int | None:
+    if not value:
+        return None
+    try:
+        then = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return max(0, int((datetime.now(timezone.utc) - then).total_seconds()))
+
+
 def _check_outbox(config: Config) -> Check:
     if not config.outputs.ocelli_url:
         return Check("outbox", "PASS", "disabled (no Ocelli URL)")
@@ -666,6 +801,7 @@ def run_doctor(config: Config, config_path: str) -> list[Check]:
     checks.append(_check_health_timer())
     checks.append(_check_ocelli_ca(config))
     checks.extend(_check_vpn(config))
+    checks.extend(_check_honeypot(config))
     checks.append(_check_capture(config))
     checks.append(_check_alerts(config))
     checks.append(_check_outbox(config))

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
+from datetime import datetime, timezone
 
 import wyrm.vpn as vpn_mod
 from wyrm.config import Config
-from wyrm.doctor import _check_dirs, _check_ocelli_ca, _check_vpn
+from wyrm.doctor import _check_dirs, _check_honeypot, _check_ocelli_ca, _check_vpn
 
 
 def test_ocelli_ca_pin_passes(tmp_path):
@@ -150,6 +152,60 @@ def test_vpn_watcher_state_permissions_are_checked(tmp_path, monkeypatch):
     checks = _check_vpn(cfg)
     watch_state = next(c for c in checks if c.name == "vpn watch state")
     assert watch_state.status == "FAIL"
+
+
+def test_honeypot_disabled_passes(tmp_path, monkeypatch):
+    cfg = Config()
+    cfg.honeypot.enabled = False
+    monkeypatch.setattr("wyrm.doctor._unit_enabled", lambda unit: "disabled")
+    monkeypatch.setattr("wyrm.doctor._service_state", lambda unit: ("FAIL", "inactive"))
+    checks = _check_honeypot(cfg)
+    assert checks[0].status == "PASS"
+
+
+def test_honeypot_disabled_unit_enabled_fails(tmp_path, monkeypatch):
+    cfg = Config()
+    cfg.honeypot.enabled = False
+    monkeypatch.setattr("wyrm.doctor._unit_enabled", lambda unit: "enabled")
+    monkeypatch.setattr("wyrm.doctor._service_state", lambda unit: ("FAIL", "inactive"))
+    checks = _check_honeypot(cfg)
+    assert checks[0].status == "FAIL"
+
+
+def test_honeypot_state_permissions_and_freshness(tmp_path, monkeypatch):
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.honeypot.enabled = True
+    cfg.honeypot.listeners = [
+        {
+            "name": "ssh-test",
+            "service": "ssh",
+            "bind": "127.0.0.1",
+            "port": 2222,
+            "protocol": "tcp",
+        }
+    ]
+    # The doctor reads listener objects; build through the parser.
+    cfg = Config.from_dict(cfg.to_dict())
+    state_path = tmp_path / "state" / "honeypot-state.json"
+    state_path.parent.mkdir()
+    state_path.write_text(
+        json.dumps(
+            {
+                "status": "listening",
+                "updated_at": datetime.now(timezone.utc)
+                .isoformat()
+                .replace("+00:00", "Z"),
+                "listeners": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    os.chmod(state_path, 0o644)
+
+    monkeypatch.setattr("wyrm.doctor._unit_enabled", lambda unit: "enabled")
+    monkeypatch.setattr("wyrm.doctor._service_state", lambda unit: ("PASS", "active"))
+    checks = _check_honeypot(cfg)
+    assert next(c for c in checks if c.name == "honeypot state").status == "FAIL"
 
 
 def test_state_dir_world_writable_fails(tmp_path):

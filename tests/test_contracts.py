@@ -7,14 +7,19 @@ import pytest
 
 from wyrm.contracts import (
     ENTITY_FIELDS,
+    HONEYPOT_OUTCOMES,
+    HONEYPOT_SEVERITY,
     SOURCE_HEALTH,
+    SOURCE_HONEYPOT,
     SOURCE_IDS,
     SOURCE_VPN,
     VPN_EVENTS,
     VPN_EVENT_SEVERITY,
     alert_envelope,
     health_event,
+    honeypot_event,
     public_key_fingerprint,
+    validate_honeypot_event,
     vpn_event,
 )
 from wyrm.detector import Alert
@@ -191,3 +196,60 @@ def test_vpn_event_id_is_stable():
 def test_vpn_event_rejects_unknown_event():
     with pytest.raises(ValueError, match="unknown VPN event"):
         vpn_event(host="h", timestamp="t", event="made_up")
+
+
+def test_honeypot_event_contract():
+    for outcome in HONEYPOT_OUTCOMES:
+        event = honeypot_event(
+            host="sensor-1",
+            timestamp="2026-12-02T20:00:00Z",
+            listener="ssh",
+            service="ssh",
+            port=2222,
+            protocol="tcp",
+            outcome=outcome,
+            peer_ip="203.0.113.10",
+            peer_port=50000,
+            connection_id="connection-1",
+            duration_ms=12,
+            bytes_in=34,
+            bytes_out=0,
+            reason=None,
+            throttled_count=2 if outcome == "rate_limited" else None,
+        )
+        assert event["source"] == SOURCE_HONEYPOT
+        assert event["event_type"] == "alert"
+        assert event["id"].startswith("wyrm-honeypot:")
+        assert event["severity"] == HONEYPOT_SEVERITY[outcome]
+        assert event["data"]["alert"]["category"] == "honeypot"
+        assert isinstance(event["data"]["alert"]["severity"], int)
+        assert event["data"]["honeypot"]["outcome"] == outcome
+        assert event["data"]["honeypot"]["listener"] == "ssh"
+        assert event["entities"]["src_ip"] == "203.0.113.10"
+        assert event["entities"]["session_id"] == "connection-1"
+        assert "private" not in json.dumps(event).lower()
+        validate_honeypot_event(event)
+
+
+def test_honeypot_event_is_stable_and_rejects_secret_fields():
+    kwargs = dict(
+        host="sensor-1",
+        timestamp="2026-12-02T20:00:00Z",
+        listener="ssh",
+        service="ssh",
+        port=2222,
+        protocol="tcp",
+        outcome="connected",
+        peer_ip="203.0.113.10",
+        peer_port=50000,
+        connection_id="connection-1",
+    )
+    first = honeypot_event(**kwargs)
+    assert first["id"] == honeypot_event(**kwargs)["id"]
+    assert honeypot_event(**{**kwargs, "timestamp": "2026-12-02T20:00:01Z"})["id"] != first["id"]
+
+    for field in ("payload", "password", "credentials", "private_key", "cookie"):
+        bad = json.loads(json.dumps(first))
+        bad["data"]["honeypot"][field] = "do-not-send"
+        with pytest.raises(ValueError, match="forbidden honeypot"):
+            validate_honeypot_event(bad)

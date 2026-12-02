@@ -82,6 +82,46 @@ VPN_SIGNATURE_IDS = {
     "key_revoked": 911006,
 }
 
+HONEYPOT_OUTCOMES = (
+    "connected",
+    "auth_attempt",
+    "payload_rejected",
+    "timeout",
+    "closed",
+    "rate_limited",
+)
+
+HONEYPOT_SEVERITY = {
+    "connected": "info",
+    "timeout": "info",
+    "closed": "info",
+    "auth_attempt": "low",
+    "payload_rejected": "medium",
+    "rate_limited": "medium",
+}
+
+HONEYPOT_SIGNATURE_IDS = {
+    "connected": 912001,
+    "auth_attempt": 912002,
+    "payload_rejected": 912003,
+    "timeout": 912004,
+    "closed": 912005,
+    "rate_limited": 912006,
+}
+
+HONEYPOT_FORBIDDEN_FIELDS = {
+    "payload",
+    "password",
+    "passwd",
+    "credential",
+    "credentials",
+    "private_key",
+    "secret",
+    "auth_token",
+    "cookie",
+    "session_key",
+}
+
 
 def _canonical(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -305,3 +345,143 @@ def vpn_event(
             },
         },
     }
+
+
+def validate_honeypot_event(event: dict[str, Any]) -> None:
+    """Reject any payload/credential/key field Ocelli forbids."""
+    data = event.get("data")
+    if not isinstance(data, dict):
+        raise ValueError("honeypot data must be an object")
+    for key in data:
+        if str(key).lower() in HONEYPOT_FORBIDDEN_FIELDS:
+            raise ValueError(f"forbidden honeypot data field: {key}")
+    honeypot = data.get("honeypot")
+    if not isinstance(honeypot, dict):
+        raise ValueError("data.honeypot must be an object")
+    for key in honeypot:
+        if str(key).lower() in HONEYPOT_FORBIDDEN_FIELDS:
+            raise ValueError(f"forbidden honeypot field: {key}")
+
+
+def honeypot_event(
+    *,
+    host: str,
+    timestamp: str,
+    listener: str,
+    service: str,
+    port: int,
+    protocol: str,
+    outcome: str,
+    peer_ip: str,
+    peer_port: int,
+    connection_id: str,
+    duration_ms: int = 0,
+    bytes_in: int = 0,
+    bytes_out: int = 0,
+    reason: str | None = None,
+    throttled_count: int | None = None,
+) -> dict[str, Any]:
+    """Ocelli envelope for one passive honeypot observation.
+
+    Only metadata is accepted. There is deliberately no payload, credential,
+    password, cookie, or key parameter.
+    """
+    if not isinstance(host, str) or not host:
+        raise ValueError("honeypot host must be a non-empty string")
+    if not isinstance(timestamp, str) or not timestamp:
+        raise ValueError("honeypot timestamp must be a non-empty string")
+    for label, value in (
+        ("listener", listener),
+        ("service", service),
+        ("peer_ip", peer_ip),
+        ("connection_id", connection_id),
+    ):
+        if not isinstance(value, str) or not value:
+            raise ValueError(f"honeypot {label} must be a non-empty string")
+    if protocol not in {"tcp", "udp"}:
+        raise ValueError("honeypot protocol must be tcp or udp")
+    if outcome not in HONEYPOT_OUTCOMES:
+        raise ValueError(f"unknown honeypot outcome: {outcome}")
+    for label, value, low, high in (
+        ("port", port, 1, 65535),
+        ("peer_port", peer_port, 1, 65535),
+        ("duration_ms", duration_ms, 0, None),
+        ("bytes_in", bytes_in, 0, None),
+        ("bytes_out", bytes_out, 0, None),
+    ):
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise ValueError(f"honeypot {label} must be an integer")
+        if value < low or (high is not None and value > high):
+            raise ValueError(f"honeypot {label} out of range")
+    if reason is not None and not isinstance(reason, str):
+        raise ValueError("honeypot reason must be a string or null")
+    if throttled_count is not None and (
+        not isinstance(throttled_count, int)
+        or isinstance(throttled_count, bool)
+        or throttled_count < 0
+    ):
+        raise ValueError("honeypot throttled_count must be a non-negative integer")
+
+    level = HONEYPOT_SEVERITY[outcome]
+    identity = {
+        "host": host,
+        "listener": listener,
+        "service": service,
+        "port": port,
+        "protocol": protocol,
+        "outcome": outcome,
+        "peer_ip": peer_ip,
+        "peer_port": peer_port,
+        "connection_id": connection_id,
+        "timestamp": timestamp,
+    }
+    data_honeypot: dict[str, Any] = {
+        "listener": listener,
+        "service": service,
+        "port": port,
+        "protocol": protocol,
+        "outcome": outcome,
+        "peer_ip": peer_ip,
+        "peer_port": peer_port,
+        "connection_id": connection_id,
+        "duration_ms": duration_ms,
+        "bytes_in": bytes_in,
+        "bytes_out": bytes_out,
+        "reason": reason,
+    }
+    if throttled_count is not None:
+        data_honeypot["throttled_count"] = throttled_count
+    signature = f"WYRM HONEYPOT {outcome.upper()}"
+    event = {
+        "schema_version": SCHEMA_VERSION,
+        "id": stable_id(SOURCE_HONEYPOT, "alert", identity),
+        "source": SOURCE_HONEYPOT,
+        "event_type": "alert",
+        "timestamp": timestamp,
+        "host": host,
+        "severity": level,
+        "entities": {
+            "user": None,
+            "peer": None,
+            "src_ip": peer_ip,
+            "mac": None,
+            "bssid": None,
+            "session_id": connection_id,
+        },
+        "data": {
+            "honeypot": data_honeypot,
+            "alert": {
+                "signature_id": HONEYPOT_SIGNATURE_IDS[outcome],
+                "signature": signature,
+                "category": "honeypot",
+                "severity": OCELLI_SEVERITY[level],
+                "severity_label": SEVERITY_LABEL[level],
+                "metadata": {
+                    "signature_severity": [SEVERITY_LABEL[level].title()],
+                    "wyrm_type": [f"HONEYPOT_{outcome.upper()}"],
+                },
+            },
+        },
+    }
+    validate_honeypot_event(event)
+    return event

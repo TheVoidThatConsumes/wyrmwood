@@ -111,6 +111,7 @@ wyrm status          interface, services, spool, alerts
 wyrm test            pcap test or live own-AP deauth test
 wyrm retention       delete old pcaps/alerts
 wyrm vpn             opt-in WireGuard status/peers/apply/down/watch
+wyrm honeypot        opt-in passive SSH/generic TCP listeners
 wyrm upgrade         migrate config schema (--check, --rollback)
 wyrm start|stop|restart
 ```
@@ -189,6 +190,10 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "outbox_max_rows": 100000,
     "watcher_state_days": 30,
     "watcher_state_max_peers": 1000
+  },
+  "honeypot": {
+    "enabled": false,
+    "listeners": []
   },
   "outputs": {
     "eve_file": null,
@@ -330,6 +335,56 @@ sudo wyrm config set vpn.enabled false
 
 `vpn down` removes only the configured WireGuard interface; it refuses to
 delete a non-WireGuard interface.
+
+## Honeypot (opt-in)
+
+The passive honeypot is **off by default** (`honeypot.enabled=false`). It
+supports SSH-labelled and generic TCP listeners, but does not emulate SSH,
+send banners, or capture HTTP credentials. Connections are counted and
+discarded; only metadata is emitted.
+
+```json
+{
+  "honeypot": {
+    "enabled": true,
+    "listeners": [
+      {
+        "name": "ssh",
+        "service": "ssh",
+        "bind": "127.0.0.1",
+        "port": 2222,
+        "protocol": "tcp"
+      },
+      {
+        "name": "generic",
+        "service": "generic-tcp",
+        "bind": "127.0.0.1",
+        "port": 2323,
+        "protocol": "tcp"
+      }
+    ]
+  }
+}
+```
+
+`bind` must be a concrete unicast address; wildcard binds are rejected. There
+are no firewall, route, NAT, forwarding, default-interface, auto-block, or
+redirect changes. Events go through the existing outbox with source
+`wyrm-honeypot`; only metadata such as listener, service, port, protocol,
+outcome, peer, duration, and byte counts is sent. **Payloads, credentials,
+cookies, and private keys are never stored or transmitted.**
+
+Event admission is capped at 10 per listener/source IP per minute and 120 per
+listener per minute; excess events produce one `rate_limited` summary per
+window with `throttled_count`. `wyrm-health` includes
+`data.health.honeypot`, and `wyrm doctor` checks config, unit state, and the
+`0600` state file.
+
+```bash
+sudo systemctl enable --now wyrm-honeypot.service
+sudo wyrm honeypot status --json
+sudo systemctl disable --now wyrm-honeypot.service
+```
 
 ## Why not Suricata for this?
 

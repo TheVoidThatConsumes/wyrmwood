@@ -150,6 +150,15 @@ def build_parser() -> argparse.ArgumentParser:
     vwatch.add_argument("--once", action="store_true")
     vwatch.add_argument("--json", action="store_true")
 
+    p = sub.add_parser("honeypot", help="inspect or run passive honeypot listeners")
+    _add_config(p)
+    hsub = p.add_subparsers(dest="action", required=True)
+    hstatus = hsub.add_parser("status")
+    _add_config(hstatus)
+    hstatus.add_argument("--json", action="store_true")
+    hrun = hsub.add_parser("run")
+    _add_config(hrun)
+
     p = sub.add_parser("outbox", help="inspect or run the Ocelli delivery outbox")
     _add_config(p)
     osub = p.add_subparsers(dest="action", required=True)
@@ -607,6 +616,29 @@ def cmd_vpn(args) -> int:
     return 2
 
 
+def cmd_honeypot(args) -> int:
+    from .honeypot import collect_honeypot_health, run_honeypot
+
+    config = _load(args)
+    if args.action == "status":
+        data = collect_honeypot_health(config)
+        if args.json:
+            print(json.dumps(data, indent=2, sort_keys=True))
+        elif data is None:
+            print("honeypot: disabled (honeypot.enabled=false)")
+        else:
+            print(
+                f"honeypot: {data.get('state')} "
+                f"({len(data.get('listeners', []))} listener(s), "
+                f"{data.get('events', 0)} event(s))"
+            )
+        return 0
+    if args.action == "run":
+        return run_honeypot(config)
+    print(f"wyrm: unknown honeypot action: {args.action}", file=sys.stderr)
+    return 2
+
+
 def cmd_outbox(args) -> int:
     config = _load(args)
     outbox = Outbox.from_config(config)
@@ -842,6 +874,8 @@ def dispatch(args) -> int:
         return cmd_health(args)
     if args.command == "vpn":
         return cmd_vpn(args)
+    if args.command == "honeypot":
+        return cmd_honeypot(args)
     if args.command == "upgrade":
         return cmd_upgrade(args)
     if args.command == "test":

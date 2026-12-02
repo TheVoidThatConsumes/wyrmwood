@@ -121,6 +121,23 @@ class VpnConfig:
 
 
 @dataclass
+class HoneypotListenerConfig:
+    name: str = ""
+    service: str = "generic-tcp"
+    bind: str = "127.0.0.1"
+    port: int = 0
+    protocol: str = "tcp"
+    read_timeout_s: int = 5
+    max_connections: int = 32
+
+
+@dataclass
+class HoneypotConfig:
+    enabled: bool = False
+    listeners: list[HoneypotListenerConfig] = field(default_factory=list)
+
+
+@dataclass
 class Config:
     schema_version: int = CONFIG_SCHEMA_VERSION
     interface: str = "wlan1"
@@ -134,6 +151,7 @@ class Config:
     retention: RetentionConfig = field(default_factory=RetentionConfig)
     outputs: OutputConfig = field(default_factory=OutputConfig)
     vpn: VpnConfig = field(default_factory=VpnConfig)
+    honeypot: HoneypotConfig = field(default_factory=HoneypotConfig)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Config":
@@ -158,8 +176,30 @@ class Config:
                 "retention",
                 "outputs",
                 "vpn",
+                "honeypot",
             }
         }
+        hp_data = data.get("honeypot", {})
+        if not isinstance(hp_data, dict):
+            raise ValueError("honeypot must be a JSON object")
+        raw_listeners = hp_data.get("listeners", [])
+        if not isinstance(raw_listeners, list):
+            raise ValueError("honeypot.listeners must be a list")
+        listeners = [
+            HoneypotListenerConfig(
+                **_known(HoneypotListenerConfig, item)
+            )
+            for item in raw_listeners
+            if isinstance(item, dict)
+        ]
+        honeypot = HoneypotConfig(
+            **{
+                k: v
+                for k, v in _known(HoneypotConfig, hp_data).items()
+                if k != "listeners"
+            },
+            listeners=listeners,
+        )
         return cls(
             **_known(cls, top),
             schema_version=CONFIG_SCHEMA_VERSION,
@@ -168,6 +208,7 @@ class Config:
             retention=RetentionConfig(**_known(RetentionConfig, data.get("retention", {}))),
             outputs=OutputConfig(**_known(OutputConfig, data.get("outputs", {}))),
             vpn=VpnConfig(**_known(VpnConfig, data.get("vpn", {}))),
+            honeypot=honeypot,
         )
 
     def validate(self) -> None:
@@ -346,6 +387,62 @@ class Config:
                 _is_host_port(vpn.public_endpoint),
                 "vpn.public_endpoint must be host:port",
             )
+
+        hp = self.honeypot
+        check(isinstance(hp.enabled, bool), "honeypot.enabled must be boolean")
+        check(isinstance(hp.listeners, list), "honeypot.listeners must be a list")
+        if hp.enabled:
+            check(bool(hp.listeners), "honeypot.enabled requires at least one listener")
+        names: set[str] = set()
+        endpoints: set[tuple[str, int, str]] = set()
+        for index, listener in enumerate(hp.listeners):
+            label = f"honeypot.listeners[{index}]"
+            if not isinstance(listener, HoneypotListenerConfig):
+                errors.append(f"{label} must be an object")
+                continue
+            if not isinstance(listener.name, str) or not re.fullmatch(
+                r"[A-Za-z0-9][A-Za-z0-9_.-]{0,31}", listener.name
+            ):
+                errors.append(f"{label}.name is invalid")
+            elif listener.name in names:
+                errors.append(f"{label}.name is duplicated")
+            else:
+                names.add(listener.name)
+            check(
+                listener.service in {"ssh", "generic-tcp"},
+                f"{label}.service must be ssh or generic-tcp",
+            )
+            try:
+                address = ipaddress.ip_address(listener.bind)
+            except (TypeError, ValueError):
+                errors.append(f"{label}.bind must be an explicit IP address")
+                address = None
+            if address is not None and (address.is_unspecified or address.is_multicast):
+                errors.append(f"{label}.bind must be a concrete unicast address")
+            check(
+                _is_int(listener.port) and 1 <= listener.port <= 65535,
+                f"{label}.port must be 1..65535",
+            )
+            check(
+                listener.protocol == "tcp",
+                f"{label}.protocol must be tcp in M5.1",
+            )
+            check(
+                _is_int(listener.read_timeout_s)
+                and 1 <= listener.read_timeout_s <= 300,
+                f"{label}.read_timeout_s must be 1..300",
+            )
+            check(
+                _is_int(listener.max_connections)
+                and 1 <= listener.max_connections <= 1024,
+                f"{label}.max_connections must be 1..1024",
+            )
+            if isinstance(listener.bind, str) and _is_int(listener.port):
+                endpoint = (listener.bind, listener.port, listener.protocol)
+                if endpoint in endpoints:
+                    errors.append(f"{label} duplicates another listener endpoint")
+                else:
+                    endpoints.add(endpoint)
 
         if errors:
             raise ValueError("invalid config: " + "; ".join(errors))

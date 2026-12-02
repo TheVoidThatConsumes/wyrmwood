@@ -82,6 +82,37 @@ def test_collect_health_vpn_down_degrades(monkeypatch, tmp_path):
     assert "vpn down" in result["health"]["reasons"]
 
 
+def test_collect_health_honeypot_down_degrades(monkeypatch, tmp_path):
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    cfg = Config(state_dir=str(tmp_path / "state"), spool_dir=str(spool))
+    cfg.honeypot.enabled = True
+
+    monkeypatch.setattr(health, "_service_state", lambda unit: "active")
+    monkeypatch.setattr(health, "_monitor_state", lambda config: (True, 6))
+    monkeypatch.setattr(
+        health,
+        "_spool_state",
+        lambda config: {
+            "pcap_age_s": 0,
+            "backlog_pcaps": 0,
+            "last_processed_age_s": 0,
+            "spool_bytes": 0,
+        },
+    )
+    monkeypatch.setattr(
+        health,
+        "collect_honeypot_health",
+        lambda config: {"state": "down", "enabled": True},
+    )
+
+    result = health.collect_health(cfg)
+    assert result["status"] == "degraded"
+    assert result["severity"] == "warning"
+    assert result["health"]["honeypot"]["state"] == "down"
+    assert "honeypot down" in result["health"]["reasons"]
+
+
 def test_emit_health_queues_with_ocelli(monkeypatch, tmp_path):
     cfg = Config(
         state_dir=str(tmp_path / "state"),

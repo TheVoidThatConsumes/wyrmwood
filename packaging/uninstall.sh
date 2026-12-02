@@ -24,6 +24,7 @@ UNITS=(
   wyrm-retention.timer
   wyrm-vpn.service
   wyrm-vpn-watch.service
+  wyrm-honeypot.service
 )
 
 # Remove the opt-in WireGuard interface before deleting the CLI. This is a
