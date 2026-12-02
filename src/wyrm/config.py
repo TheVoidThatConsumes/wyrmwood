@@ -155,6 +155,7 @@ class OutputConfig:
 @dataclass
 class StrongSwanConfig:
     connection: str = "wyrm"
+    config_dir: str = "/etc/swanctl/conf.d"
     remote_gateway: str | None = None
     local_ts: list[str] = field(default_factory=list)
     remote_ts: list[str] = field(default_factory=list)
@@ -484,6 +485,13 @@ class Config:
 
         if vpn.provider == "strongswan":
             strong = vpn.strongswan
+            check(
+                isinstance(strong.config_dir, str)
+                and bool(strong.config_dir)
+                and Path(strong.config_dir).is_absolute()
+                and ".." not in Path(strong.config_dir).parts,
+                "vpn.strongswan.config_dir must be an absolute path without '..'",
+            )
             check(
                 isinstance(strong.connection, str)
                 and bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", strong.connection)),

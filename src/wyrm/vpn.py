@@ -682,15 +682,180 @@ def _secret_status(path: str | None) -> dict:
 
 
 class StrongSwanProvider(VpnProvider):
-    """Config-only strongSwan selection for M6.1.
+    """strongSwan provider.
 
-    No swanctl/ipsec execution, sockets, interface changes, or apply path.
+    M6.2.1 renders an explicit Wyrm-owned connection file and invokes
+    ``swanctl`` only from the explicit apply/down commands. It never starts or
+    enables a daemon, writes routes, or touches unrelated charon config.
     """
 
     engine = "strongswan"
+    marker = "# managed-by: wyrm"
 
     def __init__(self, config: Config) -> None:
         self.config = config
+
+    def _config_path(self) -> Path:
+        return Path(self.config.vpn.strongswan.config_dir) / "wyrm.conf"
+
+    def render_config(self) -> str:
+        strong = self.config.vpn.strongswan
+        lines = [
+            self.marker,
+            "connections {",
+            f"    {strong.connection} {{",
+            "        version = 2",
+            f"        remote_addrs = {strong.remote_gateway}",
+            f"        proposals = {strong.ike_proposal}",
+            "        unique = replace",
+            "        mobike = no",
+            "        dpd_delay = 30s",
+        ]
+        auth = "psk" if strong.psk_file else "pubkey"
+        lines.append("        local {")
+        lines.append(f"            auth = {auth}")
+        if strong.certificate_file:
+            lines.append(f"            certs = {strong.certificate_file}")
+        lines.append("        }")
+        lines.append("        remote {")
+        lines.append(f"            auth = {auth}")
+        if strong.ca_file:
+            lines.append(f"            cacerts = {strong.ca_file}")
+        lines.append("        }")
+        lines.append("        children {")
+        lines.append(f"            {strong.connection} {{")
+        lines.append(f"                local_ts = {', '.join(strong.local_ts)}")
+        lines.append(f"                remote_ts = {', '.join(strong.remote_ts)}")
+        lines.append(f"                esp_proposals = {strong.esp_proposal}")
+        lines.append("                policies = no")
+        lines.append("                start_action = start")
+        lines.append("                dpd_action = clear")
+        lines.append("            }")
+        lines.append("        }")
+        lines.append("    }")
+        lines.append("}")
+        lines.append("")
+        lines.append("# Secret material is loaded from validated 0600 files;")
+        lines.append("# no secret contents or file paths are embedded here.")
+        return "\n".join(lines) + "\n"
+
+    def _run_swanctl(self, args: list[str]) -> None:
+        swanctl = shutil.which("swanctl")
+        if not swanctl:
+            raise VpnError(
+                "strongSwan swanctl is not installed; install strongSwan-tools "
+                "or keep vpn.enabled=false"
+            )
+        try:
+            proc = subprocess.run(
+                [swanctl, *args],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise VpnError(f"swanctl invocation failed: {type(exc).__name__}") from exc
+        if proc.returncode != 0:
+            # Deliberately omit stdout/stderr: strongSwan may echo secret paths
+            # or credential details in diagnostics.
+            raise VpnError(f"swanctl {args[0]} failed (exit {proc.returncode})")
+
+    def apply(self) -> dict:
+        cfg = self.config.vpn
+        if not cfg.enabled or cfg.provider != "strongswan":
+            raise VpnError(
+                "strongSwan apply requires vpn.enabled=true and provider=strongswan"
+            )
+        if os.geteuid() != 0:
+            raise VpnError("strongSwan apply requires root")
+        self.config.validate()
+        if not shutil.which("swanctl"):
+            raise VpnError(
+                "strongSwan swanctl is not installed; install strongSwan-tools "
+                "or keep vpn.enabled=false"
+            )
+        path = self._config_path()
+        config_dir = path.parent
+        if not config_dir.is_dir():
+            raise VpnError(f"strongSwan config directory does not exist: {config_dir}")
+        if path.is_symlink():
+            raise VpnError("refusing to write a symlinked Wyrm strongSwan config")
+        if path.exists():
+            try:
+                first = path.read_text(encoding="utf-8").splitlines()[0]
+            except (OSError, IndexError):
+                first = ""
+            if first != self.marker:
+                raise VpnError(
+                    "refusing to overwrite a non-Wyrm strongSwan config file"
+                )
+        backup = Path(self.config.state_dir) / "strongswan-wyrm.conf.bak"
+        had_previous = path.exists()
+        if had_previous:
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, backup)
+            os.chmod(backup, 0o600)
+
+        rendered = self.render_config()
+        fd, tmp_name = tempfile.mkstemp(
+            dir=str(config_dir), prefix=".wyrm.", suffix=".tmp"
+        )
+        tmp = Path(tmp_name)
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(rendered)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, path)
+            os.chmod(path, 0o600)
+            self._run_swanctl(["--load-all", "--file", str(path)])
+        except Exception:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+            if had_previous:
+                os.replace(backup, path)
+                os.chmod(path, 0o600)
+            else:
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+            raise
+        return {
+            "status": "applied",
+            "provider": "strongswan",
+            "connection": cfg.strongswan.connection,
+        }
+
+    def down(self) -> dict:
+        cfg = self.config.vpn
+        if not cfg.enabled or cfg.provider != "strongswan":
+            raise VpnError(
+                "strongSwan down requires vpn.enabled=true and provider=strongswan"
+            )
+        if os.geteuid() != 0:
+            raise VpnError("strongSwan down requires root")
+        path = self._config_path()
+        if not path.exists():
+            return {"status": "absent", "provider": "strongswan"}
+        if path.is_symlink():
+            raise VpnError("refusing to remove a symlinked Wyrm strongSwan config")
+        try:
+            first = path.read_text(encoding="utf-8").splitlines()[0]
+        except (OSError, IndexError):
+            first = ""
+        if first != self.marker:
+            raise VpnError("refusing to remove a non-Wyrm strongSwan config file")
+        self._run_swanctl(["--terminate", "--ike", cfg.strongswan.connection])
+        path.unlink()
+        return {
+            "status": "down",
+            "provider": "strongswan",
+            "connection": cfg.strongswan.connection,
+        }
 
     def status(self) -> dict:
         cfg = self.config.vpn
@@ -703,8 +868,8 @@ class StrongSwanProvider(VpnProvider):
             "engine": self.engine,
             "state": "disabled" if not cfg.enabled else "configured",
             "listening": False,
-            "applied": False,
-            "apply_supported": False,
+            "applied": self._config_path().exists(),
+            "apply_supported": True,
             "swanctl_available": shutil.which("swanctl") is not None,
             "ipsec_available": shutil.which("ipsec") is not None,
             "connection": strong.connection,
@@ -729,12 +894,6 @@ class StrongSwanProvider(VpnProvider):
 
     def revoke_peer(self, name: str) -> tuple[Peer | None, bool]:
         raise VpnError("strongSwan peer revocation is not implemented until M6.2")
-
-    def apply(self) -> dict:
-        raise VpnError("strongSwan apply is not implemented until M6.2")
-
-    def down(self) -> dict:
-        raise VpnError("strongSwan down is not implemented until M6.2")
 
 
 def collect_vpn_health(config: Config) -> dict:

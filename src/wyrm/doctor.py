@@ -391,7 +391,13 @@ def _check_strongswan(config: Config) -> list[Check]:
             "vpn provider",
             "PASS",
             f"strongswan connection={strong.connection}",
-        )
+        ),
+        Check(
+            "vpn tools",
+            "PASS" if which("swanctl") else "FAIL",
+            which("swanctl") or "swanctl not installed",
+            "install strongswan-tools or keep vpn.enabled=false",
+        ),
     ]
     errors: list[str] = []
     if strong.private_key_file:
@@ -414,7 +420,7 @@ def _check_strongswan(config: Config) -> list[Check]:
                 Check(
                     "vpn service",
                     "FAIL",
-                    f"{unit} enabled={enabled} active={active}; strongSwan apply is M6.2",
+                    f"{unit} enabled={enabled} active={active}; use explicit wyrm vpn apply",
                     f"sudo systemctl disable --now {unit}",
                 )
             )
@@ -423,7 +429,7 @@ def _check_strongswan(config: Config) -> list[Check]:
                 Check(
                     "vpn service",
                     "PASS",
-                    f"{unit} disabled/inactive until M6.2",
+                    f"{unit} disabled/inactive; explicit apply only",
                 )
             )
     checks.append(

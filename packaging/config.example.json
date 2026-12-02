@@ -50,6 +50,7 @@
     "public_endpoint": null,
     "strongswan": {
       "connection": "wyrm",
+      "config_dir": "/etc/swanctl/conf.d",
       "remote_gateway": null,
       "local_ts": [],
       "remote_ts": [],

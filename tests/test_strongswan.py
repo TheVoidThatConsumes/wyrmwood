@@ -62,14 +62,14 @@ def test_strongswan_status_makes_no_network_calls(tmp_path, monkeypatch):
     assert status["state"] == "configured"
     assert status["listening"] is False
     assert status["applied"] is False
-    assert status["apply_supported"] is False
+    assert status["apply_supported"] is True
     assert status["private_key_present"] is True
     assert status["private_key_secure"] is True
     assert "PRIVATE-SECRET-CONTENT" not in json.dumps(status)
     assert str(tmp_path) not in json.dumps(status)
 
 
-def test_strongswan_operations_fail_closed(tmp_path):
+def test_strongswan_peer_operations_fail_closed(tmp_path):
     cfg, _ = make_strongswan(tmp_path)
     provider = StrongSwanProvider(cfg)
     with pytest.raises(VpnError, match="M6.2"):
@@ -78,9 +78,14 @@ def test_strongswan_operations_fail_closed(tmp_path):
         provider.list_peers()
     with pytest.raises(VpnError, match="M6.2"):
         provider.revoke_peer("x")
-    with pytest.raises(VpnError, match="M6.2"):
+
+
+def test_strongswan_apply_gating_without_root_or_tools(tmp_path):
+    cfg, _ = make_strongswan(tmp_path)
+    provider = StrongSwanProvider(cfg)
+    with pytest.raises(VpnError, match="root"):
         provider.apply()
-    with pytest.raises(VpnError, match="M6.2"):
+    with pytest.raises(VpnError, match="root"):
         provider.down()
 
 
@@ -133,6 +138,162 @@ def test_inline_strongswan_secret_is_rejected():
         )
 
 
+def test_strongswan_render_is_deterministic_and_redacted(tmp_path):
+    cfg, key = make_strongswan(tmp_path)
+    cfg.vpn.strongswan.config_dir = str(tmp_path / "swanctl")
+    provider = StrongSwanProvider(cfg)
+    first = provider.render_config()
+    second = provider.render_config()
+    assert first == second
+    assert first.startswith("# managed-by: wyrm")
+    assert "policies = no" in first
+    assert "remote_addrs = 192.0.2.10" in first
+    assert str(key) not in first
+    assert "PRIVATE-SECRET-CONTENT" not in first
+    assert "private_key_file" not in first
+
+
+def test_strongswan_apply_idempotent_and_down(tmp_path, monkeypatch):
+    cfg, _ = make_strongswan(tmp_path)
+    config_dir = tmp_path / "swanctl"
+    config_dir.mkdir()
+    cfg.vpn.strongswan.config_dir = str(config_dir)
+    cfg.state_dir = str(tmp_path / "state")
+    provider = StrongSwanProvider(cfg)
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr("wyrm.vpn.os.geteuid", lambda: 0)
+    monkeypatch.setattr("wyrm.config._allowed_secret_owner", lambda uid: True)
+    monkeypatch.setattr(
+        "wyrm.vpn.shutil.which",
+        lambda name: "/fake/swanctl" if name == "swanctl" else None,
+    )
+    monkeypatch.setattr("wyrm.vpn.subprocess.run", fake_run)
+
+    first = provider.apply()
+    assert first["status"] == "applied"
+    path = config_dir / "wyrm.conf"
+    assert path.exists()
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert path.read_text(encoding="utf-8").startswith("# managed-by: wyrm")
+    assert any("--load-all" in cmd for cmd in calls)
+
+    assert provider.apply()["status"] == "applied"
+    assert provider.down()["status"] == "down"
+    assert not path.exists()
+    assert any("--terminate" in cmd for cmd in calls)
+    assert provider.down()["status"] == "absent"
+
+
+def test_strongswan_apply_restores_on_failure(tmp_path, monkeypatch):
+    cfg, _ = make_strongswan(tmp_path)
+    config_dir = tmp_path / "swanctl"
+    config_dir.mkdir()
+    cfg.vpn.strongswan.config_dir = str(config_dir)
+    cfg.state_dir = str(tmp_path / "state")
+    path = config_dir / "wyrm.conf"
+    path.write_text("# managed-by: wyrm\nold\n", encoding="utf-8")
+    os.chmod(path, 0o600)
+    provider = StrongSwanProvider(cfg)
+
+    def fake_run(cmd, **kwargs):
+        return subprocess.CompletedProcess(cmd, 1, "swanctl failed", "")
+
+    monkeypatch.setattr("wyrm.vpn.os.geteuid", lambda: 0)
+    monkeypatch.setattr("wyrm.config._allowed_secret_owner", lambda uid: True)
+    monkeypatch.setattr(
+        "wyrm.vpn.shutil.which",
+        lambda name: "/fake/swanctl" if name == "swanctl" else None,
+    )
+    monkeypatch.setattr("wyrm.vpn.subprocess.run", fake_run)
+
+    with pytest.raises(VpnError, match="exit 1"):
+        provider.apply()
+    assert path.read_text(encoding="utf-8") == "# managed-by: wyrm\nold\n"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_strongswan_apply_missing_tools_fails_closed(tmp_path, monkeypatch):
+    cfg, _ = make_strongswan(tmp_path)
+    cfg.vpn.strongswan.config_dir = str(tmp_path / "swanctl")
+    (tmp_path / "swanctl").mkdir()
+    provider = StrongSwanProvider(cfg)
+    monkeypatch.setattr("wyrm.vpn.os.geteuid", lambda: 0)
+    monkeypatch.setattr("wyrm.config._allowed_secret_owner", lambda uid: True)
+    monkeypatch.setattr("wyrm.vpn.shutil.which", lambda name: None)
+    with pytest.raises(VpnError, match="not installed"):
+        provider.apply()
+    assert not (tmp_path / "swanctl" / "wyrm.conf").exists()
+
+
+def test_strongswan_feature_off_has_no_actions(tmp_path, monkeypatch):
+    cfg, key = make_strongswan(tmp_path, enabled=False)
+    config_dir = tmp_path / "swanctl"
+    config_dir.mkdir()
+    cfg.vpn.strongswan.config_dir = str(config_dir)
+    provider = StrongSwanProvider(cfg)
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("feature-off must not execute or open sockets")
+
+    monkeypatch.setattr(subprocess, "run", forbidden)
+    monkeypatch.setattr(socket, "socket", forbidden)
+    assert provider.status()["state"] == "disabled"
+    with pytest.raises(VpnError, match="requires vpn.enabled=true"):
+        provider.apply()
+    assert not (config_dir / "wyrm.conf").exists()
+    assert str(key) not in json.dumps(provider.status())
+
+
+def test_strongswan_apply_does_not_pass_secrets_in_argv(tmp_path, monkeypatch):
+    cfg, key = make_strongswan(tmp_path)
+    config_dir = tmp_path / "swanctl"
+    config_dir.mkdir()
+    cfg.vpn.strongswan.config_dir = str(config_dir)
+    cfg.state_dir = str(tmp_path / "state")
+    provider = StrongSwanProvider(cfg)
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr("wyrm.vpn.os.geteuid", lambda: 0)
+    monkeypatch.setattr("wyrm.config._allowed_secret_owner", lambda uid: True)
+    monkeypatch.setattr(
+        "wyrm.vpn.shutil.which",
+        lambda name: "/fake/swanctl" if name == "swanctl" else None,
+    )
+    monkeypatch.setattr("wyrm.vpn.subprocess.run", fake_run)
+
+    provider.apply()
+    joined = " ".join(" ".join(cmd) for cmd in calls)
+    assert str(key) not in joined
+    assert "PRIVATE-SECRET-CONTENT" not in joined
+
+
+def test_strongswan_refuses_non_wyrm_config(tmp_path, monkeypatch):
+    cfg, _ = make_strongswan(tmp_path)
+    config_dir = tmp_path / "swanctl"
+    config_dir.mkdir()
+    cfg.vpn.strongswan.config_dir = str(config_dir)
+    (config_dir / "wyrm.conf").write_text("other config\n", encoding="utf-8")
+    provider = StrongSwanProvider(cfg)
+    monkeypatch.setattr("wyrm.vpn.os.geteuid", lambda: 0)
+    monkeypatch.setattr("wyrm.config._allowed_secret_owner", lambda uid: True)
+    monkeypatch.setattr(
+        "wyrm.vpn.shutil.which",
+        lambda name: "/fake/swanctl" if name == "swanctl" else None,
+    )
+    with pytest.raises(VpnError, match="non-Wyrm"):
+        provider.apply()
+    assert (config_dir / "wyrm.conf").read_text(encoding="utf-8") == "other config\n"
+
+
 def test_strongswan_contract_mapping():
     cases = {
         "ike_sa_established": ("auth_success", "info"),
@@ -175,6 +336,10 @@ def test_strongswan_health_and_doctor(tmp_path, monkeypatch):
 
     monkeypatch.setattr("wyrm.doctor._unit_enabled", lambda unit: "disabled")
     monkeypatch.setattr("wyrm.doctor._service_state", lambda unit: ("FAIL", "inactive"))
+    monkeypatch.setattr(
+        "wyrm.doctor.which",
+        lambda name: "/fake/swanctl" if name == "swanctl" else None,
+    )
     checks = _check_strongswan(cfg)
     assert any(c.name == "vpn secrets" and c.status == "PASS" for c in checks)
     assert all(c.status != "FAIL" for c in checks)
@@ -196,7 +361,7 @@ def test_cli_strongswan_status_and_fail_closed(tmp_path, capsys):
     assert main(["--config", str(path), "vpn", "add-peer", "--name", "x"]) == 2
     assert "M6.2" in capsys.readouterr().err
     assert main(["--config", str(path), "vpn", "apply"]) == 2
-    assert "M6.2" in capsys.readouterr().err
+    assert "root" in capsys.readouterr().err
     assert main(["--config", str(path), "vpn", "watch"]) == 2
     assert "M6.2" in capsys.readouterr().err
 
