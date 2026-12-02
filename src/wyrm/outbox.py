@@ -5,6 +5,7 @@ network delivery, retry/backoff, and the accepted/duplicate/rejected state.
 """
 from __future__ import annotations
 
+import grp
 import json
 import logging
 import os
@@ -71,6 +72,12 @@ class Outbox:
         self._conn.commit()
         try:
             os.chmod(self.path, 0o640)
+            if os.geteuid() == 0:
+                try:
+                    gid = grp.getgrnam("wyrm").gr_gid
+                    os.chown(self.path, -1, gid)
+                except KeyError:
+                    pass
         except OSError:
             pass
 
