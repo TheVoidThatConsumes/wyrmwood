@@ -110,6 +110,7 @@ wyrm report          Markdown/CSV report (--since 24h --redact-macs)
 wyrm status          interface, services, spool, alerts
 wyrm test            pcap test or live own-AP deauth test
 wyrm retention       delete old pcaps/alerts
+wyrm vpn             opt-in WireGuard status/peers/apply/down/watch
 wyrm start|stop|restart
 ```
 
@@ -227,6 +228,36 @@ Setup, token creation, mTLS and event shape are in
 
 Other sinks: EVE/EveBox (`eve_file`), webhook, syslog, and Elastic. All are
 optional and isolated from the local JSONL write.
+
+## WireGuard VPN (opt-in)
+
+WireGuard is **off by default**. With `vpn.enabled=false`, Wyrm does not create
+an interface, open a listener, add routes, change the default interface, or
+touch NAT, forwarding, firewall, or DNS state.
+
+```bash
+sudo wyrm vpn add-peer --name laptop
+sudo wyrm vpn list
+sudo wyrm vpn status
+
+# Explicit opt-in only:
+sudo wyrm config set vpn.enabled true
+sudo wyrm vpn apply
+sudo systemctl enable --now wyrm-vpn.service wyrm-vpn-watch.service
+```
+
+- Peer private keys are `0600` inside a `0700` directory. They are never
+  printed, passed in argv, sent to Ocelli, or included in events.
+- `apply` uses explicit `ip` and `wg` operations only. It does not use
+  `wg-quick`, add routes, or change NAT/firewall/DNS. Assigning the interface
+  address creates only the kernel's connected-subnet link route.
+- `vpn watch` polls `wg show` only while `vpn.enabled=true` and sends
+  `peer_connected`, `peer_disconnected`, and completed-handshake
+  `auth_success` events through the existing outbox.
+- **`auth_failure` is not emitted.** WireGuard does not expose failed
+  handshakes through `wg` or a kernel log source. Wyrm will not open a listener
+  or capture packets to fabricate one.
+- `wyrm-vpn.service` and `wyrm-vpn-watch.service` are installed disabled.
 
 ## Why not Suricata for this?
 

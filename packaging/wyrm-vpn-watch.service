@@ -1,0 +1,22 @@
+[Unit]
+Description=wyrm: WireGuard handshake watcher (opt-in)
+Documentation=man:wg(8)
+After=wyrm-vpn.service network-online.target
+PartOf=wyrm-vpn.service
+ConditionPathExists=/etc/wyrm/config.json
+
+[Service]
+Type=simple
+User=root
+Group=root
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/wyrm/venv/bin/wyrm --config /etc/wyrm/config.json vpn watch --interval 15
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

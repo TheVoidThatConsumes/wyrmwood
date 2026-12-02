@@ -229,6 +229,7 @@ def vpn_event(
     allowed_ips: list[str] | None = None,
     reason: str | None = None,
     session_id: str | None = None,
+    auth_scope: str | None = None,
     severity: str | None = None,
 ) -> dict[str, Any]:
     """Ocelli envelope for one WireGuard lifecycle/auth event.
@@ -289,6 +290,7 @@ def vpn_event(
                 "allowed_ips": list(allowed_ips or []),
                 "reason": reason,
                 "session_id": session_id,
+                "auth_scope": auth_scope,
             },
             "alert": {
                 "signature_id": VPN_SIGNATURE_IDS[event],

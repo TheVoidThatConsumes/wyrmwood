@@ -109,7 +109,9 @@ def _run(cmd: list[str], *, input_text: str | None = None) -> subprocess.Complet
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise VpnError(f"{cmd[0]} failed: {exc}") from exc
     if proc.returncode != 0:
-        detail = (proc.stderr or proc.stdout or "").strip()
+        # Never include stdout in errors: `wg show dump` can contain the server
+        # private key if a command fails after producing partial output.
+        detail = (proc.stderr or "").strip()
         raise VpnError(f"{cmd[0]} failed: {detail or 'exit ' + str(proc.returncode)}")
     return proc
 
@@ -117,6 +119,37 @@ def _run(cmd: list[str], *, input_text: str | None = None) -> subprocess.Complet
 def _is_wireguard_interface(ip: str, name: str) -> bool:
     proc = _run([ip, "-d", "link", "show", "dev", name])
     return "wireguard" in proc.stdout.lower()
+
+
+def read_wg_peers(interface: str) -> dict[str, dict]:
+    """Return live peer handshake state from ``wg show <interface> dump``.
+
+    The first dump line carries the server private key; it is skipped and never
+    returned. Only public keys, endpoints, allowed IPs, and handshake epochs
+    leave this function.
+    """
+    wg = shutil.which("wg")
+    if not wg:
+        raise VpnError("wg is not installed")
+    proc = _run([wg, "show", interface, "dump"])
+    peers: dict[str, dict] = {}
+    for line in proc.stdout.splitlines()[1:]:
+        parts = line.split("\t")
+        if len(parts) < 8:
+            continue
+        public_key = parts[0]
+        endpoint = None if parts[2] in {"", "(none)"} else parts[2]
+        allowed = [ip for ip in parts[3].split(",") if ip]
+        try:
+            handshake = int(parts[4] or 0)
+        except ValueError:
+            handshake = 0
+        peers[public_key] = {
+            "endpoint": endpoint,
+            "allowed_ips": allowed,
+            "latest_handshake": handshake,
+        }
+    return peers
 
 
 @dataclass(frozen=True)
@@ -646,28 +679,9 @@ def collect_vpn_health(config: Config) -> dict | None:
     query_error = None
     if wg and present:
         try:
-            proc = _run([wg, "show", cfg.interface, "dump"])
+            wg_peers = read_wg_peers(cfg.interface)
         except VpnError as exc:
             query_error = str(exc)
-        else:
-            # The first dump line contains the server private key. Skip it and
-            # never expose that field.
-            for line in proc.stdout.splitlines()[1:]:
-                parts = line.split("\t")
-                if len(parts) < 8:
-                    continue
-                public_key = parts[0]
-                endpoint = None if parts[2] in {"", "(none)"} else parts[2]
-                allowed = [ip for ip in parts[3].split(",") if ip]
-                try:
-                    handshake = int(parts[4] or 0)
-                except ValueError:
-                    handshake = 0
-                wg_peers[public_key] = {
-                    "endpoint": endpoint,
-                    "allowed_ips": allowed,
-                    "latest_handshake": handshake,
-                }
 
     store_peers: list[Peer] = []
     store_error = None

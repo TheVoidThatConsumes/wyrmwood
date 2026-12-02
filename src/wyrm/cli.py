@@ -144,6 +144,11 @@ def build_parser() -> argparse.ArgumentParser:
     vdown = vsub.add_parser("down", help="remove the WireGuard interface")
     _add_config(vdown)
     vdown.add_argument("--json", action="store_true")
+    vwatch = vsub.add_parser("watch", help="emit WireGuard handshake transitions")
+    _add_config(vwatch)
+    vwatch.add_argument("--interval", type=float, default=15.0)
+    vwatch.add_argument("--once", action="store_true")
+    vwatch.add_argument("--json", action="store_true")
 
     p = sub.add_parser("outbox", help="inspect or run the Ocelli delivery outbox")
     _add_config(p)
@@ -557,6 +562,30 @@ def cmd_vpn(args) -> int:
         else:
             print(f"vpn down: {result['interface']} already absent")
         return 0
+
+    if args.action == "watch":
+        from .vpn_watch import run_watch
+
+        result = run_watch(
+            config,
+            interval=args.interval,
+            once=args.once,
+            config_path=args.config,
+        )
+        if args.json:
+            print(json.dumps(result, indent=2, sort_keys=True))
+        elif result["status"] == "ok":
+            print(
+                f"vpn watch: {result['events']} event(s), {result['queued']} queued; "
+                f"{result['auth_failure']}"
+            )
+        elif result["status"] == "disabled":
+            print(f"vpn watch: disabled ({result['reason']})")
+        elif result["status"] == "stopped":
+            print(f"vpn watch: stopped ({result['reason']})")
+        else:
+            print(f"vpn watch: {result['status']}: {result.get('error')}", file=sys.stderr)
+        return 0 if result["status"] in {"ok", "disabled", "stopped"} else 1
 
     print(f"wyrm: unknown vpn action: {args.action}", file=sys.stderr)
     return 2
