@@ -306,7 +306,8 @@ and secret-file permissions. In M6.2.1, explicit `wyrm vpn apply` writes only a
 Wyrm-marked `wyrm.conf` under `strongswan.config_dir` and invokes `swanctl`;
 it does not enable a daemon/unit, write routes/NAT/firewall/DNS, or touch
 unrelated charon config. Real charon event harvesting and the isolated netns
-handshake canary are M6.2.2.
+handshake canary are M6.2.2. M6 closeout evidence and the waived 2h-soak note:
+[`docs/M6-CLOSEOUT.md`](docs/M6-CLOSEOUT.md).
 
 ```bash
 sudo wyrm vpn add-peer --name laptop
