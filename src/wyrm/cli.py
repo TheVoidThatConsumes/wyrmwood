@@ -319,7 +319,12 @@ def cmd_config(args) -> int:
         except json.JSONDecodeError:
             value = args.value
         node[leaf] = value
-        changed = f"{args.key}={value!r}"
+        shown = (
+            "***"
+            if any(part in leaf.lower() for part in ("token", "key", "secret", "password", "webhook_url"))
+            else repr(value)
+        )
+        changed = f"{args.key}={shown}"
     elif args.action == "ocelli":
         outputs = data["outputs"]
         outputs["ocelli_url"] = args.url
