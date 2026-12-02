@@ -68,6 +68,8 @@ def parse_strongswan_line(
         event = "ike_auth_failure"
     elif "authentication failed" in lower:
         event = "ike_auth_failure"
+    elif re.search(r"no (?:shared|matching) key found", lower):
+        event = "ike_auth_failure"
     elif "child_sa" in lower and any(
         token in lower for token in ("established", "installed", "up")
     ):

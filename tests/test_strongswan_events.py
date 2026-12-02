@@ -37,6 +37,13 @@ def test_real_ike_and_child_lines_map_to_existing_contract():
     assert failed["severity"] == "high"
     assert failed["data"]["alert"]["severity"] == 2
 
+    no_key = parse(
+        "2026-12-02 22:00:02 [IKE] no shared key found for 'b' - 'a'"
+    )
+    assert no_key is not None
+    assert no_key["data"]["vpn"]["event"] == "auth_failure"
+    assert no_key["severity"] == "high"
+
     child_up = parse(
         "2026-12-02 22:00:03 [CHD] CHILD_SA wyrm{1} established with SPIs"
     )
