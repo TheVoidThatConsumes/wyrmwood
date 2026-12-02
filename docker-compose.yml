@@ -21,5 +21,15 @@ services:
       - wyrm-data:/var/lib/wyrm
     command: ["watchdog", "--config", "/etc/wyrm/config.json"]
 
+  outbox:
+    build: .
+    image: wyrm:local
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ./packaging/config.example.json:/etc/wyrm/config.json:ro
+      - wyrm-data:/var/lib/wyrm
+    command: ["outbox", "run", "--config", "/etc/wyrm/config.json"]
+
 volumes:
   wyrm-data:

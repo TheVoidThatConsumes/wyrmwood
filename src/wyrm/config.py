@@ -80,6 +80,7 @@ class OutputConfig:
     elastic_api_key: str | None = None
     ocelli_url: str | None = None
     ocelli_token: str | None = None
+    ocelli_source: str = "wyrm-ids"
     ocelli_verify_tls: bool = True
     ocelli_ca: str | None = None
     ocelli_cert: str | None = None
@@ -209,6 +210,10 @@ class Config:
             )
         if out.ocelli_url:
             check(_is_http_url(out.ocelli_url), "outputs.ocelli_url must be http(s)")
+        check(
+            out.ocelli_source in {"wyrm-ids", "wyrm"},
+            "outputs.ocelli_source must be wyrm-ids or wyrm (legacy migration)",
+        )
         check(isinstance(out.ocelli_verify_tls, bool), "outputs.ocelli_verify_tls must be boolean")
         check(
             bool(out.ocelli_cert) == bool(out.ocelli_key),

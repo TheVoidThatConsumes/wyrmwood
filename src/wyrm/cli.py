@@ -16,6 +16,7 @@ from .alerts import append_alerts, load_alerts
 from .config import DEFAULT_CONFIG_PATH, Config
 from .detector import Alert, process_pcap
 from .doctor import format_checks, run_doctor
+from .outbox import Outbox
 from .report import build_csv, build_markdown
 from .sinks import emit
 from .system import (
@@ -81,12 +82,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--since", default=None, help="e.g. 1h, 24h, 7d")
     p.add_argument("--type", default=None)
     p.add_argument("--severity", default=None)
+    p.add_argument("--source", default=None, help="wyrm-ids (accepts legacy wyrm)")
     p.add_argument("--limit", type=int, default=50)
     p.add_argument("--json", action="store_true")
 
     p = sub.add_parser("report", help="build a Markdown or CSV report")
     _add_config(p)
     p.add_argument("--since", default=None)
+    p.add_argument("--source", default=None)
     p.add_argument("--format", choices=["markdown", "csv"], default="markdown")
     p.add_argument("--redact-macs", action="store_true")
     p.add_argument("--output", default=None)
@@ -101,6 +104,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("retention", help="delete old pcaps and alerts")
     _add_config(p)
+
+    p = sub.add_parser("outbox", help="inspect or run the Ocelli delivery outbox")
+    _add_config(p)
+    osub = p.add_subparsers(dest="action", required=True)
+    ostatus = osub.add_parser("status")
+    ostatus.add_argument("--json", action="store_true")
+    orun = osub.add_parser("run")
+    orun.add_argument("--once", action="store_true")
+    orun.add_argument("--force", action="store_true")
+    orun.add_argument("--interval", type=float, default=2.0)
 
     p = sub.add_parser("replay", help="process a pcap into local alerts + configured sinks")
     _add_config(p)
@@ -120,6 +133,7 @@ def build_parser() -> argparse.ArgumentParser:
     cocelli.add_argument("--url", required=True)
     cocelli.add_argument("--token", required=True)
     cocelli.add_argument("--host", default=None)
+    cocelli.add_argument("--source", choices=["wyrm-ids", "wyrm"], default="wyrm-ids")
     cocelli.add_argument("--ca", default=None)
     cocelli.add_argument("--verify-tls", dest="verify_tls", action="store_true", default=True)
     cocelli.add_argument("--no-verify-tls", dest="verify_tls", action="store_false")
@@ -224,6 +238,7 @@ def cmd_alerts(args) -> int:
         since=args.since,
         type_=args.type,
         min_severity=args.severity,
+        source=args.source,
         limit=args.limit,
     )
     if args.json:
@@ -236,7 +251,7 @@ def cmd_alerts(args) -> int:
 
 def cmd_report(args) -> int:
     config = _load(args)
-    rows = load_alerts(config.alert_file, since=args.since)
+    rows = load_alerts(config.alert_file, since=args.since, source=args.source)
     if args.format == "csv":
         text = build_csv(rows, redact=args.redact_macs)
     else:
@@ -279,10 +294,50 @@ def cmd_replay(args) -> int:
     if alerts and not args.no_local:
         append_alerts(alerts, config.alert_file)
     sink_results = emit(alerts, config)
+    queued = 0
+    if config.outputs.ocelli_url:
+        outbox = Outbox.from_config(config)
+        try:
+            queued = outbox.enqueue(alerts, config, replay=True)
+        finally:
+            outbox.close()
     _print_alerts(alerts, as_json=args.json)
     if sink_results:
         print(f"sinks: {sink_results}")
+    if queued:
+        print(f"outbox_queued: {queued}")
     return 0 if alerts else 1
+
+
+def cmd_outbox(args) -> int:
+    config = _load(args)
+    outbox = Outbox.from_config(config)
+    try:
+        if args.action == "status":
+            stats = outbox.stats()
+            if args.json:
+                print(json.dumps(stats, indent=2, sort_keys=True))
+            else:
+                print(
+                    f"outbox: {stats['pending']} pending, {stats['inflight']} inflight, "
+                    f"{stats['accepted']} accepted, {stats['duplicate']} duplicate, "
+                    f"{stats['dead']} dead, {stats['blocked']} blocked"
+                )
+                if stats["oldest_pending_age_s"] is not None:
+                    print(f"oldest pending: {stats['oldest_pending_age_s']}s")
+                if stats["last_error"]:
+                    print(f"last error: {stats['last_error']}")
+            return 0
+        if args.action == "run":
+            if args.once:
+                result = outbox.run_once(config, force=args.force)
+                print(json.dumps(result or {"status": "idle"}, sort_keys=True))
+                return 0
+            return outbox.run_forever(config, interval=args.interval)
+        print(f"wyrm: unknown outbox action: {args.action}", file=sys.stderr)
+        return 2
+    finally:
+        outbox.close()
 
 
 def _redacted_config(data: dict) -> dict:
@@ -329,10 +384,11 @@ def cmd_config(args) -> int:
         outputs = data["outputs"]
         outputs["ocelli_url"] = args.url
         outputs["ocelli_token"] = args.token
+        outputs["ocelli_source"] = args.source
         outputs["ocelli_verify_tls"] = bool(args.verify_tls)
         outputs["ocelli_ca"] = args.ca
         outputs["ocelli_host"] = args.host
-        changed = f"ocelli_url={args.url}"
+        changed = f"ocelli_url={args.url} source={args.source}"
     elif args.action == "retention":
         data["retention"]["pcap_days"] = args.pcap_days
         if args.alert_days is not None:
@@ -462,6 +518,8 @@ def dispatch(args) -> int:
         return cmd_replay(args)
     if args.command == "config":
         return cmd_config(args)
+    if args.command == "outbox":
+        return cmd_outbox(args)
     if args.command == "test":
         return cmd_test(args)
     print(f"wyrm: unknown command {args.command}", file=sys.stderr)

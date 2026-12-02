@@ -8,6 +8,7 @@ import pytest
 
 from wyrm.config import Config
 from wyrm.detector import Alert
+from wyrm.outbox import Outbox
 from wyrm.sinks import _post_json, emit, eve_event, ocelli_event
 
 
@@ -40,7 +41,7 @@ def test_eve_event_shape():
 def test_ocelli_event_shape():
     ev = ocelli_event(make_alert(), host="sensor-1")
     assert ev["event_type"] == "alert"
-    assert ev["source"] == "wyrm"
+    assert ev["source"] == "wyrm-ids"
     assert ev["host"] == "sensor-1"
     assert ev["data"]["alert"]["signature"] == "WYRM DEAUTH_FLOOD"
     assert ev["data"]["alert"]["severity_label"] == "HIGH"
@@ -70,7 +71,7 @@ def test_post_json_rejects_file_scheme():
         _post_json("file:///etc/passwd", {"x": 1})
 
 
-def test_emit_ocelli_posts_envelope():
+def test_outbox_posts_envelope(tmp_path):
     received = {}
 
     class Handler(BaseHTTPRequestHandler):
@@ -79,7 +80,7 @@ def test_emit_ocelli_posts_envelope():
             received["path"] = self.path
             received["auth"] = self.headers.get("Authorization")
             received["payload"] = json.loads(self.rfile.read(length))
-            body = json.dumps({"accepted": 1, "rejected": []}).encode()
+            body = json.dumps({"accepted": 1, "rejected": [], "duplicates": 0}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -93,18 +94,23 @@ def test_emit_ocelli_posts_envelope():
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        cfg = Config()
+        cfg = Config(state_dir=str(tmp_path / "state"))
         cfg.outputs.ocelli_url = f"http://127.0.0.1:{server.server_port}"
         cfg.outputs.ocelli_token = "test-token"
         cfg.outputs.ocelli_host = "sensor-1"
-        result = emit([make_alert()], cfg)
+        outbox = Outbox.from_config(cfg)
+        try:
+            assert outbox.enqueue([make_alert()], cfg) == 1
+            result = outbox.run_once(cfg)
+        finally:
+            outbox.close()
     finally:
         server.shutdown()
         thread.join(timeout=2)
 
-    assert result["ocelli"] == 1
+    assert result["status"] == "accepted"
     assert received["path"] == "/ingest"
     assert received["auth"] == "Bearer test-token"
-    assert received["payload"][0]["source"] == "wyrm"
-    assert received["payload"][0]["host"] == "sensor-1"
-    assert received["payload"][0]["data"]["alert"]["signature"] == "WYRM DEAUTH_FLOOD"
+    assert received["payload"]["source"] == "wyrm-ids"
+    assert received["payload"]["host"] == "sensor-1"
+    assert received["payload"]["data"]["alert"]["signature"] == "WYRM DEAUTH_FLOOD"

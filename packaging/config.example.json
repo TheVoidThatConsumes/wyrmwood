@@ -41,6 +41,7 @@
     "elastic_api_key": null,
     "ocelli_url": null,
     "ocelli_token": null,
+    "ocelli_source": "wyrm-ids",
     "ocelli_verify_tls": true,
     "ocelli_ca": null,
     "ocelli_cert": null,

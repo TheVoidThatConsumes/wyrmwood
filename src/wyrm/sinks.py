@@ -11,33 +11,11 @@ from urllib.request import Request, urlopen
 
 from .alerts import append_jsonl
 from .config import Config, OutputConfig
+from .contracts import OCELLI_SEVERITY, SEVERITY_LABEL, SIGNATURE_IDS, alert_envelope
 from .detector import Alert
 
 LOG = logging.getLogger("wyrm.sinks")
 
-SIGNATURE_IDS = {
-    "DEAUTH_FLOOD": 910001,
-    "DISASSOC_FLOOD": 910002,
-    "BEACON_FLOOD": 910003,
-    "ROGUE_AP": 910004,
-    "DEAUTH": 910005,
-    "DISASSOC": 910006,
-    "ASSOC_FLOOD": 910007,
-    "AUTH_FLOOD": 910008,
-    "PROBE_FLOOD": 910009,
-    "DEAUTH_UNPROTECTED": 910010,
-    "DISASSOC_UNPROTECTED": 910011,
-}
-
-SEVERITY_LABEL = {
-    "critical": "CRITICAL",
-    "high": "HIGH",
-    "medium": "MEDIUM",
-    "low": "LOW",
-    "info": "INFO",
-}
-
-OCELLI_SEVERITY = {"critical": 1, "high": 2, "medium": 3, "low": 4, "info": 5}
 EVE_SEVERITY = {"critical": 1, "high": 1, "medium": 2, "low": 3, "info": 3}
 
 
@@ -72,39 +50,9 @@ def eve_event(alert: Alert) -> dict:
     }
 
 
-def ocelli_event(alert: Alert, host: str) -> dict:
-    """Ocelli event envelope (POST /ingest), rendered by Gossamer Web's SIEM tab."""
-    label = SEVERITY_LABEL.get(alert.severity, "MEDIUM")
-    data = alert.to_dict()
-    return {
-        "event_type": "alert",
-        "timestamp": alert.timestamp,
-        "source": "wyrm",
-        "host": host,
-        "id": f"wyrm-{alert.timestamp}-{alert.type}-{alert.src_mac or 'na'}-{alert.count}",
-        "data": {
-            "alert": {
-                "signature_id": SIGNATURE_IDS.get(alert.type, 910099),
-                "signature": _signature(alert),
-                "category": "wireless-ids",
-                "severity": OCELLI_SEVERITY.get(alert.severity, 3),
-                "severity_label": label,
-                "metadata": {
-                    "signature_severity": [label.title()],
-                    "wyrm_type": [alert.type],
-                },
-            },
-            "wifi": {
-                "src_mac": alert.src_mac,
-                "dest_mac": alert.dst_mac,
-                "bssid": alert.bssid,
-                "ssid": alert.ssid,
-                "channel": alert.channel,
-                "protected": alert.protected,
-            },
-            "wyrm": data,
-        },
-    }
+def ocelli_event(alert: Alert, host: str, source: str | None = None) -> dict:
+    """Ocelli event envelope; the outbox owns delivery."""
+    return alert_envelope(alert, host, source=source)
 
 
 def _post_json(
@@ -205,27 +153,6 @@ def _emit_elastic(alerts: list[Alert], cfg: OutputConfig) -> int:
     return sent
 
 
-def _emit_ocelli(alerts: list[Alert], cfg: OutputConfig) -> int:
-    if not cfg.ocelli_url:
-        return 0
-    host = cfg.ocelli_host or socket.gethostname()
-    headers = {}
-    if cfg.ocelli_token:
-        headers["Authorization"] = f"Bearer {cfg.ocelli_token}"
-    url = cfg.ocelli_url.rstrip("/") + "/ingest"
-    result = _post_json(
-        url,
-        [ocelli_event(a, host) for a in alerts],
-        timeout=cfg.webhook_timeout,
-        headers=headers,
-        context=_ocelli_context(cfg),
-    )
-    rejected = result.get("rejected") if isinstance(result, dict) else None
-    if rejected:
-        LOG.warning("ocelli rejected %d event(s): %s", len(rejected), rejected[:1])
-    return len(alerts)
-
-
 def emit(alerts: Iterable[Alert], config: Config) -> dict[str, int]:
     """Fan out alerts to optional sinks. Local JSONL is handled by the watchdog."""
     rows = list(alerts)
@@ -238,7 +165,6 @@ def emit(alerts: Iterable[Alert], config: Config) -> dict[str, int]:
         ("webhook", _emit_webhook),
         ("syslog", _emit_syslog),
         ("elastic", _emit_elastic),
-        ("ocelli", _emit_ocelli),
     ):
         try:
             count = fn(rows, cfg)

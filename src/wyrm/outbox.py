@@ -1,0 +1,279 @@
+"""Durable store-and-forward outbox for Ocelli.
+
+The detector only writes local alerts + outbox rows. A separate worker owns
+network delivery, retry/backoff, and the accepted/duplicate/rejected state.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import random
+import socket
+import sqlite3
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Iterable
+from urllib.error import HTTPError, URLError
+
+from .config import Config
+from .contracts import SOURCE_IDS, alert_envelope
+from .sinks import _ocelli_context, _post_json
+
+LOG = logging.getLogger("wyrm.outbox")
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS outbox (
+    id TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'pending',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at TEXT,
+    lease_until TEXT,
+    last_error TEXT,
+    last_http_status INTEGER,
+    delivered_at TEXT
+);
+CREATE INDEX IF NOT EXISTS outbox_due
+    ON outbox(state, next_attempt_at);
+"""
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _parse_ts(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _backoff_seconds(attempts: int) -> float:
+    base = min(3600, 2 ** min(max(attempts, 1), 12))
+    return base + random.uniform(0, max(1.0, base * 0.2))
+
+
+class Outbox:
+    def __init__(self, path: str | os.PathLike[str]) -> None:
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(str(self.path), timeout=10)
+        self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA journal_mode=WAL")
+        self._conn.execute("PRAGMA synchronous=FULL")
+        self._conn.executescript(_SCHEMA)
+        self._conn.commit()
+        try:
+            os.chmod(self.path, 0o640)
+        except OSError:
+            pass
+
+    @classmethod
+    def from_config(cls, config: Config) -> "Outbox":
+        return cls(Path(config.state_dir) / "outbox.db")
+
+    def close(self) -> None:
+        self._conn.close()
+
+    def enqueue(self, alerts: Iterable, config: Config, *, replay: bool = False) -> int:
+        if not config.outputs.ocelli_url:
+            return 0
+        host = config.outputs.ocelli_host or socket.gethostname()
+        source = config.outputs.ocelli_source or SOURCE_IDS
+        rows = [alert_envelope(a, host, source=source) for a in alerts]
+        if not rows:
+            return 0
+        created = _now()
+        inserted = 0
+        with self._conn:
+            for row in rows:
+                payload = json.dumps(row, separators=(",", ":"), sort_keys=True)
+                if replay:
+                    cur = self._conn.execute(
+                        """
+                        INSERT INTO outbox (id, created_at, payload, state)
+                        VALUES (?, ?, ?, 'pending')
+                        ON CONFLICT(id) DO UPDATE SET
+                            payload = excluded.payload,
+                            state = 'pending',
+                            attempts = 0,
+                            next_attempt_at = NULL,
+                            lease_until = NULL,
+                            last_error = NULL,
+                            last_http_status = NULL,
+                            delivered_at = NULL
+                        WHERE outbox.state IN ('accepted','duplicate','dead','blocked')
+                        """,
+                        (row["id"], created, payload),
+                    )
+                else:
+                    cur = self._conn.execute(
+                        """
+                        INSERT OR IGNORE INTO outbox (id, created_at, payload, state)
+                        VALUES (?, ?, ?, 'pending')
+                        """,
+                        (row["id"], created, payload),
+                    )
+                inserted += max(0, cur.rowcount)
+        return inserted
+
+    def stats(self) -> dict:
+        counts = {row["state"]: row["n"] for row in self._conn.execute(
+            "SELECT state, COUNT(*) AS n FROM outbox GROUP BY state"
+        )}
+        oldest = self._conn.execute(
+            "SELECT created_at FROM outbox WHERE state='pending' ORDER BY created_at LIMIT 1"
+        ).fetchone()
+        last = self._conn.execute(
+            "SELECT last_error, last_http_status FROM outbox WHERE last_error IS NOT NULL ORDER BY created_at DESC LIMIT 1"
+        ).fetchone()
+        oldest_age = None
+        if oldest:
+            then = _parse_ts(oldest["created_at"])
+            if then:
+                oldest_age = max(0, int((datetime.now(timezone.utc) - then).total_seconds()))
+        return {
+            "path": str(self.path),
+            "pending": counts.get("pending", 0),
+            "inflight": counts.get("inflight", 0),
+            "accepted": counts.get("accepted", 0),
+            "duplicate": counts.get("duplicate", 0),
+            "dead": counts.get("dead", 0),
+            "blocked": counts.get("blocked", 0),
+            "oldest_pending_age_s": oldest_age,
+            "last_error": last["last_error"] if last else None,
+            "last_http_status": last["last_http_status"] if last else None,
+        }
+
+    def claim_due(self, *, force: bool = False) -> dict | None:
+        now = _now()
+        lease = (datetime.now(timezone.utc) + timedelta(seconds=30)).isoformat().replace("+00:00", "Z")
+        with self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._conn.execute(
+                    """
+                    SELECT * FROM outbox
+                    WHERE (state='pending' AND (? OR next_attempt_at IS NULL OR next_attempt_at <= ?))
+                       OR (state='inflight' AND lease_until IS NOT NULL AND lease_until <= ?)
+                    ORDER BY created_at
+                    LIMIT 1
+                    """,
+                    (1 if force else 0, now, now),
+                ).fetchone()
+                if row is None:
+                    self._conn.commit()
+                    return None
+                self._conn.execute(
+                    "UPDATE outbox SET state='inflight', attempts=attempts+1, lease_until=? WHERE id=?",
+                    (lease, row["id"]),
+                )
+                self._conn.commit()
+                claimed = dict(row)
+                claimed["state"] = "inflight"
+                claimed["attempts"] = int(row["attempts"]) + 1
+                claimed["lease_until"] = lease
+                return claimed
+            except Exception:
+                self._conn.rollback()
+                raise
+
+    def _finish(self, event_id: str, state: str, *, error: str | None = None, status: int | None = None) -> None:
+        delivered = _now() if state in {"accepted", "duplicate"} else None
+        with self._conn:
+            self._conn.execute(
+                """
+                UPDATE outbox
+                SET state=?, lease_until=NULL, last_error=?, last_http_status=?, delivered_at=COALESCE(?, delivered_at)
+                WHERE id=?
+                """,
+                (state, error, status, delivered, event_id),
+            )
+
+    def _retry(self, row: dict, error: str, status: int | None = None) -> None:
+        delay = _backoff_seconds(int(row["attempts"]))
+        next_at = (datetime.now(timezone.utc) + timedelta(seconds=delay)).isoformat().replace("+00:00", "Z")
+        with self._conn:
+            self._conn.execute(
+                """
+                UPDATE outbox
+                SET state='pending', lease_until=NULL, next_attempt_at=?, last_error=?, last_http_status=?
+                WHERE id=?
+                """,
+                (next_at, error, status, row["id"]),
+            )
+
+    def run_once(self, config: Config, *, force: bool = False) -> dict | None:
+        row = self.claim_due(force=force)
+        if row is None:
+            return None
+        payload = json.loads(row["payload"])
+        url = config.outputs.ocelli_url.rstrip("/") + "/ingest"
+        headers = {}
+        if config.outputs.ocelli_token:
+            headers["Authorization"] = f"Bearer {config.outputs.ocelli_token}"
+        try:
+            result = _post_json(
+                url,
+                payload,
+                timeout=config.outputs.webhook_timeout,
+                headers=headers,
+                context=_ocelli_context(config.outputs),
+            )
+        except HTTPError as exc:
+            status = int(exc.code)
+            if status in (401, 403):
+                self._finish(row["id"], "blocked", error=f"HTTP {status}", status=status)
+                return {"id": row["id"], "status": "blocked", "http_status": status}
+            if status in (400, 422):
+                self._finish(row["id"], "dead", error=f"HTTP {status}", status=status)
+                return {"id": row["id"], "status": "dead", "http_status": status}
+            self._retry(row, f"HTTP {status}", status)
+            return {"id": row["id"], "status": "retry", "http_status": status}
+        except (URLError, TimeoutError, OSError) as exc:
+            self._retry(row, str(exc))
+            return {"id": row["id"], "status": "retry", "error": str(exc)}
+        except ValueError as exc:
+            self._finish(row["id"], "blocked", error=str(exc))
+            return {"id": row["id"], "status": "blocked", "error": str(exc)}
+
+        accepted = int(result.get("accepted", 0) or 0)
+        duplicates = int(result.get("duplicates", 0) or 0)
+        rejected = result.get("rejected") or []
+        if accepted:
+            self._finish(row["id"], "accepted", status=200)
+            return {"id": row["id"], "status": "accepted"}
+        if duplicates:
+            self._finish(row["id"], "duplicate", status=200)
+            return {"id": row["id"], "status": "duplicate"}
+        if rejected:
+            error = json.dumps(rejected[:1], separators=(",", ":"))[:1000]
+            self._finish(row["id"], "dead", error=error, status=200)
+            return {"id": row["id"], "status": "dead", "error": error}
+        self._retry(row, "Ocelli returned no accepted/duplicate/rejected counts", 200)
+        return {"id": row["id"], "status": "retry", "error": "empty ocelli response"}
+
+    def run_forever(self, config: Config, *, interval: float = 2.0, once: bool = False) -> int:
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+        if once:
+            result = self.run_once(config, force=True)
+            print(json.dumps(result or {"status": "idle"}, sort_keys=True))
+            return 0
+        LOG.info("outbox worker watching %s", self.path)
+        try:
+            while True:
+                try:
+                    result = self.run_once(config)
+                    if result:
+                        LOG.info("outbox: %s", result)
+                except Exception:
+                    LOG.exception("outbox pass failed; retrying")
+                time.sleep(interval)
+        except KeyboardInterrupt:
+            return 0

@@ -54,3 +54,18 @@ def test_filter_limit(tmp_path):
     append_alerts([make_alert(), make_alert(), make_alert()], path)
     rows = filter_alerts(iter_alerts(path), limit=2)
     assert len(rows) == 2
+
+
+def test_source_filter_accepts_legacy_and_new(tmp_path):
+    path = tmp_path / "alerts.jsonl"
+    append_alerts(
+        [
+            make_alert(source="wyrm-ids"),
+            make_alert(source="wyrm"),
+        ],
+        path,
+    )
+    current = filter_alerts(iter_alerts(path), source="wyrm-ids")
+    legacy = filter_alerts(iter_alerts(path), source="wyrm")
+    assert len(current) == 2
+    assert len(legacy) == 2

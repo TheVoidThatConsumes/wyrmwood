@@ -1,0 +1,20 @@
+[Unit]
+Description=wyrm: Ocelli store-and-forward outbox
+After=network.target
+
+[Service]
+Type=simple
+User=wyrm
+Group=wyrm
+NoNewPrivileges=yes
+Environment=PYTHONDONTWRITEBYTECODE=1
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/wyrm
+ExecStart=/opt/wyrm/venv/bin/wyrm outbox run --config /etc/wyrm/config.json
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

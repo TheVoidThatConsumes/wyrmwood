@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config import Config
+from .outbox import Outbox
 from .util import human_age, parse_link_flags, run, which
 
 
@@ -234,7 +235,7 @@ def _service_state(unit: str) -> tuple[str, str]:
 
 def _check_services() -> list[Check]:
     checks: list[Check] = []
-    for unit in ("wyrm-capture.service", "wyrm-detector.service"):
+    for unit in ("wyrm-capture.service", "wyrm-detector.service", "wyrm-outbox.service"):
         status, detail = _service_state(unit)
         checks.append(
             Check(
@@ -291,6 +292,46 @@ def _check_sinks(config: Config) -> Check:
     return Check("sinks", "PASS", detail)
 
 
+def _check_outbox(config: Config) -> Check:
+    if not config.outputs.ocelli_url:
+        return Check("outbox", "PASS", "disabled (no Ocelli URL)")
+    try:
+        outbox = Outbox.from_config(config)
+        try:
+            stats = outbox.stats()
+        finally:
+            outbox.close()
+    except Exception as exc:
+        return Check("outbox", "FAIL", f"cannot open outbox: {exc}", "check /var/lib/wyrm permissions")
+    if stats["blocked"]:
+        return Check(
+            "outbox",
+            "FAIL",
+            f"{stats['blocked']} blocked event(s): {stats['last_error'] or 'auth/config'}",
+            "fix Ocelli token/TLS, then: wyrm outbox run --once",
+        )
+    if stats["dead"]:
+        return Check(
+            "outbox",
+            "WARN",
+            f"{stats['dead']} dead event(s) (permanent rejects)",
+            "inspect: wyrm outbox status --json",
+        )
+    if stats["pending"] and (stats["oldest_pending_age_s"] or 0) > 300:
+        return Check(
+            "outbox",
+            "WARN",
+            f"{stats['pending']} pending, oldest {stats['oldest_pending_age_s']}s",
+            "check Ocelli reachability and: wyrm outbox run --once",
+        )
+    return Check(
+        "outbox",
+        "PASS",
+        f"{stats['pending']} pending, {stats['accepted']} accepted, "
+        f"{stats['duplicate']} duplicate",
+    )
+
+
 def _check_alerts(config: Config) -> Check:
     path = Path(config.alert_file)
     if not path.exists():
@@ -338,6 +379,7 @@ def run_doctor(config: Config, config_path: str) -> list[Check]:
     checks.extend(_check_services())
     checks.append(_check_capture(config))
     checks.append(_check_alerts(config))
+    checks.append(_check_outbox(config))
     checks.append(_check_sinks(config))
     return checks
 

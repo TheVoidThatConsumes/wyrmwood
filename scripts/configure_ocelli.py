@@ -37,6 +37,7 @@ def main() -> int:
     config = Config.load(args.config)
     config.outputs.ocelli_url = args.url
     config.outputs.ocelli_token = token
+    config.outputs.ocelli_source = "wyrm-ids"
     config.outputs.ocelli_verify_tls = verify
     config.outputs.ocelli_ca = ca if verify else None
     config.outputs.ocelli_host = args.host

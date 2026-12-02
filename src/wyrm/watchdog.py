@@ -9,6 +9,7 @@ from pathlib import Path
 from .alerts import append_alerts
 from .config import Config
 from .detector import process_pcap
+from .outbox import Outbox
 from .sinks import emit
 from .util import now_iso
 
@@ -64,11 +65,25 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
 
         written = append_alerts(alerts, config.alert_file)
         sink_results = emit(alerts, config)
+        queued = 0
+        if config.outputs.ocelli_url:
+            try:
+                outbox = Outbox.from_config(config)
+                try:
+                    queued = outbox.enqueue(alerts, config)
+                finally:
+                    outbox.close()
+            except Exception as exc:
+                # Do not mark the pcap done: local alerts are durable, but the
+                # delivery record is not. A retry will re-use the same stable ids.
+                LOG.exception("outbox enqueue failed for %s: %s", pcap.name, exc)
+                continue
         payload = (
             json.dumps(
                 {
                     "processed_at": now_iso(),
                     "alerts": written,
+                    "outbox_queued": queued,
                     "sinks": sink_results,
                     "pcap": pcap.name,
                 },
@@ -81,7 +96,13 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
         os.replace(tmp, done)
         processed += 1
         total_alerts += written
-        LOG.info("%s: %d alert(s) sinks=%s", pcap.name, written, sink_results)
+        LOG.info(
+            "%s: %d alert(s) outbox=%d sinks=%s",
+            pcap.name,
+            written,
+            queued,
+            sink_results,
+        )
 
     return processed, total_alerts
 

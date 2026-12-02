@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .config import Config
+from .outbox import Outbox
 from .util import has_cap_net_admin, human_age, parse_link_flags, run, which
 
 
@@ -265,6 +266,18 @@ def status(config: Config) -> dict:
             except json.JSONDecodeError:
                 last_obj = {"raw": last_alert[:200]}
 
+    if config.outputs.ocelli_url:
+        try:
+            outbox = Outbox.from_config(config)
+            try:
+                outbox_stats = outbox.stats()
+            finally:
+                outbox.close()
+        except Exception as exc:
+            outbox_stats = {"error": str(exc)}
+    else:
+        outbox_stats = {"pending": 0, "accepted": 0, "duplicate": 0, "dead": 0, "blocked": 0}
+
     return {
         "interface": config.interface,
         "interfaces": config.capture.interfaces or [config.interface],
@@ -273,6 +286,7 @@ def status(config: Config) -> dict:
         "channel": channel,
         "capture_service": _service_state("wyrm-capture.service"),
         "detector_service": _service_state("wyrm-detector.service"),
+        "outbox": outbox_stats,
         "spool": _dir_stats(Path(config.spool_dir)),
         "alerts": {
             "count": alert_count,
@@ -290,6 +304,16 @@ def format_status(data: dict) -> str:
         f"({data['type'] or 'unknown'}, channel {data['channel'] or '?'}{hop})",
         f"capture service:  {data['capture_service']}",
         f"detector service: {data['detector_service']}",
+        "outbox:           "
+        + (
+            f"{data['outbox'].get('pending', 0)} pending, "
+            f"{data['outbox'].get('accepted', 0)} accepted, "
+            f"{data['outbox'].get('duplicate', 0)} duplicate, "
+            f"{data['outbox'].get('dead', 0)} dead, "
+            f"{data['outbox'].get('blocked', 0)} blocked"
+            if "error" not in data["outbox"]
+            else f"error: {data['outbox']['error']}"
+        ),
         f"spool:            {spool['count']} files, {spool['bytes'] / 1024 / 1024:.1f} MiB"
         + (f", newest {spool['newest']} ({human_age(spool['newest_age'])})" if spool["newest"] else ""),
         f"alerts:           {data['alerts']['count']} ({data['alerts']['path']})",

@@ -7,6 +7,7 @@ from typing import Iterable, Iterator
 from scapy.all import Dot11, Dot11Elt, PcapReader, RadioTap
 
 from .config import DetectionConfig
+from .contracts import SCHEMA_VERSION, SOURCE_IDS, alert_identity, stable_id
 from .util import freq_to_channel, mac_norm, ts_to_iso
 
 
@@ -24,12 +25,20 @@ class Alert:
     window_seconds: int
     first_seen: str
     last_seen: str
+    source: str = SOURCE_IDS
+    id: str = ""
     protected: bool | None = None
     evidence: str | None = None
     frame_start: int | None = None
     frame_end: int | None = None
-    schema_version: int = 1
+    schema_version: int = SCHEMA_VERSION
     tool: str = "wyrm"
+
+    def __post_init__(self) -> None:
+        if not self.source:
+            self.source = SOURCE_IDS
+        if not self.id:
+            self.id = stable_id(self.source, "alert", alert_identity(self))
 
     def to_dict(self) -> dict:
         return asdict(self)

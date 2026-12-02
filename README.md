@@ -219,7 +219,8 @@ Wyrm ──POST /ingest──▶ Ocelli ──/api/search + /stream──▶ Gos
 - **Gossamer Web:** not an API. It is the dashboard asset package Ocelli
   serves. Wyrm should not talk to it directly.
 - **Gossamer Supply Chain tab:** wrong layer. It reads gossamer-suite findings;
-  Wyrm belongs in the SIEM tab as `event_type: alert`, `source: wyrm`.
+  Wyrm belongs in the SIEM tab as `event_type: alert`, `source: wyrm-ids`.
+  Legacy `source: wyrm` remains accepted during the migration window.
 
 Setup, token creation, mTLS and event shape are in
 [`docs/integrations.md`](docs/integrations.md).

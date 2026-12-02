@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable, Iterator
 
+from .contracts import SOURCE_ALIASES
 from .detector import Alert
 from .util import parse_duration
 
@@ -69,6 +70,7 @@ def filter_alerts(
     since: str | None = None,
     type_: str | None = None,
     min_severity: str | None = None,
+    source: str | None = None,
     limit: int | None = None,
 ) -> list[dict]:
     cutoff = None
@@ -76,6 +78,7 @@ def filter_alerts(
         cutoff = datetime.now(timezone.utc) - timedelta(seconds=parse_duration(since))
     min_rank = SEVERITY_ORDER.get(min_severity or "", -1)
     type_upper = type_.upper() if type_ else None
+    source_filter = SOURCE_ALIASES.get(source or "", {source}) if source else None
 
     out: list[dict] = []
     for row in alerts:
@@ -85,6 +88,10 @@ def filter_alerts(
         if type_upper and str(row.get("type", "")).upper() != type_upper:
             continue
         if min_rank >= 0 and SEVERITY_ORDER.get(str(row.get("severity", "")).lower(), -1) < min_rank:
+            continue
+        # Legacy rows written before source existed are treated as wyrm.
+        row_source = str(row.get("source") or "wyrm")
+        if source_filter is not None and row_source not in source_filter:
             continue
         out.append(row)
 
