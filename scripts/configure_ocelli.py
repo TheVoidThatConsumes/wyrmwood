@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import grp
+import hashlib
 import json
 import os
 import shutil
@@ -60,6 +61,10 @@ def main() -> int:
     config.outputs.ocelli_source = "wyrm-ids"
     config.outputs.ocelli_verify_tls = verify
     config.outputs.ocelli_ca = ca if verify else None
+    if verify and ca:
+        config.outputs.ocelli_ca_sha256 = hashlib.sha256(Path(ca).read_bytes()).hexdigest()
+    else:
+        config.outputs.ocelli_ca_sha256 = None
     config.outputs.ocelli_host = args.host
     config.retention.pcap_days = args.pcap_days
     config.retention.alert_days = args.alert_days
@@ -68,6 +73,7 @@ def main() -> int:
     print(f"updated {args.config}")
     print(f"  ocelli_url={config.outputs.ocelli_url}")
     print(f"  ocelli_verify_tls={config.outputs.ocelli_verify_tls}")
+    print(f"  ocelli_ca_sha256={config.outputs.ocelli_ca_sha256}")
     print(f"  retention.pcap_days={config.retention.pcap_days}")
     return 0
 

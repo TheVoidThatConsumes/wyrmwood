@@ -44,6 +44,7 @@
     "ocelli_source": "wyrm-ids",
     "ocelli_verify_tls": true,
     "ocelli_ca": null,
+    "ocelli_ca_sha256": null,
     "ocelli_cert": null,
     "ocelli_key": null,
     "ocelli_host": null

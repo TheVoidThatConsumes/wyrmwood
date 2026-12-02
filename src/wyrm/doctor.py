@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
+import stat
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -308,6 +310,52 @@ def _check_sinks(config: Config) -> Check:
     return Check("sinks", "PASS", detail)
 
 
+def _check_ocelli_ca(config: Config) -> Check:
+    if not config.outputs.ocelli_url:
+        return Check("ocelli CA", "PASS", "disabled (no Ocelli URL)")
+    if not config.outputs.ocelli_verify_tls:
+        return Check(
+            "ocelli CA",
+            "WARN",
+            "TLS verification disabled",
+            "set ocelli_verify_tls=true and install the CA",
+        )
+    ca = config.outputs.ocelli_ca
+    if not ca:
+        return Check("ocelli CA", "FAIL", "no ocelli_ca configured", "install the CA cert")
+    path = Path(ca)
+    try:
+        st = path.stat()
+        data = path.read_bytes()
+    except OSError as exc:
+        return Check("ocelli CA", "FAIL", f"cannot read {path}: {exc}", "install the CA cert")
+    mode = stat.S_IMODE(st.st_mode)
+    if mode & 0o022:
+        return Check(
+            "ocelli CA",
+            "FAIL",
+            f"{path} is group/world writable ({mode:04o})",
+            "chmod 0640 and chown root:wyrm",
+        )
+    digest = hashlib.sha256(data).hexdigest()
+    pin = config.outputs.ocelli_ca_sha256
+    if not pin:
+        return Check(
+            "ocelli CA",
+            "WARN",
+            f"fingerprint not pinned ({digest[:16]}...)",
+            "wyrm config set outputs.ocelli_ca_sha256 <sha256>",
+        )
+    if digest.lower() != pin.lower():
+        return Check(
+            "ocelli CA",
+            "FAIL",
+            f"fingerprint mismatch expected={pin[:16]}... actual={digest[:16]}...",
+            "verify Ocelli CA rotation and update the pin",
+        )
+    return Check("ocelli CA", "PASS", f"sha256={digest[:16]}... mode={mode:04o}")
+
+
 def _check_outbox(config: Config) -> Check:
     if not config.outputs.ocelli_url:
         return Check("outbox", "PASS", "disabled (no Ocelli URL)")
@@ -394,6 +442,7 @@ def run_doctor(config: Config, config_path: str) -> list[Check]:
     checks.extend(_check_dirs(config))
     checks.extend(_check_services())
     checks.append(_check_health_timer())
+    checks.append(_check_ocelli_ca(config))
     checks.append(_check_capture(config))
     checks.append(_check_alerts(config))
     checks.append(_check_outbox(config))

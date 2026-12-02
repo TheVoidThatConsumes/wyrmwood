@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -413,6 +414,14 @@ def cmd_config(args) -> int:
         outputs["ocelli_source"] = args.source
         outputs["ocelli_verify_tls"] = bool(args.verify_tls)
         outputs["ocelli_ca"] = args.ca
+        if args.ca:
+            try:
+                outputs["ocelli_ca_sha256"] = hashlib.sha256(Path(args.ca).read_bytes()).hexdigest()
+            except OSError as exc:
+                print(f"wyrm: cannot read CA: {exc}", file=sys.stderr)
+                return 2
+        else:
+            outputs["ocelli_ca_sha256"] = None
         outputs["ocelli_host"] = args.host
         changed = f"ocelli_url={args.url} source={args.source}"
     elif args.action == "retention":

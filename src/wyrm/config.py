@@ -83,6 +83,7 @@ class OutputConfig:
     ocelli_source: str = "wyrm-ids"
     ocelli_verify_tls: bool = True
     ocelli_ca: str | None = None
+    ocelli_ca_sha256: str | None = None
     ocelli_cert: str | None = None
     ocelli_key: str | None = None
     ocelli_host: str | None = None
@@ -215,6 +216,12 @@ class Config:
             "outputs.ocelli_source must be wyrm-ids or wyrm (legacy migration)",
         )
         check(isinstance(out.ocelli_verify_tls, bool), "outputs.ocelli_verify_tls must be boolean")
+        if out.ocelli_ca_sha256:
+            check(
+                bool(re.fullmatch(r"[0-9a-fA-F]{64}", out.ocelli_ca_sha256)),
+                "outputs.ocelli_ca_sha256 must be a 64-character hex SHA-256",
+            )
+            check(bool(out.ocelli_ca), "outputs.ocelli_ca_sha256 requires outputs.ocelli_ca")
         check(
             bool(out.ocelli_cert) == bool(out.ocelli_key),
             "outputs.ocelli_cert and outputs.ocelli_key must be set together",
