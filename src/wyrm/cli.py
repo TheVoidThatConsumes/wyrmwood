@@ -114,6 +114,30 @@ def build_parser() -> argparse.ArgumentParser:
     hemit = hsub.add_parser("emit")
     hemit.add_argument("--json", action="store_true")
 
+    p = sub.add_parser("vpn", help="manage the optional WireGuard VPN (disabled by default)")
+    _add_config(p)
+    vsub = p.add_subparsers(dest="action", required=True)
+    vstatus = vsub.add_parser("status")
+    _add_config(vstatus)
+    vstatus.add_argument("--json", action="store_true")
+    vadd = vsub.add_parser("add-peer")
+    _add_config(vadd)
+    vadd.add_argument("--name", required=True)
+    vadd.add_argument(
+        "--allowed-ips",
+        default=None,
+        help="comma-separated allowed IPs/CIDRs; default: next free address",
+    )
+    vadd.add_argument("--json", action="store_true")
+    vlist = vsub.add_parser("list")
+    _add_config(vlist)
+    vlist.add_argument("--include-revoked", action="store_true")
+    vlist.add_argument("--json", action="store_true")
+    vrev = vsub.add_parser("revoke")
+    _add_config(vrev)
+    vrev.add_argument("--name", required=True)
+    vrev.add_argument("--json", action="store_true")
+
     p = sub.add_parser("outbox", help="inspect or run the Ocelli delivery outbox")
     _add_config(p)
     osub = p.add_subparsers(dest="action", required=True)
@@ -333,6 +357,88 @@ def cmd_health(args) -> int:
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0 if result.get("status") in {"queued", "disabled"} else 1
     print(f"wyrm: unknown health action: {args.action}", file=sys.stderr)
+    return 2
+
+
+def cmd_vpn(args) -> int:
+    from .vpn import get_provider
+
+    config = _load(args)
+    provider = get_provider(config)
+
+    if args.action == "status":
+        data = provider.status()
+        if args.json:
+            print(json.dumps(data, indent=2, sort_keys=True))
+        else:
+            state = "enabled" if data["enabled"] else "disabled"
+            print(
+                f"vpn: {state} (engine={data['engine']} interface={data['interface']} "
+                f"listening={str(data['listening']).lower()})"
+            )
+            print(
+                f"peers: {data['active_peer_count']} active, "
+                f"{data['revoked_peer_count']} revoked"
+            )
+            print("apply: not available in this build (no interface changes)")
+        return 0
+
+    if args.action == "add-peer":
+        allowed = None
+        if args.allowed_ips:
+            allowed = [part.strip() for part in args.allowed_ips.split(",") if part.strip()]
+            if not allowed:
+                print("wyrm: --allowed-ips is empty", file=sys.stderr)
+                return 2
+        peer, created = provider.add_peer(args.name, allowed)
+        if args.json:
+            print(json.dumps({"created": created, **peer.to_dict()}, indent=2, sort_keys=True))
+        else:
+            action = "added" if created else "already exists (unchanged)"
+            print(f"peer {peer.name} {action}")
+            print(f"public key: {peer.public_key}")
+            print(f"allowed ips: {', '.join(peer.allowed_ips)}")
+            print(f"private key: {config.vpn.peer_dir}/{peer.name}.key (0600)")
+        return 0
+
+    if args.action == "list":
+        peers = provider.list_peers(include_revoked=args.include_revoked)
+        if args.json:
+            print(json.dumps([peer.to_dict() for peer in peers], indent=2, sort_keys=True))
+            return 0
+        if not peers:
+            print("no peers")
+            return 0
+        print(f"{'NAME':20} {'STATUS':8} {'ALLOWED IPS':24} {'FINGERPRINT':16}")
+        for peer in peers:
+            print(
+                f"{peer.name:20} {'active' if peer.active else 'revoked':8} "
+                f"{','.join(peer.allowed_ips):24} {peer.fingerprint[:16]:16}"
+            )
+        return 0
+
+    if args.action == "revoke":
+        peer, changed = provider.revoke_peer(args.name)
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "revoked": changed,
+                        "peer": peer.to_dict() if peer else None,
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+        elif peer is None:
+            print(f"no such peer: {args.name}")
+        elif changed:
+            print(f"peer {peer.name} revoked; private key removed")
+        else:
+            print(f"peer {peer.name} already revoked")
+        return 0
+
+    print(f"wyrm: unknown vpn action: {args.action}", file=sys.stderr)
     return 2
 
 
@@ -557,6 +663,8 @@ def dispatch(args) -> int:
         return cmd_outbox(args)
     if args.command == "health":
         return cmd_health(args)
+    if args.command == "vpn":
+        return cmd_vpn(args)
     if args.command == "test":
         return cmd_test(args)
     print(f"wyrm: unknown command {args.command}", file=sys.stderr)

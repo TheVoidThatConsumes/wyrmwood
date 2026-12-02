@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
@@ -26,6 +27,16 @@ def _is_http_url(value: Any) -> bool:
         return False
     parsed = urlparse(value)
     return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
+
+
+def _is_host_port(value: Any) -> bool:
+    if not isinstance(value, str) or not value:
+        return False
+    try:
+        host, port = value.rsplit(":", 1)
+    except ValueError:
+        return False
+    return bool(host) and port.isdigit() and 1 <= int(port) <= 65535
 
 
 def _known(cls: type, data: dict[str, Any]) -> dict[str, Any]:
@@ -90,6 +101,17 @@ class OutputConfig:
 
 
 @dataclass
+class VpnConfig:
+    enabled: bool = False
+    interface: str = "wg0"
+    listen_port: int = 51820
+    address: str = "10.8.0.1/24"
+    private_key_file: str = "/etc/wireguard/wg0.key"
+    peer_dir: str = "/etc/wireguard/peers"
+    public_endpoint: str | None = None
+
+
+@dataclass
 class Config:
     interface: str = "wlan1"
     channel: int | None = 6
@@ -101,13 +123,14 @@ class Config:
     detection: DetectionConfig = field(default_factory=DetectionConfig)
     retention: RetentionConfig = field(default_factory=RetentionConfig)
     outputs: OutputConfig = field(default_factory=OutputConfig)
+    vpn: VpnConfig = field(default_factory=VpnConfig)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Config":
         top = {
             k: v
             for k, v in data.items()
-            if k not in {"capture", "detection", "retention", "outputs"}
+            if k not in {"capture", "detection", "retention", "outputs", "vpn"}
         }
         return cls(
             **_known(cls, top),
@@ -115,6 +138,7 @@ class Config:
             detection=DetectionConfig(**_known(DetectionConfig, data.get("detection", {}))),
             retention=RetentionConfig(**_known(RetentionConfig, data.get("retention", {}))),
             outputs=OutputConfig(**_known(OutputConfig, data.get("outputs", {}))),
+            vpn=VpnConfig(**_known(VpnConfig, data.get("vpn", {}))),
         )
 
     def validate(self) -> None:
@@ -233,6 +257,41 @@ class Config:
             out.elastic_api_key is None or isinstance(out.elastic_api_key, str),
             "outputs.elastic_api_key must be a string or null",
         )
+
+        vpn = self.vpn
+        check(isinstance(vpn.enabled, bool), "vpn.enabled must be boolean")
+        check(
+            isinstance(vpn.interface, str)
+            and bool(re.fullmatch(r"[A-Za-z0-9_=+.-]{1,15}", vpn.interface)),
+            "vpn.interface must be a valid WireGuard interface name (max 15 chars)",
+        )
+        check(
+            _is_int(vpn.listen_port) and 1 <= vpn.listen_port <= 65535,
+            "vpn.listen_port must be 1..65535",
+        )
+        try:
+            ipaddress.ip_interface(vpn.address)
+        except (TypeError, ValueError):
+            errors.append("vpn.address must be a valid CIDR (e.g. 10.8.0.1/24)")
+        check(
+            isinstance(vpn.private_key_file, str) and bool(vpn.private_key_file),
+            "vpn.private_key_file is required",
+        )
+        check(
+            isinstance(vpn.peer_dir, str) and bool(vpn.peer_dir),
+            "vpn.peer_dir is required",
+        )
+        for path_value, label in (
+            (vpn.private_key_file, "vpn.private_key_file"),
+            (vpn.peer_dir, "vpn.peer_dir"),
+        ):
+            if isinstance(path_value, str):
+                check(".." not in Path(path_value).parts, f"{label} must not contain '..'")
+        if vpn.public_endpoint is not None:
+            check(
+                _is_host_port(vpn.public_endpoint),
+                "vpn.public_endpoint must be host:port",
+            )
 
         if errors:
             raise ValueError("invalid config: " + "; ".join(errors))

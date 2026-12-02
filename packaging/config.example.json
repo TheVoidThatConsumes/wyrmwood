@@ -29,6 +29,15 @@
     "pcap_days": 7,
     "alert_days": 30
   },
+  "vpn": {
+    "enabled": false,
+    "interface": "wg0",
+    "listen_port": 51820,
+    "address": "10.8.0.1/24",
+    "private_key_file": "/etc/wireguard/wg0.key",
+    "peer_dir": "/etc/wireguard/peers",
+    "public_endpoint": null
+  },
   "outputs": {
     "eve_file": null,
     "webhook_url": null,

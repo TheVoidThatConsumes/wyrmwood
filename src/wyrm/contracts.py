@@ -5,6 +5,7 @@ producer-specific payloads under ``data``; do not move them into the envelope.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 from typing import Any
@@ -51,6 +52,35 @@ SEVERITY_LABEL = {
 }
 
 OCELLI_SEVERITY = {"critical": 1, "high": 2, "medium": 3, "low": 4, "info": 5}
+
+VPN_EVENTS = (
+    "auth_success",
+    "auth_failure",
+    "peer_connected",
+    "peer_disconnected",
+    "key_added",
+    "key_revoked",
+)
+
+# Approved M3 mapping: successful auth/connection is informational, auth
+# failures are high, and lifecycle changes are low/info.
+VPN_EVENT_SEVERITY = {
+    "auth_success": "info",
+    "auth_failure": "high",
+    "peer_connected": "info",
+    "peer_disconnected": "low",
+    "key_added": "info",
+    "key_revoked": "low",
+}
+
+VPN_SIGNATURE_IDS = {
+    "auth_success": 911001,
+    "auth_failure": 911002,
+    "peer_connected": 911003,
+    "peer_disconnected": 911004,
+    "key_added": 911005,
+    "key_revoked": 911006,
+}
 
 
 def _canonical(value: Any) -> str:
@@ -175,4 +205,101 @@ def health_event(
         "severity": severity,
         "entities": {field: None for field in ENTITY_FIELDS},
         "data": {"status": status, "health": health},
+    }
+
+
+def public_key_fingerprint(public_key: str) -> str:
+    """SHA-256 of the raw WireGuard public key bytes, as lowercase hex."""
+    try:
+        raw = base64.b64decode(public_key, validate=True)
+    except (ValueError, TypeError):
+        raw = str(public_key).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def vpn_event(
+    *,
+    host: str,
+    timestamp: str,
+    event: str,
+    interface: str | None = None,
+    peer: str | None = None,
+    public_key: str | None = None,
+    endpoint: str | None = None,
+    allowed_ips: list[str] | None = None,
+    reason: str | None = None,
+    session_id: str | None = None,
+    severity: str | None = None,
+) -> dict[str, Any]:
+    """Ocelli envelope for one WireGuard lifecycle/auth event.
+
+    Only *public* peer material is accepted. There is deliberately no private
+    key parameter; private keys never cross the Ocelli boundary.
+    """
+    if event not in VPN_EVENTS:
+        raise ValueError(f"unknown VPN event: {event}")
+    if not isinstance(host, str) or not host:
+        raise ValueError("VPN host must be a non-empty string")
+    if not isinstance(timestamp, str) or not timestamp:
+        raise ValueError("VPN timestamp must be a non-empty string")
+    level = severity or VPN_EVENT_SEVERITY[event]
+    if level not in SEVERITY_LABEL:
+        raise ValueError(f"unknown severity: {level}")
+    if public_key is not None and not isinstance(public_key, str):
+        raise ValueError("public_key must be a string or null")
+    if allowed_ips is not None and (
+        not isinstance(allowed_ips, list) or not all(isinstance(ip, str) for ip in allowed_ips)
+    ):
+        raise ValueError("allowed_ips must be a list of strings")
+
+    fingerprint = public_key_fingerprint(public_key) if public_key else None
+    identity = {
+        "host": host,
+        "event": event,
+        "timestamp": timestamp,
+        "peer": peer,
+        "public_key_fingerprint": fingerprint,
+        "session_id": session_id,
+    }
+    signature = f"WYRM VPN {event.upper()}"
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "id": stable_id(SOURCE_VPN, "alert", identity),
+        "source": SOURCE_VPN,
+        "event_type": "alert",
+        "timestamp": timestamp,
+        "host": host,
+        "severity": level,
+        "entities": {
+            "user": None,
+            "peer": fingerprint or peer,
+            "src_ip": None,
+            "mac": None,
+            "bssid": None,
+            "session_id": session_id,
+        },
+        "data": {
+            "vpn": {
+                "event": event,
+                "interface": interface,
+                "peer": peer,
+                "public_key": public_key,
+                "public_key_fingerprint": fingerprint,
+                "endpoint": endpoint,
+                "allowed_ips": list(allowed_ips or []),
+                "reason": reason,
+                "session_id": session_id,
+            },
+            "alert": {
+                "signature_id": VPN_SIGNATURE_IDS[event],
+                "signature": signature,
+                "category": "vpn",
+                "severity": OCELLI_SEVERITY[level],
+                "severity_label": SEVERITY_LABEL[level],
+                "metadata": {
+                    "signature_severity": [SEVERITY_LABEL[level].title()],
+                    "wyrm_type": [f"VPN_{event.upper()}"],
+                },
+            },
+        },
     }

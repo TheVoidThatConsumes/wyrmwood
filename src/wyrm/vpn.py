@@ -1,0 +1,432 @@
+"""WireGuard provider and peer lifecycle store.
+
+M3.1 is configuration-only. Nothing in this module creates a network
+interface, opens a listener, changes routes/firewall state, or invokes ``wg``.
+The feature stays disabled until an explicit apply path (M3.2) is enabled.
+
+Private keys are generated locally and written once to ``0600`` files inside a
+``0700`` peer directory. They are never returned by the public API, printed,
+placed in metadata, passed on a command line, or sent to Ocelli.
+"""
+from __future__ import annotations
+
+import base64
+import ipaddress
+import json
+import os
+import re
+import shutil
+import stat
+import tempfile
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterable
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+
+from .config import Config
+from .contracts import public_key_fingerprint
+
+PEER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$")
+
+
+class VpnError(ValueError):
+    """Invalid VPN configuration or peer operation."""
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _b64(raw: bytes) -> str:
+    return base64.b64encode(raw).decode("ascii")
+
+
+def generate_keypair() -> tuple[str, str]:
+    """Return (private_key, public_key) as WireGuard base64 strings."""
+    private = X25519PrivateKey.generate()
+    private_raw = private.private_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PrivateFormat.Raw,
+        encryption_algorithm=serialization.NoEncryption(),
+    )
+    public_raw = private.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    return _b64(private_raw), _b64(public_raw)
+
+
+def _validate_name(name: str) -> str:
+    if not isinstance(name, str) or not PEER_NAME_RE.fullmatch(name):
+        raise VpnError(
+            "peer name must be 1-32 characters: letters, digits, dot, underscore, "
+            "or dash; it must start with a letter or digit"
+        )
+    return name
+
+
+@dataclass(frozen=True)
+class Peer:
+    """Public peer record. It intentionally has no private-key field."""
+
+    name: str
+    public_key: str
+    allowed_ips: tuple[str, ...]
+    created_at: str
+    revoked_at: str | None = None
+
+    @property
+    def active(self) -> bool:
+        return self.revoked_at is None
+
+    @property
+    def fingerprint(self) -> str:
+        return public_key_fingerprint(self.public_key)
+
+    def to_dict(self) -> dict:
+        return {
+            "name": self.name,
+            "public_key": self.public_key,
+            "public_key_fingerprint": self.fingerprint,
+            "allowed_ips": list(self.allowed_ips),
+            "created_at": self.created_at,
+            "revoked_at": self.revoked_at,
+            "active": self.active,
+        }
+
+
+class WireGuardPeerStore:
+    """Filesystem peer store; no network or system calls."""
+
+    def __init__(self, peer_dir: str | os.PathLike[str], subnet: str) -> None:
+        self.peer_dir = Path(peer_dir)
+        try:
+            self.subnet = ipaddress.ip_interface(subnet)
+        except (TypeError, ValueError) as exc:
+            raise VpnError(f"invalid VPN subnet: {subnet}") from exc
+
+    def _ensure_dir(self) -> None:
+        path = self.peer_dir
+        if path.is_symlink():
+            raise VpnError(f"peer directory must not be a symlink: {path}")
+        if path.exists():
+            if not path.is_dir():
+                raise VpnError(f"peer path is not a directory: {path}")
+            mode = stat.S_IMODE(path.stat().st_mode)
+            if mode & 0o077:
+                raise VpnError(
+                    f"peer directory is not private ({mode:04o}): {path}; "
+                    "chmod 0700"
+                )
+            return
+        path.mkdir(parents=True, mode=0o700)
+        os.chmod(path, 0o700)
+
+    def _key_path(self, name: str) -> Path:
+        return self.peer_dir / f"{name}.key"
+
+    def _meta_path(self, name: str) -> Path:
+        return self.peer_dir / f"{name}.json"
+
+    def _write_private_key(self, name: str, private_key: str) -> Path:
+        path = self._key_path(name)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        try:
+            fd = os.open(path, flags, 0o600)
+        except FileExistsError as exc:
+            raise VpnError(f"private key already exists for peer {name}") from exc
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="ascii") as fh:
+                fh.write(private_key)
+                fh.write("\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+        except Exception:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            try:
+                path.unlink()
+            except OSError:
+                pass
+            raise
+        return path
+
+    def _write_meta(self, peer: Peer) -> None:
+        path = self._meta_path(peer.name)
+        fd, tmp_name = tempfile.mkstemp(
+            dir=str(self.peer_dir),
+            prefix=f".{peer.name}.",
+            suffix=".tmp",
+        )
+        tmp = Path(tmp_name)
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(peer.to_dict(), fh, indent=2, sort_keys=True)
+                fh.write("\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, path)
+            os.chmod(path, 0o600)
+        except Exception:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+            raise
+
+    def _load_meta(self, path: Path) -> Peer:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise VpnError(f"cannot read peer metadata {path}: {exc}") from exc
+        if not isinstance(data, dict):
+            raise VpnError(f"invalid peer metadata: {path}")
+        name = data.get("name")
+        public_key = data.get("public_key")
+        allowed = data.get("allowed_ips")
+        created = data.get("created_at")
+        if (
+            not isinstance(name, str)
+            or not isinstance(public_key, str)
+            or not public_key
+            or not isinstance(allowed, list)
+            or not all(isinstance(ip, str) for ip in allowed)
+            or not isinstance(created, str)
+        ):
+            raise VpnError(f"invalid peer metadata: {path}")
+        revoked = data.get("revoked_at")
+        if revoked is not None and not isinstance(revoked, str):
+            raise VpnError(f"invalid peer metadata: {path}")
+        return Peer(
+            name=name,
+            public_key=public_key,
+            allowed_ips=tuple(allowed),
+            created_at=created,
+            revoked_at=revoked,
+        )
+
+    def _iter_peers(self) -> tuple[list[Peer], int]:
+        if not self.peer_dir.exists():
+            return [], 0
+        peers: list[Peer] = []
+        errors = 0
+        for path in sorted(self.peer_dir.glob("*.json")):
+            if path.name.startswith("."):
+                continue
+            try:
+                peers.append(self._load_meta(path))
+            except VpnError:
+                errors += 1
+        peers.sort(key=lambda peer: peer.name)
+        return peers, errors
+
+    def list_peers(self, include_revoked: bool = False) -> list[Peer]:
+        peers, errors = self._iter_peers()
+        if errors:
+            raise VpnError(f"{errors} invalid peer metadata file(s) in {self.peer_dir}")
+        if include_revoked:
+            return peers
+        return [peer for peer in peers if peer.active]
+
+    def get(self, name: str) -> Peer | None:
+        _validate_name(name)
+        path = self._meta_path(name)
+        if not path.exists():
+            return None
+        return self._load_meta(path)
+
+    def _normalize_allowed(self, allowed_ips: Iterable[str]) -> list[str]:
+        normalized: list[str] = []
+        for value in allowed_ips:
+            try:
+                network = ipaddress.ip_network(value, strict=False)
+            except (TypeError, ValueError) as exc:
+                raise VpnError(f"invalid allowed IP/CIDR: {value!r}") from exc
+            text = str(network)
+            if text not in normalized:
+                normalized.append(text)
+        if not normalized:
+            raise VpnError("at least one allowed IP/CIDR is required")
+        return normalized
+
+    def _next_allowed_ip(self) -> str:
+        if self.subnet.network.version != 4:
+            raise VpnError("automatic peer address allocation requires an IPv4 subnet")
+        used_networks: list[ipaddress.IPv4Network] = []
+        used_addresses: set[ipaddress.IPv4Address] = set()
+        try:
+            peers = self.list_peers(include_revoked=False)
+        except VpnError:
+            peers = []
+        for peer in peers:
+            for cidr in peer.allowed_ips:
+                try:
+                    network = ipaddress.ip_network(cidr, strict=False)
+                    address = ipaddress.ip_interface(cidr).ip
+                except ValueError:
+                    continue
+                used_networks.append(network)
+                used_addresses.add(address)
+        server_ip = self.subnet.ip
+        for host in self.subnet.network.hosts():
+            if host == server_ip or host in used_addresses:
+                continue
+            if any(host in network for network in used_networks):
+                continue
+            return f"{host}/{host.max_prefixlen}"
+        raise VpnError(f"no free peer addresses in {self.subnet.network}")
+
+    def add_peer(self, name: str, allowed_ips: Iterable[str] | None = None) -> tuple[Peer, bool]:
+        """Create a peer once. Returns (peer, created).
+
+        Re-adding an active peer is idempotent and never regenerates its key.
+        A revoked name is not silently reactivated; choose a new name.
+        """
+        _validate_name(name)
+        self._ensure_dir()
+        existing_path = self._meta_path(name)
+        if existing_path.exists():
+            existing = self._load_meta(existing_path)
+            if existing.revoked_at is not None:
+                raise VpnError(f"peer {name} is revoked; choose a new peer name")
+            return existing, False
+
+        allocated = (
+            self._normalize_allowed(allowed_ips)
+            if allowed_ips is not None
+            else [self._next_allowed_ip()]
+        )
+        private_key, public_key = generate_keypair()
+        peer = Peer(
+            name=name,
+            public_key=public_key,
+            allowed_ips=tuple(allocated),
+            created_at=_now_iso(),
+        )
+        key_path = self._write_private_key(name, private_key)
+        try:
+            self._write_meta(peer)
+        except Exception:
+            try:
+                key_path.unlink()
+            except OSError:
+                pass
+            raise
+        return peer, True
+
+    def revoke_peer(self, name: str) -> tuple[Peer | None, bool]:
+        """Revoke an active peer and delete its private key.
+
+        Returns (peer, changed). Missing/already-revoked peers are not errors,
+        which makes repeated apply/revoke operations idempotent.
+        """
+        _validate_name(name)
+        path = self._meta_path(name)
+        if not path.exists():
+            return None, False
+        peer = self._load_meta(path)
+        if peer.revoked_at is not None:
+            return peer, False
+        revoked = Peer(
+            name=peer.name,
+            public_key=peer.public_key,
+            allowed_ips=peer.allowed_ips,
+            created_at=peer.created_at,
+            revoked_at=_now_iso(),
+        )
+        self._write_meta(revoked)
+        key_path = self._key_path(name)
+        try:
+            key_path.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            raise VpnError(f"peer revoked but private key could not be removed: {exc}") from exc
+        return revoked, True
+
+
+class VpnProvider:
+    """Provider interface. WireGuard is the only implementation in M3."""
+
+    engine = "wireguard"
+
+    def __init__(self, config: Config) -> None:
+        self.config = config
+        self.store = WireGuardPeerStore(config.vpn.peer_dir, config.vpn.address)
+
+    def status(self) -> dict:
+        raise NotImplementedError
+
+    def add_peer(self, name: str, allowed_ips: Iterable[str] | None = None) -> tuple[Peer, bool]:
+        raise NotImplementedError
+
+    def list_peers(self, include_revoked: bool = False) -> list[Peer]:
+        raise NotImplementedError
+
+    def revoke_peer(self, name: str) -> tuple[Peer | None, bool]:
+        raise NotImplementedError
+
+
+class WireGuardProvider(VpnProvider):
+    engine = "wireguard"
+
+    def status(self) -> dict:
+        cfg = self.config.vpn
+        peers, errors = self.store._iter_peers()
+        active = [peer for peer in peers if peer.active]
+        revoked = len(peers) - len(active)
+        peer_dir_mode = None
+        peer_dir_secure = False
+        if self.store.peer_dir.exists():
+            try:
+                peer_dir_mode = stat.S_IMODE(self.store.peer_dir.stat().st_mode)
+                peer_dir_secure = not (peer_dir_mode & 0o077)
+            except OSError:
+                pass
+        server_key = Path(cfg.private_key_file)
+        return {
+            "enabled": cfg.enabled,
+            "engine": self.engine,
+            "interface": cfg.interface,
+            "address": cfg.address,
+            "listen_port": cfg.listen_port,
+            "state": "disabled" if not cfg.enabled else "configured",
+            "listening": False,
+            "applied": False,
+            "apply_supported": False,
+            "wg_available": shutil.which("wg") is not None,
+            "server_key_present": server_key.exists(),
+            "server_key_mode": (
+                stat.S_IMODE(server_key.stat().st_mode) if server_key.exists() else None
+            ),
+            "peer_dir": str(self.store.peer_dir),
+            "peer_dir_mode": peer_dir_mode,
+            "peer_dir_secure": peer_dir_secure,
+            "peer_count": len(peers),
+            "active_peer_count": len(active),
+            "revoked_peer_count": revoked,
+            "metadata_errors": errors,
+        }
+
+    def add_peer(self, name: str, allowed_ips: Iterable[str] | None = None) -> tuple[Peer, bool]:
+        return self.store.add_peer(name, allowed_ips)
+
+    def list_peers(self, include_revoked: bool = False) -> list[Peer]:
+        return self.store.list_peers(include_revoked=include_revoked)
+
+    def revoke_peer(self, name: str) -> tuple[Peer | None, bool]:
+        return self.store.revoke_peer(name)
+
+
+def get_provider(config: Config) -> VpnProvider:
+    """Return the configured VPN provider (WireGuard only in M3)."""
+    return WireGuardProvider(config)
