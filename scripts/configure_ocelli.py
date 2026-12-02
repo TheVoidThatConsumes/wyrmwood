@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import grp
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -33,6 +35,24 @@ def main() -> int:
     if verify and not Path(ca).exists():
         print(f"CA file not found: {ca}", file=sys.stderr)
         return 2
+
+    # The service user cannot traverse /home/<user>. Keep a copy inside
+    # /etc/wyrm so wyrm-outbox can verify Ocelli's certificate.
+    if verify and ca:
+        target = Path("/etc/wyrm/ocelli-ca.crt")
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ca, target)
+            os.chmod(target, 0o640)
+            if os.geteuid() == 0:
+                try:
+                    os.chown(target, 0, grp.getgrnam("wyrm").gr_gid)
+                except KeyError:
+                    pass
+            ca = str(target)
+        except OSError as exc:
+            print(f"could not install CA copy: {exc}", file=sys.stderr)
+            return 2
 
     config = Config.load(args.config)
     config.outputs.ocelli_url = args.url
