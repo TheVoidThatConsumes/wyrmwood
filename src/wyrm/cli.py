@@ -12,11 +12,12 @@ from dataclasses import replace
 from pathlib import Path
 
 from . import __version__
-from .alerts import load_alerts
+from .alerts import append_alerts, load_alerts
 from .config import DEFAULT_CONFIG_PATH, Config
 from .detector import Alert, process_pcap
 from .doctor import format_checks, run_doctor
 from .report import build_csv, build_markdown
+from .sinks import emit
 from .system import (
     capture_exec,
     ensure_monitor,
@@ -100,6 +101,31 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("retention", help="delete old pcaps and alerts")
     _add_config(p)
+
+    p = sub.add_parser("replay", help="process a pcap into local alerts + configured sinks")
+    _add_config(p)
+    p.add_argument("pcap")
+    p.add_argument("--no-local", action="store_true", help="do not append to alerts.jsonl")
+    p.add_argument("--json", action="store_true")
+
+    p = sub.add_parser("config", help="show or change config values")
+    _add_config(p)
+    csub = p.add_subparsers(dest="action", required=True)
+    cshow = csub.add_parser("show")
+    cshow.add_argument("--json", action="store_true")
+    cset = csub.add_parser("set")
+    cset.add_argument("key")
+    cset.add_argument("value")
+    cocelli = csub.add_parser("ocelli")
+    cocelli.add_argument("--url", required=True)
+    cocelli.add_argument("--token", required=True)
+    cocelli.add_argument("--host", default=None)
+    cocelli.add_argument("--ca", default=None)
+    cocelli.add_argument("--verify-tls", dest="verify_tls", action="store_true", default=True)
+    cocelli.add_argument("--no-verify-tls", dest="verify_tls", action="store_false")
+    cret = csub.add_parser("retention")
+    cret.add_argument("--pcap-days", type=int, required=True)
+    cret.add_argument("--alert-days", type=int, default=None)
 
     p = sub.add_parser("test", help="verify the detector on a pcap or a live own-AP deauth")
     _add_config(p)
@@ -243,6 +269,80 @@ def cmd_retention(args) -> int:
     return 0
 
 
+def cmd_replay(args) -> int:
+    config = _load_or_default(args)
+    alerts = process_pcap(
+        args.pcap,
+        config.detection,
+        default_channel=config.channel,
+    )
+    if alerts and not args.no_local:
+        append_alerts(alerts, config.alert_file)
+    sink_results = emit(alerts, config)
+    _print_alerts(alerts, as_json=args.json)
+    if sink_results:
+        print(f"sinks: {sink_results}")
+    return 0 if alerts else 1
+
+
+def _redacted_config(data: dict) -> dict:
+    out = json.loads(json.dumps(data))
+    outputs = out.get("outputs") or {}
+    for key in ("ocelli_token", "elastic_api_key", "webhook_url"):
+        if outputs.get(key):
+            outputs[key] = "***"
+    return out
+
+
+def cmd_config(args) -> int:
+    config = _load(args)
+    data = config.to_dict()
+
+    if args.action == "show":
+        print(json.dumps(_redacted_config(data), indent=2, sort_keys=True))
+        return 0
+
+    if args.action == "set":
+        keys = args.key.split(".")
+        node = data
+        for key in keys[:-1]:
+            if not isinstance(node.get(key), dict):
+                print(f"wyrm: unknown config path: {args.key}", file=sys.stderr)
+                return 2
+            node = node[key]
+        leaf = keys[-1]
+        if leaf not in node:
+            print(f"wyrm: unknown config key: {args.key}", file=sys.stderr)
+            return 2
+        try:
+            value = json.loads(args.value)
+        except json.JSONDecodeError:
+            value = args.value
+        node[leaf] = value
+        changed = f"{args.key}={value!r}"
+    elif args.action == "ocelli":
+        outputs = data["outputs"]
+        outputs["ocelli_url"] = args.url
+        outputs["ocelli_token"] = args.token
+        outputs["ocelli_verify_tls"] = bool(args.verify_tls)
+        outputs["ocelli_ca"] = args.ca
+        outputs["ocelli_host"] = args.host
+        changed = f"ocelli_url={args.url}"
+    elif args.action == "retention":
+        data["retention"]["pcap_days"] = args.pcap_days
+        if args.alert_days is not None:
+            data["retention"]["alert_days"] = args.alert_days
+        changed = f"retention.pcap_days={args.pcap_days}"
+    else:
+        print(f"wyrm: unknown config action: {args.action}", file=sys.stderr)
+        return 2
+
+    new_config = Config.from_dict(data)
+    path = new_config.save(args.config)
+    print(f"wyrm: updated {path} ({changed})")
+    return 0
+
+
 def cmd_test(args) -> int:
     if args.pcap:
         config = _load_or_default(args)
@@ -353,6 +453,10 @@ def dispatch(args) -> int:
         return service_action(args.command)
     if args.command == "retention":
         return cmd_retention(args)
+    if args.command == "replay":
+        return cmd_replay(args)
+    if args.command == "config":
+        return cmd_config(args)
     if args.command == "test":
         return cmd_test(args)
     print(f"wyrm: unknown command {args.command}", file=sys.stderr)
@@ -364,7 +468,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return dispatch(args)
-    except (FileNotFoundError, ValueError) as exc:
+    except (FileNotFoundError, ValueError, OSError) as exc:
         print(f"wyrm: {exc}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:

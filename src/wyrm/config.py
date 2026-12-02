@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
@@ -243,11 +244,20 @@ class Config:
         self.validate()
         p = Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)
+        existing = p.stat() if p.exists() else None
         tmp = p.with_name(p.name + ".tmp")
         with tmp.open("w", encoding="utf-8") as fh:
             json.dump(asdict(self), fh, indent=2, sort_keys=True)
             fh.write("\n")
-        os.chmod(tmp, 0o600)
+        if existing is not None:
+            os.chmod(tmp, stat.S_IMODE(existing.st_mode))
+            if os.geteuid() == 0:
+                try:
+                    os.chown(tmp, existing.st_uid, existing.st_gid)
+                except PermissionError:
+                    pass
+        else:
+            os.chmod(tmp, 0o600)
         os.replace(tmp, p)
         return p
 
