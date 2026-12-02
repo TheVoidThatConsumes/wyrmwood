@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .config import Config
-from .util import has_cap_net_admin, human_age, run, which
+from .util import has_cap_net_admin, human_age, parse_link_flags, run, which
 
 
 def _iw_info(interface: str) -> str:
@@ -25,7 +25,7 @@ def _iw_info(interface: str) -> str:
 def _link_is_up(interface: str) -> bool:
     try:
         proc = run(["ip", "-brief", "link", "show", "dev", interface])
-        return proc.returncode == 0 and "UP" in proc.stdout.split()
+        return proc.returncode == 0 and "UP" in parse_link_flags(proc.stdout)
     except Exception:
         return False
 

@@ -92,6 +92,13 @@ def human_age(seconds: float | None) -> str:
     return f"{seconds // 86400}d ago"
 
 
+def parse_link_flags(output: str) -> set[str]:
+    """Parse `ip -brief link` flags, e.g. <BROADCAST,...,UP,LOWER_UP>."""
+    if "<" in output and ">" in output:
+        return set(output.split("<", 1)[1].split(">", 1)[0].split(","))
+    return set(output.split())
+
+
 def mac_norm(mac: str | None) -> str | None:
     if not mac:
         return None

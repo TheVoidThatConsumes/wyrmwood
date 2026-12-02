@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config import Config
-from .util import human_age, run, which
+from .util import human_age, parse_link_flags, run, which
 
 
 @dataclass
@@ -93,7 +93,7 @@ def _check_link(config: Config) -> Check:
             proc.stderr.strip() or "interface not found",
             "plug the adapter in",
         )
-    if "UP" not in proc.stdout.split():
+    if "UP" not in parse_link_flags(proc.stdout):
         return Check(
             "link state",
             "FAIL",
