@@ -12,7 +12,7 @@ PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
 ReadWritePaths=/var/lib/wyrm
-ExecStart=/opt/wyrm/venv/bin/wyrm outbox run --config /etc/wyrm/config.json
+ExecStart=/opt/wyrm/venv/bin/wyrm --config /etc/wyrm/config.json outbox run
 Restart=always
 RestartSec=5
 
