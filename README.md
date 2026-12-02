@@ -39,8 +39,11 @@ Requirements:
 ```bash
 git clone <your-repo-url> wyrm
 cd wyrm
-sudo ./packaging/install.sh --interface wlan1 --channel 6
+sudo bash packaging/install.sh --interface wlan1 --channel 6
 ```
+
+If `sudo` says `command not found`, your checkout lost the executable bit;
+`sudo bash packaging/install.sh ...` works regardless.
 
 If `wlan1` is your only/default connection, the installer refuses because
 monitor mode will disconnect it. Use a second adapter, or pass
@@ -83,11 +86,15 @@ Only do this on an AP you own or have written permission to test. A deauth
 frame will briefly disconnect clients.
 
 ```bash
+# BSSID is the AP's MAC, not its SSID. Get it from the connected interface:
+iw dev wlan0 link | awk '/Connected to/ {print $3}'
 sudo wyrm test --bssid <YOUR-AP-BSSID> --i-own-this-ap
 ```
 
 The command starts a short capture, sends one deauth frame with `aireplay-ng`,
 runs the detector over the capture, and prints PASS/FAIL with the evidence path.
+`--bssid` is a MAC address such as `86:af:ca:76:d1:bf`; passing an SSID such as
+`Anukh'ite` is rejected/never matches.
 
 ## CLI
 
