@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import time
 
 from scapy.all import Dot11, Dot11Deauth, RadioTap, wrpcap
 
@@ -54,3 +56,28 @@ def test_process_once_writes_alerts_and_marker(tmp_path):
     processed, alerts = process_once(cfg, force=True)
     assert processed == 0
     assert alerts == 0
+
+
+def test_non_force_skips_newest_active_pcap(tmp_path):
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    old = spool / "old.pcap"
+    new = spool / "new.pcap"
+    make_pcap(old)
+    make_pcap(new)
+    now = time.time()
+    os.utime(old, (now - 100, now - 100))
+    os.utime(new, (now, now))
+
+    cfg = Config(
+        spool_dir=str(spool),
+        alert_file=str(tmp_path / "alerts.jsonl"),
+    )
+    cfg.detection.deauth_threshold = 3
+    cfg.capture.settle_seconds = 0
+
+    processed, alerts = process_once(cfg, force=False)
+    assert processed == 1
+    assert alerts == 1
+    assert (spool / "old.pcap.done").exists()
+    assert not (spool / "new.pcap.done").exists()

@@ -45,8 +45,9 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
 
         age = time.time() - _safe_mtime(pcap)
         if not force:
-            # tcpdump is still writing the newest file. Wait for rotation.
-            if pcap == newest and age < config.capture.rotate_seconds:
+            # Never parse the file tcpdump may still be writing. Once it
+            # rotates, the old file is no longer newest and gets processed.
+            if pcap == newest:
                 continue
             if age < config.capture.settle_seconds:
                 continue
