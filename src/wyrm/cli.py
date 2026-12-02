@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from dataclasses import replace
 from pathlib import Path
 
 from . import __version__
@@ -313,7 +314,13 @@ def cmd_test(args) -> int:
         print("FAIL: capture is empty (monitor mode or channel problem)", file=sys.stderr)
         return 1
 
-    alerts = process_pcap(str(pcap), config.detection, default_channel=config.channel)
+    # A real own-AP test sends one deauth frame. Enable single-frame visibility
+    # for the test so PASS means "the sensor saw the frame", not "it saw 10".
+    alerts = process_pcap(
+        str(pcap),
+        replace(config.detection, emit_single=True),
+        default_channel=config.channel,
+    )
     _print_alerts(alerts)
     deauth = [a for a in alerts if a.type in {"DEAUTH", "DEAUTH_FLOOD"}]
     if deauth:
