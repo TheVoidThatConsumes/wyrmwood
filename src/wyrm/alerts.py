@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Iterable, Iterator
+
+from .detector import Alert
+from .util import parse_duration
+
+SEVERITY_ORDER = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
+
+
+def append_alerts(alerts: Iterable[Alert], path: str | os.PathLike[str]) -> int:
+    rows = [a.to_dict() for a in alerts]
+    if not rows:
+        return 0
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(p, os.O_APPEND | os.O_CREAT | os.O_WRONLY, 0o640)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        with os.fdopen(fd, "a", encoding="utf-8", closefd=False) as fh:
+            for row in rows:
+                fh.write(json.dumps(row, separators=(",", ":"), sort_keys=True) + "\n")
+            fh.flush()
+            os.fsync(fd)
+    finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
+    return len(rows)
+
+
+def iter_alerts(path: str | os.PathLike[str]) -> Iterator[dict]:
+    p = Path(path)
+    if not p.exists():
+        return
+    with p.open("r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(obj, dict):
+                yield obj
+
+
+def _parse_ts(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def filter_alerts(
+    alerts: Iterable[dict],
+    *,
+    since: str | None = None,
+    type_: str | None = None,
+    min_severity: str | None = None,
+    limit: int | None = None,
+) -> list[dict]:
+    cutoff = None
+    if since:
+        cutoff = datetime.now(timezone.utc) - timedelta(seconds=parse_duration(since))
+    min_rank = SEVERITY_ORDER.get(min_severity or "", -1)
+    type_upper = type_.upper() if type_ else None
+
+    out: list[dict] = []
+    for row in alerts:
+        ts = _parse_ts(row.get("timestamp"))
+        if cutoff and (ts is None or ts < cutoff):
+            continue
+        if type_upper and str(row.get("type", "")).upper() != type_upper:
+            continue
+        if min_rank >= 0 and SEVERITY_ORDER.get(str(row.get("severity", "")).lower(), -1) < min_rank:
+            continue
+        out.append(row)
+
+    out.sort(key=lambda r: str(r.get("timestamp", "")), reverse=True)
+    if limit is not None:
+        out = out[:limit]
+    return out
+
+
+def load_alerts(path: str | os.PathLike[str], **kwargs) -> list[dict]:
+    return filter_alerts(iter_alerts(path), **kwargs)

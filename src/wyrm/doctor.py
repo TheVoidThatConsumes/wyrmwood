@@ -1,0 +1,307 @@
+from __future__ import annotations
+
+import os
+import shutil
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from .config import Config
+from .util import human_age, run, which
+
+
+@dataclass
+class Check:
+    name: str
+    status: str  # PASS / WARN / FAIL
+    detail: str
+    fix: str = ""
+
+
+def _check_config(config: Config, config_path: str) -> Check:
+    if not Path(config_path).exists():
+        return Check(
+            "config",
+            "FAIL",
+            f"missing {config_path}",
+            "sudo wyrm init --interface wlan1 --channel 6",
+        )
+    return Check("config", "PASS", f"{config_path} (interface={config.interface})")
+
+
+def _check_interface(config: Config) -> Check:
+    if not Path(f"/sys/class/net/{config.interface}").exists():
+        return Check(
+            "interface",
+            "FAIL",
+            f"{config.interface} not present",
+            "plug the adapter in, then run: wyrm doctor",
+        )
+    return Check("interface", "PASS", f"{config.interface} exists")
+
+
+def _check_monitor(config: Config) -> Check:
+    if not which("iw"):
+        return Check("monitor mode", "FAIL", "iw not installed", "sudo apt install iw")
+    try:
+        proc = run(["iw", "dev", config.interface, "info"])
+    except Exception as exc:
+        return Check("monitor mode", "FAIL", f"iw failed: {exc}", "check the adapter")
+    if proc.returncode != 0:
+        return Check(
+            "monitor mode",
+            "FAIL",
+            proc.stderr.strip() or "iw dev failed",
+            "sudo wyrm ensure-monitor",
+        )
+    text = proc.stdout
+    is_monitor = "type monitor" in text
+    channel = None
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("channel "):
+            try:
+                channel = int(line.split()[1])
+            except (IndexError, ValueError):
+                pass
+    if not is_monitor:
+        return Check(
+            "monitor mode",
+            "FAIL",
+            "interface is not in monitor mode",
+            "sudo wyrm ensure-monitor",
+        )
+    if config.channel is not None and channel != config.channel:
+        return Check(
+            "monitor mode",
+            "WARN",
+            f"monitor on channel {channel}, config says {config.channel}",
+            "sudo wyrm ensure-monitor",
+        )
+    return Check("monitor mode", "PASS", f"monitor mode, channel {channel or '?'}")
+
+
+def _check_monitor_support(config: Config) -> Check:
+    if not which("iw"):
+        return Check("monitor support", "FAIL", "iw not installed", "sudo apt install iw")
+    try:
+        proc = run(["iw", "dev", config.interface, "info"])
+    except Exception as exc:
+        return Check("monitor support", "WARN", f"iw failed: {exc}", "")
+    wiphy = None
+    for line in proc.stdout.splitlines():
+        if "wiphy" in line.split():
+            parts = line.split()
+            try:
+                wiphy = parts[parts.index("wiphy") + 1]
+            except (IndexError, ValueError):
+                pass
+    if not wiphy:
+        return Check("monitor support", "WARN", "could not determine wiphy", "")
+    try:
+        phy = run(["iw", "phy", f"phy{wiphy}", "info"])
+    except Exception as exc:
+        return Check("monitor support", "WARN", f"iw phy failed: {exc}", "")
+    if "* monitor" in phy.stdout:
+        return Check("monitor support", "PASS", f"phy{wiphy} supports monitor mode")
+    return Check(
+        "monitor support",
+        "FAIL",
+        f"phy{wiphy} does not list monitor mode",
+        "use an adapter that supports monitor mode (e.g. AR9271)",
+    )
+
+
+def _check_networkmanager(config: Config) -> Check:
+    if not which("nmcli"):
+        return Check("NetworkManager", "WARN", "nmcli not installed", "")
+    try:
+        proc = run(["nmcli", "-t", "-f", "DEVICE,STATE", "device", "status"])
+    except Exception as exc:
+        return Check("NetworkManager", "WARN", f"nmcli failed: {exc}", "")
+    line = next(
+        (ln for ln in proc.stdout.splitlines() if ln.split(":", 1)[0] == config.interface),
+        None,
+    )
+    if line is None:
+        return Check("NetworkManager", "PASS", "interface not managed by NetworkManager")
+    state = line.split(":", 1)[1] if ":" in line else ""
+    if "unmanaged" in state:
+        return Check("NetworkManager", "PASS", "interface is unmanaged")
+    return Check(
+        "NetworkManager",
+        "FAIL",
+        f"interface state is {state!r}; NM can reset monitor mode",
+        "add unmanaged-devices=interface-name:" + config.interface,
+    )
+
+
+def _check_tools() -> list[Check]:
+    checks: list[Check] = []
+    for tool, fix in [
+        ("tcpdump", "sudo apt install tcpdump"),
+        ("iw", "sudo apt install iw"),
+    ]:
+        path = which(tool)
+        checks.append(
+            Check(f"tool:{tool}", "PASS" if path else "FAIL", path or "not found", fix)
+        )
+    tshark = which("tshark")
+    checks.append(
+        Check(
+            "tool:tshark",
+            "PASS" if tshark else "WARN",
+            tshark or "not found (optional; used for manual evidence)",
+            "sudo apt install tshark",
+        )
+    )
+    aireplay = which("aireplay-ng")
+    checks.append(
+        Check(
+            "tool:aireplay-ng",
+            "PASS" if aireplay else "WARN",
+            aireplay or "not found (optional; live test needs it)",
+            "sudo apt install aircrack-ng",
+        )
+    )
+    return checks
+
+
+def _check_dirs(config: Config) -> list[Check]:
+    checks: list[Check] = []
+    spool = Path(config.spool_dir)
+    try:
+        spool.mkdir(parents=True, exist_ok=True)
+        writable = os.access(spool, os.W_OK)
+        checks.append(
+            Check(
+                "spool dir",
+                "PASS" if writable else "FAIL",
+                f"{spool} {'writable' if writable else 'not writable'}",
+                f"sudo chown -R wyrm:wyrm {spool}",
+            )
+        )
+    except Exception as exc:
+        checks.append(Check("spool dir", "FAIL", str(exc), "check permissions"))
+    try:
+        usage = shutil.disk_usage(spool if spool.exists() else "/")
+        free_gb = usage.free / (1024**3)
+        checks.append(
+            Check(
+                "disk space",
+                "PASS" if free_gb >= 1 else "FAIL",
+                f"{free_gb:.1f} GiB free",
+                "free space or shorten retention",
+            )
+        )
+    except Exception as exc:
+        checks.append(Check("disk space", "WARN", str(exc), ""))
+    return checks
+
+
+def _service_state(unit: str) -> tuple[str, str]:
+    if not which("systemctl"):
+        return "WARN", "systemctl not available"
+    try:
+        proc = run(["systemctl", "is-active", unit])
+        state = proc.stdout.strip() or proc.stderr.strip() or "unknown"
+        return ("PASS" if state == "active" else "FAIL"), state
+    except Exception as exc:
+        return "WARN", str(exc)
+
+
+def _check_services() -> list[Check]:
+    checks: list[Check] = []
+    for unit in ("wyrm-capture.service", "wyrm-detector.service"):
+        status, detail = _service_state(unit)
+        checks.append(
+            Check(
+                unit,
+                status,
+                detail,
+                "sudo systemctl start " + unit,
+            )
+        )
+    return checks
+
+
+def _check_capture(config: Config) -> Check:
+    spool = Path(config.spool_dir)
+    pcaps = list(spool.glob("*.pcap")) + list(spool.glob("*.cap"))
+    if not pcaps:
+        return Check(
+            "capture freshness",
+            "FAIL",
+            "no pcap files in spool",
+            "sudo systemctl start wyrm-capture.service",
+        )
+    newest = max(pcaps, key=lambda p: p.stat().st_mtime)
+    age = time.time() - newest.stat().st_mtime
+    max_age = max(config.capture.rotate_seconds * 2, 60)
+    if age > max_age:
+        return Check(
+            "capture freshness",
+            "FAIL",
+            f"newest pcap is {human_age(age)} old ({newest.name})",
+            "check wyrm-capture.service and monitor mode",
+        )
+    return Check("capture freshness", "PASS", f"{newest.name}, {human_age(age)}")
+
+
+def _check_alerts(config: Config) -> Check:
+    path = Path(config.alert_file)
+    if not path.exists():
+        return Check(
+            "alerts",
+            "WARN",
+            "no alert file yet (normal on a fresh install)",
+            "wyrm test --pcap tests/fixtures/deauth-flood.pcap",
+        )
+    last = None
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                line = line.strip()
+                if line:
+                    last = line
+    except OSError as exc:
+        return Check("alerts", "WARN", str(exc), "")
+    if not last:
+        return Check("alerts", "WARN", "alert file is empty", "")
+    import json
+
+    try:
+        ts = json.loads(last).get("timestamp")
+        from datetime import datetime, timezone
+
+        then = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+        age = (datetime.now(timezone.utc) - then).total_seconds()
+        return Check("alerts", "PASS", f"last alert {human_age(age)} ({ts})")
+    except Exception:
+        return Check("alerts", "WARN", "could not parse last alert", "")
+
+
+def run_doctor(config: Config, config_path: str) -> list[Check]:
+    checks: list[Check] = [
+        _check_config(config, config_path),
+        _check_interface(config),
+        _check_monitor_support(config),
+        _check_monitor(config),
+        _check_networkmanager(config),
+    ]
+    checks.extend(_check_tools())
+    checks.extend(_check_dirs(config))
+    checks.extend(_check_services())
+    checks.append(_check_capture(config))
+    checks.append(_check_alerts(config))
+    return checks
+
+
+def format_checks(checks: list[Check]) -> str:
+    width = max(len(c.name) for c in checks) if checks else 10
+    lines = [f"{'CHECK'.ljust(width)}  STATUS  DETAIL"]
+    for c in checks:
+        lines.append(f"{c.name.ljust(width)}  {c.status:<6}  {c.detail}")
+        if c.fix and c.status != "PASS":
+            lines.append(f"{''.ljust(width)}  fix:    {c.fix}")
+    return "\n".join(lines)

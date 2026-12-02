@@ -1,0 +1,11 @@
+[Unit]
+Description=wyrm: daily retention
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=15m
+Unit=wyrm-retention.service
+
+[Install]
+WantedBy=timers.target

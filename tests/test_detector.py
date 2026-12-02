@@ -1,0 +1,108 @@
+from __future__ import annotations
+
+from scapy.all import Dot11, Dot11Beacon, Dot11Deauth, Dot11Disas, Dot11Elt, Ether, IP, RadioTap
+
+from wyrm.config import DetectionConfig
+from wyrm.detector import detect_packets
+
+AP = "bb:bb:bb:bb:bb:bb"
+STA = "aa:aa:aa:aa:aa:aa"
+DST = "cc:cc:cc:cc:cc:cc"
+
+
+def deauth(src: str = STA, bssid: str = AP, dst: str = DST, ts: float = 1000.0):
+    pkt = (
+        RadioTap()
+        / Dot11(type=0, subtype=12, addr1=dst, addr2=src, addr3=bssid)
+        / Dot11Deauth(reason=7)
+    )
+    pkt.time = ts
+    return pkt
+
+
+def disassoc(src: str = STA, bssid: str = AP, dst: str = DST, ts: float = 1000.0):
+    pkt = (
+        RadioTap()
+        / Dot11(type=0, subtype=10, addr1=dst, addr2=src, addr3=bssid)
+        / Dot11Disas(reason=8)
+    )
+    pkt.time = ts
+    return pkt
+
+
+def beacon(ssid: str, src: str = AP, bssid: str | None = None, ts: float = 1000.0):
+    bssid = bssid or src
+    pkt = (
+        RadioTap()
+        / Dot11(type=0, subtype=8, addr1="ff:ff:ff:ff:ff:ff", addr2=src, addr3=bssid)
+        / Dot11Beacon()
+        / Dot11Elt(ID=0, info=ssid.encode())
+    )
+    pkt.time = ts
+    return pkt
+
+
+def test_deauth_flood_fires_once():
+    cfg = DetectionConfig(window_seconds=10, deauth_threshold=3)
+    packets = [deauth(ts=1000 + i * 0.2) for i in range(3)]
+    alerts = detect_packets(packets, cfg)
+    floods = [a for a in alerts if a.type == "DEAUTH_FLOOD"]
+    assert len(floods) == 1
+    assert floods[0].count == 3
+    assert floods[0].severity == "high"
+    assert floods[0].src_mac == STA
+    assert floods[0].bssid == AP
+
+
+def test_deauth_below_threshold_is_quiet():
+    cfg = DetectionConfig(window_seconds=10, deauth_threshold=3, emit_single=False)
+    packets = [deauth(ts=1000 + i) for i in range(2)]
+    assert detect_packets(packets, cfg) == []
+
+
+def test_deauth_outside_window_does_not_fire():
+    cfg = DetectionConfig(window_seconds=10, deauth_threshold=3)
+    packets = [deauth(ts=1000), deauth(ts=1020), deauth(ts=1040)]
+    assert detect_packets(packets, cfg) == []
+
+
+def test_emit_single_reports_one_deauth():
+    cfg = DetectionConfig(window_seconds=10, deauth_threshold=10, emit_single=True)
+    alerts = detect_packets([deauth(ts=1000)], cfg)
+    assert len(alerts) == 1
+    assert alerts[0].type == "DEAUTH"
+    assert alerts[0].severity == "low"
+
+
+def test_disassoc_flood():
+    cfg = DetectionConfig(window_seconds=10, disassoc_threshold=3)
+    packets = [disassoc(ts=1000 + i) for i in range(3)]
+    alerts = detect_packets(packets, cfg)
+    assert any(a.type == "DISASSOC_FLOOD" for a in alerts)
+
+
+def test_beacon_flood_counts_unique_ssids():
+    cfg = DetectionConfig(window_seconds=10, beacon_threshold=3)
+    packets = [
+        beacon("one", ts=1000),
+        beacon("two", ts=1001),
+        beacon("three", ts=1002),
+    ]
+    alerts = detect_packets(packets, cfg)
+    floods = [a for a in alerts if a.type == "BEACON_FLOOD"]
+    assert len(floods) == 1
+    assert floods[0].count == 3
+
+
+def test_rogue_ap_allowlist():
+    cfg = DetectionConfig(rogue_ap_allowlist=[AP])
+    packets = [beacon("evil", src="cc:cc:cc:cc:cc:cc", bssid="cc:cc:cc:cc:cc:cc", ts=1000)]
+    alerts = detect_packets(packets, cfg)
+    assert any(a.type == "ROGUE_AP" and a.bssid == "cc:cc:cc:cc:cc:cc" for a in alerts)
+
+
+def test_non_80211_packets_are_ignored():
+    cfg = DetectionConfig(deauth_threshold=1)
+    pkt = Ether() / IP(dst="192.0.2.1")
+    pkt.time = 1000
+    assert detect_packets([pkt], cfg) == []

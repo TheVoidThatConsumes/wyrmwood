@@ -1,0 +1,7 @@
+[Unit]
+Description=wyrm: ensure monitor mode
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/wyrm/venv/bin/wyrm ensure-monitor --config /etc/wyrm/config.json

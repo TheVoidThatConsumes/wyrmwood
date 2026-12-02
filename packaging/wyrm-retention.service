@@ -1,0 +1,13 @@
+[Unit]
+Description=wyrm: delete expired pcaps and alerts
+
+[Service]
+Type=oneshot
+User=wyrm
+Group=wyrm
+NoNewPrivileges=yes
+Environment=PYTHONDONTWRITEBYTECODE=1
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/wyrm
+ExecStart=/opt/wyrm/venv/bin/wyrm retention --config /etc/wyrm/config.json

@@ -1,0 +1,25 @@
+{
+  "interface": "wlan1",
+  "channel": 6,
+  "spool_dir": "/var/lib/wyrm/spool",
+  "alert_file": "/var/lib/wyrm/alerts/alerts.jsonl",
+  "state_dir": "/var/lib/wyrm/state",
+  "log_dir": "/var/log/wyrm",
+  "capture": {
+    "rotate_seconds": 300,
+    "snaplen": 0,
+    "settle_seconds": 8
+  },
+  "detection": {
+    "window_seconds": 10,
+    "deauth_threshold": 10,
+    "disassoc_threshold": 10,
+    "beacon_threshold": 50,
+    "emit_single": false,
+    "rogue_ap_allowlist": []
+  },
+  "retention": {
+    "pcap_days": 7,
+    "alert_days": 30
+  }
+}

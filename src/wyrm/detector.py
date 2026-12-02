@@ -1,0 +1,335 @@
+from __future__ import annotations
+
+from collections import defaultdict, deque
+from dataclasses import asdict, dataclass
+from typing import Iterable, Iterator
+
+from scapy.all import Dot11, Dot11Elt, PcapReader, RadioTap
+
+from .config import DetectionConfig
+from .util import freq_to_channel, mac_norm, ts_to_iso
+
+
+@dataclass
+class Alert:
+    timestamp: str
+    type: str
+    severity: str
+    src_mac: str | None
+    dst_mac: str | None
+    bssid: str | None
+    ssid: str | None
+    channel: int | None
+    count: int
+    window_seconds: int
+    first_seen: str
+    last_seen: str
+    evidence: str | None = None
+    frame_start: int | None = None
+    frame_end: int | None = None
+    schema_version: int = 1
+    tool: str = "wyrm"
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def _packet_time(pkt) -> float:
+    try:
+        return float(pkt.time)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _channel(pkt, default: int | None) -> int | None:
+    try:
+        rt = pkt.getlayer(RadioTap)
+        if rt is not None:
+            raw = getattr(rt, "ChannelFrequency", None)
+            if raw is None:
+                # Older Scapy uses Channel; reading the field dict avoids the
+                # deprecation warning that getattr(rt, "Channel") raises.
+                raw = getattr(rt, "fields", {}).get("Channel")
+            if raw:
+                return freq_to_channel(raw) or default
+    except Exception:
+        pass
+    return default
+
+
+def _ssid(pkt) -> str | None:
+    elt = pkt.getlayer(Dot11Elt)
+    if elt is None or getattr(elt, "ID", None) != 0:
+        return None
+    info = getattr(elt, "info", b"")
+    if isinstance(info, bytes):
+        return info.decode("utf-8", "replace")
+    return str(info)
+
+
+class Detector:
+    """Stateful 802.11 management-frame detector.
+
+    The detector keeps sliding windows per source/BSSID. It never needs to know
+    the Wi-Fi password: management frames are unencrypted by design.
+    """
+
+    def __init__(
+        self,
+        config: DetectionConfig,
+        *,
+        default_channel: int | None = None,
+        evidence: str | None = None,
+    ) -> None:
+        self.config = config
+        self.default_channel = default_channel
+        self.evidence = evidence
+        self._windows: dict[tuple, deque] = defaultdict(deque)
+        self._last_alert: dict[tuple, float] = {}
+        self._beacons: dict[str, dict[str, float]] = defaultdict(dict)
+        self._allowlist = {mac_norm(m) for m in config.rogue_ap_allowlist if m}
+
+    def _make_alert(
+        self,
+        *,
+        type_: str,
+        severity: str,
+        src: str | None,
+        dst: str | None,
+        bssid: str | None,
+        ssid: str | None,
+        channel: int | None,
+        count: int,
+        first_ts: float,
+        last_ts: float,
+        frame_start: int | None,
+        frame_end: int | None,
+    ) -> Alert:
+        return Alert(
+            timestamp=ts_to_iso(last_ts),
+            type=type_,
+            severity=severity,
+            src_mac=src,
+            dst_mac=dst,
+            bssid=bssid,
+            ssid=ssid,
+            channel=channel,
+            count=count,
+            window_seconds=self.config.window_seconds,
+            first_seen=ts_to_iso(first_ts),
+            last_seen=ts_to_iso(last_ts),
+            evidence=self.evidence,
+            frame_start=frame_start,
+            frame_end=frame_end,
+        )
+
+    def _window_alert(
+        self,
+        *,
+        key: tuple,
+        ts: float,
+        frame_no: int,
+        threshold: int,
+        type_: str,
+        severity: str,
+        src: str | None,
+        dst: str | None,
+        bssid: str | None,
+        ssid: str | None,
+        channel: int | None,
+    ) -> Alert | None:
+        dq = self._windows[key]
+        dq.append((ts, frame_no))
+        cutoff = ts - self.config.window_seconds
+        while dq and dq[0][0] < cutoff:
+            dq.popleft()
+
+        if len(dq) < threshold:
+            if self.config.emit_single:
+                single_type = "DEAUTH" if type_.startswith("DEAUTH") else "DISASSOC"
+                return self._make_alert(
+                    type_=single_type,
+                    severity="low",
+                    src=src,
+                    dst=dst,
+                    bssid=bssid,
+                    ssid=ssid,
+                    channel=channel,
+                    count=1,
+                    first_ts=ts,
+                    last_ts=ts,
+                    frame_start=frame_no,
+                    frame_end=frame_no,
+                )
+            return None
+
+        last = self._last_alert.get(key)
+        if last is not None and ts - last < self.config.window_seconds:
+            return None
+        self._last_alert[key] = ts
+
+        first_ts, first_frame = dq[0]
+        return self._make_alert(
+            type_=type_,
+            severity=severity,
+            src=src,
+            dst=dst,
+            bssid=bssid,
+            ssid=ssid,
+            channel=channel,
+            count=len(dq),
+            first_ts=first_ts,
+            last_ts=ts,
+            frame_start=first_frame,
+            frame_end=frame_no,
+        )
+
+    def feed(self, pkt, frame_no: int) -> list[Alert]:
+        d11 = pkt.getlayer(Dot11)
+        if d11 is None or int(getattr(d11, "type", -1)) != 0:
+            return []
+
+        subtype = int(getattr(d11, "subtype", -1))
+        ts = _packet_time(pkt)
+        channel = _channel(pkt, self.default_channel)
+
+        src = mac_norm(getattr(d11, "addr2", None))
+        dst = mac_norm(getattr(d11, "addr1", None))
+        bssid = mac_norm(getattr(d11, "addr3", None)) or src
+        if bssid in {"ff:ff:ff:ff:ff:ff", "00:00:00:00:00:00"}:
+            bssid = src
+
+        if subtype == 12:  # deauthentication
+            alert = self._window_alert(
+                key=("DEAUTH", src, bssid),
+                ts=ts,
+                frame_no=frame_no,
+                threshold=self.config.deauth_threshold,
+                type_="DEAUTH_FLOOD",
+                severity="high",
+                src=src,
+                dst=dst,
+                bssid=bssid,
+                ssid=None,
+                channel=channel,
+            )
+            return [alert] if alert else []
+
+        if subtype == 10:  # disassociation
+            alert = self._window_alert(
+                key=("DISASSOC", src, bssid),
+                ts=ts,
+                frame_no=frame_no,
+                threshold=self.config.disassoc_threshold,
+                type_="DISASSOC_FLOOD",
+                severity="high",
+                src=src,
+                dst=dst,
+                bssid=bssid,
+                ssid=None,
+                channel=channel,
+            )
+            return [alert] if alert else []
+
+        if subtype == 8:  # beacon
+            ssid = _ssid(pkt)
+            seen = self._beacons[src or "unknown"]
+            cutoff = ts - self.config.window_seconds
+            for old_ssid, old_ts in list(seen.items()):
+                if old_ts < cutoff:
+                    del seen[old_ssid]
+            seen[ssid or ""] = ts
+
+            alerts: list[Alert] = []
+
+            if len(seen) >= self.config.beacon_threshold:
+                key = ("BEACON", src)
+                last = self._last_alert.get(key)
+                if last is None or ts - last >= self.config.window_seconds:
+                    self._last_alert[key] = ts
+                    alerts.append(
+                        self._make_alert(
+                            type_="BEACON_FLOOD",
+                            severity="medium",
+                            src=src,
+                            dst=dst,
+                            bssid=bssid,
+                            ssid=None,
+                            channel=channel,
+                            count=len(seen),
+                            first_ts=min(seen.values()),
+                            last_ts=ts,
+                            frame_start=frame_no,
+                            frame_end=frame_no,
+                        )
+                    )
+
+            if self._allowlist and bssid not in self._allowlist:
+                key = ("ROGUE", bssid)
+                last = self._last_alert.get(key)
+                if last is None or ts - last >= self.config.window_seconds:
+                    self._last_alert[key] = ts
+                    alerts.append(
+                        self._make_alert(
+                            type_="ROGUE_AP",
+                            severity="medium",
+                            src=src,
+                            dst=dst,
+                            bssid=bssid,
+                            ssid=ssid,
+                            channel=channel,
+                            count=1,
+                            first_ts=ts,
+                            last_ts=ts,
+                            frame_start=frame_no,
+                            frame_end=frame_no,
+                        )
+                    )
+            return alerts
+
+        return []
+
+    def finish(self) -> list[Alert]:
+        return []
+
+
+def detect_packets(
+    packets: Iterable,
+    config: DetectionConfig,
+    *,
+    default_channel: int | None = None,
+    evidence: str | None = None,
+) -> list[Alert]:
+    detector = Detector(config, default_channel=default_channel, evidence=evidence)
+    alerts: list[Alert] = []
+    for frame_no, pkt in enumerate(packets, 1):
+        alerts.extend(detector.feed(pkt, frame_no))
+    alerts.extend(detector.finish())
+    return alerts
+
+
+def process_pcap(
+    path: str,
+    config: DetectionConfig,
+    *,
+    default_channel: int | None = None,
+) -> list[Alert]:
+    reader = PcapReader(str(path))
+    try:
+        alerts: list[Alert] = []
+        detector = Detector(config, default_channel=default_channel, evidence=str(path))
+        for frame_no, pkt in enumerate(reader, 1):
+            alerts.extend(detector.feed(pkt, frame_no))
+        alerts.extend(detector.finish())
+        return alerts
+    finally:
+        reader.close()
+
+
+def iter_pcap(path: str) -> Iterator:
+    reader = PcapReader(str(path))
+    try:
+        for pkt in reader:
+            yield pkt
+    finally:
+        reader.close()

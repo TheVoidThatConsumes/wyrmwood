@@ -1,0 +1,355 @@
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from . import __version__
+from .alerts import load_alerts
+from .config import DEFAULT_CONFIG_PATH, Config
+from .detector import Alert, process_pcap
+from .doctor import format_checks, run_doctor
+from .report import build_csv, build_markdown
+from .system import (
+    capture_exec,
+    ensure_monitor,
+    format_status,
+    retention,
+    service_action,
+    status,
+)
+from .util import is_root, which
+from .watchdog import run_watchdog
+
+
+def _add_config(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--config",
+        default=argparse.SUPPRESS,
+        help=f"config path (default: {DEFAULT_CONFIG_PATH})",
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="wyrm",
+        description="Monitor-mode 802.11 IDS: deauth, disassoc and beacon-flood detection.",
+    )
+    parser.add_argument("--config", default=DEFAULT_CONFIG_PATH)
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("init", help="write a config file")
+    _add_config(p)
+    p.add_argument("--interface", default="wlan1")
+    p.add_argument("--channel", type=int, default=6)
+    p.add_argument("--spool-dir", default=None)
+    p.add_argument("--alert-file", default=None)
+    p.add_argument("--output", default=None)
+    p.add_argument("--force", action="store_true")
+
+    p = sub.add_parser("doctor", help="check the sensor end to end")
+    _add_config(p)
+    p.add_argument("--json", action="store_true")
+
+    p = sub.add_parser("ensure-monitor", help="put the interface into monitor mode")
+    _add_config(p)
+
+    p = sub.add_parser("capture", help="exec tcpdump on the monitor interface")
+    _add_config(p)
+
+    p = sub.add_parser("watchdog", help="process new pcaps and write alerts")
+    _add_config(p)
+    p.add_argument("--once", action="store_true")
+    p.add_argument("--interval", type=float, default=2.0)
+
+    p = sub.add_parser("detect", help="run the detector on an existing pcap")
+    _add_config(p)
+    p.add_argument("pcap")
+    p.add_argument("--json", action="store_true")
+
+    p = sub.add_parser("alerts", help="query the alert log")
+    _add_config(p)
+    p.add_argument("--since", default=None, help="e.g. 1h, 24h, 7d")
+    p.add_argument("--type", default=None)
+    p.add_argument("--severity", default=None)
+    p.add_argument("--limit", type=int, default=50)
+    p.add_argument("--json", action="store_true")
+
+    p = sub.add_parser("report", help="build a Markdown or CSV report")
+    _add_config(p)
+    p.add_argument("--since", default=None)
+    p.add_argument("--format", choices=["markdown", "csv"], default="markdown")
+    p.add_argument("--redact-macs", action="store_true")
+    p.add_argument("--output", default=None)
+
+    p = sub.add_parser("status", help="show sensor status")
+    _add_config(p)
+    p.add_argument("--json", action="store_true")
+
+    for action in ("start", "stop", "restart"):
+        p = sub.add_parser(action, help=f"{action} capture + detector services")
+        _add_config(p)
+
+    p = sub.add_parser("retention", help="delete old pcaps and alerts")
+    _add_config(p)
+
+    p = sub.add_parser("test", help="verify the detector on a pcap or a live own-AP deauth")
+    _add_config(p)
+    p.add_argument("--pcap", default=None)
+    p.add_argument("--interface", default=None)
+    p.add_argument("--bssid", default=None)
+    p.add_argument("--i-own-this-ap", action="store_true")
+    p.add_argument("--timeout", type=int, default=20)
+
+    return parser
+
+
+def _load(args) -> Config:
+    return Config.load(args.config)
+
+
+def _print_alerts(alerts: list[Alert], as_json: bool = False) -> None:
+    if as_json:
+        for alert in alerts:
+            print(json.dumps(alert.to_dict(), sort_keys=True))
+        return
+    if not alerts:
+        print("no alerts")
+        return
+    print(f"{'TIME':20} {'TYPE':18} {'SEV':8} {'SRC':18} {'BSSID':18} {'COUNT':>5}")
+    for a in alerts:
+        print(
+            f"{a.timestamp[:19]:20} {a.type:18} {a.severity:8} "
+            f"{(a.src_mac or '-'):18} {(a.bssid or '-'):18} {a.count:5}"
+        )
+
+
+def _alert_table(rows: list[dict]) -> None:
+    if not rows:
+        print("no alerts")
+        return
+    print(f"{'TIME':20} {'TYPE':18} {'SEV':8} {'SRC':18} {'BSSID':18} {'COUNT':>5}")
+    for r in rows:
+        print(
+            f"{str(r.get('timestamp',''))[:19]:20} {str(r.get('type','')):18} "
+            f"{str(r.get('severity','')):8} {str(r.get('src_mac') or '-'):18} "
+            f"{str(r.get('bssid') or '-'):18} {r.get('count', ''):>5}"
+        )
+
+
+def cmd_init(args) -> int:
+    output = Path(args.output or args.config)
+    if output.exists() and not args.force:
+        print(f"wyrm: {output} exists; use --force to overwrite")
+        return 1
+    config = Config(interface=args.interface, channel=args.channel)
+    if args.spool_dir:
+        config.spool_dir = args.spool_dir
+    if args.alert_file:
+        config.alert_file = args.alert_file
+    path = config.save(output)
+    print(f"wyrm: wrote {path}")
+    return 0
+
+
+def cmd_doctor(args) -> int:
+    config = _load(args)
+    checks = run_doctor(config, args.config)
+    if args.json:
+        print(json.dumps([c.__dict__ for c in checks], indent=2))
+    else:
+        print(format_checks(checks))
+    return 1 if any(c.status == "FAIL" for c in checks) else 0
+
+
+def cmd_detect(args) -> int:
+    config = _load(args)
+    alerts = process_pcap(
+        args.pcap,
+        config.detection,
+        default_channel=config.channel,
+    )
+    _print_alerts(alerts, as_json=args.json)
+    return 0 if alerts else 1
+
+
+def cmd_alerts(args) -> int:
+    config = _load(args)
+    rows = load_alerts(
+        config.alert_file,
+        since=args.since,
+        type_=args.type,
+        min_severity=args.severity,
+        limit=args.limit,
+    )
+    if args.json:
+        for row in rows:
+            print(json.dumps(row, sort_keys=True))
+    else:
+        _alert_table(rows)
+    return 0
+
+
+def cmd_report(args) -> int:
+    config = _load(args)
+    rows = load_alerts(config.alert_file, since=args.since)
+    if args.format == "csv":
+        text = build_csv(rows, redact=args.redact_macs)
+    else:
+        text = build_markdown(rows, redact=args.redact_macs)
+    if args.output:
+        Path(args.output).write_text(text, encoding="utf-8")
+        print(f"wyrm: wrote {args.output}")
+    else:
+        print(text)
+    return 0
+
+
+def cmd_status(args) -> int:
+    config = _load(args)
+    data = status(config)
+    if args.json:
+        print(json.dumps(data, indent=2, default=str))
+    else:
+        print(format_status(data))
+    return 0
+
+
+def cmd_retention(args) -> int:
+    config = _load(args)
+    result = retention(config)
+    print(
+        f"removed {result['pcaps_removed']} pcap/done file(s), "
+        f"{result['alerts_removed']} alert(s)"
+    )
+    return 0
+
+
+def cmd_test(args) -> int:
+    if args.pcap:
+        config = _load(args)
+        alerts = process_pcap(
+            args.pcap,
+            config.detection,
+            default_channel=config.channel,
+        )
+        _print_alerts(alerts)
+        if not alerts:
+            print("FAIL: no alerts from pcap", file=sys.stderr)
+            return 1
+        print(f"PASS: {len(alerts)} alert(s) from pcap")
+        return 0
+
+    if not args.i_own_this_ap:
+        print(
+            "wyrm: refusing to send deauth frames without --i-own-this-ap.\n"
+            "Only test an AP you own or have written permission to test.",
+            file=sys.stderr,
+        )
+        return 2
+    if not args.bssid:
+        print("wyrm: --bssid is required for a live test", file=sys.stderr)
+        return 2
+    if not is_root():
+        print("wyrm: live test requires root (monitor mode + raw frames)", file=sys.stderr)
+        return 2
+
+    config = _load(args)
+    if args.interface:
+        config.interface = args.interface
+    if ensure_monitor(config) != 0:
+        return 1
+
+    tcpdump = which("tcpdump")
+    aireplay = which("aireplay-ng")
+    if not tcpdump or not aireplay:
+        print("wyrm: tcpdump and aireplay-ng are required", file=sys.stderr)
+        return 2
+
+    tmpdir = Path(tempfile.mkdtemp(prefix="wyrm-test-"))
+    pcap = tmpdir / "deauth-test.pcap"
+    cap = subprocess.Popen(
+        [tcpdump, "-i", config.interface, "-y", "IEEE802_11_RADIO", "-w", str(pcap)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        time.sleep(2)
+        subprocess.run(
+            [aireplay, "--deauth", "1", "-a", args.bssid, config.interface],
+            capture_output=True,
+            text=True,
+            timeout=max(5, args.timeout),
+        )
+        time.sleep(3)
+    finally:
+        cap.terminate()
+        try:
+            cap.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            cap.kill()
+
+    if not pcap.exists() or pcap.stat().st_size == 0:
+        print("FAIL: capture is empty (monitor mode or channel problem)", file=sys.stderr)
+        return 1
+
+    alerts = process_pcap(str(pcap), config.detection, default_channel=config.channel)
+    _print_alerts(alerts)
+    deauth = [a for a in alerts if a.type in {"DEAUTH", "DEAUTH_FLOOD"}]
+    if deauth:
+        print(f"PASS: {len(deauth)} deauth alert(s); evidence={pcap}")
+        return 0
+    print(f"FAIL: capture has no deauth alert; evidence={pcap}", file=sys.stderr)
+    return 1
+
+
+def dispatch(args) -> int:
+    if args.command == "init":
+        return cmd_init(args)
+    if args.command == "doctor":
+        return cmd_doctor(args)
+    if args.command == "ensure-monitor":
+        return ensure_monitor(_load(args))
+    if args.command == "capture":
+        return capture_exec(_load(args))
+    if args.command == "watchdog":
+        return run_watchdog(_load(args), interval=args.interval, once=args.once)
+    if args.command == "detect":
+        return cmd_detect(args)
+    if args.command == "alerts":
+        return cmd_alerts(args)
+    if args.command == "report":
+        return cmd_report(args)
+    if args.command == "status":
+        return cmd_status(args)
+    if args.command in {"start", "stop", "restart"}:
+        return service_action(args.command)
+    if args.command == "retention":
+        return cmd_retention(args)
+    if args.command == "test":
+        return cmd_test(args)
+    print(f"wyrm: unknown command {args.command}", file=sys.stderr)
+    return 2
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return dispatch(args)
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"wyrm: {exc}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

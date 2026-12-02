@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# Wyrm installer for Debian/Kali/Ubuntu, Fedora and Arch.
+# Usage:
+#   sudo ./packaging/install.sh --interface wlan1 --channel 6
+set -euo pipefail
+
+IFACE="${WYRM_INTERFACE:-wlan1}"
+CHANNEL="${WYRM_CHANNEL:-6}"
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --interface) IFACE="${2:?missing value}"; shift 2 ;;
+    --channel)   CHANNEL="${2:?missing value}"; shift 2 ;;
+    -h|--help)
+      echo "usage: sudo $0 [--interface wlan1] [--channel 6]"
+      exit 0
+      ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "wyrm: run as root: sudo $0" >&2
+  exit 1
+fi
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+VENV="/opt/wyrm/venv"
+CONFIG="/etc/wyrm/config.json"
+
+echo "[1/7] installing system packages"
+if command -v apt-get >/dev/null 2>&1; then
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -y
+  apt-get install -y python3 python3-venv python3-pip tcpdump iw wireless-regdb libpcap0.8
+  apt-get install -y tshark || echo "  (tshark optional; continuing)"
+  apt-get install -y aircrack-ng || echo "  (aircrack-ng optional; live test needs it)"
+elif command -v dnf >/dev/null 2>&1; then
+  dnf install -y python3 python3-pip tcpdump iw wireless-regdb libpcap
+  dnf install -y wireshark-cli || echo "  (tshark optional; continuing)"
+  dnf install -y aircrack-ng || echo "  (aircrack-ng optional; live test needs it)"
+elif command -v pacman >/dev/null 2>&1; then
+  pacman -Sy --noconfirm python python-pip tcpdump iw wireless-regdb libpcap
+  pacman -S --noconfirm wireshark-cli || echo "  (tshark optional; continuing)"
+  pacman -S --noconfirm aircrack-ng || echo "  (aircrack-ng optional; live test needs it)"
+else
+  echo "wyrm: unsupported distro; install python3, tcpdump, iw and scapy manually" >&2
+  exit 1
+fi
+
+if ! command -v systemctl >/dev/null 2>&1; then
+  echo "wyrm: systemd is required by this installer" >&2
+  exit 1
+fi
+
+echo "[2/7] creating service user and directories"
+if ! getent group wyrm >/dev/null 2>&1; then
+  groupadd --system wyrm
+fi
+if ! id wyrm >/dev/null 2>&1; then
+  useradd --system --gid wyrm --home-dir /var/lib/wyrm \
+    --shell /usr/sbin/nologin --no-create-home wyrm
+fi
+
+install -d -m 0755 /opt/wyrm
+install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm
+install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/spool
+install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/alerts
+install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/state
+install -d -m 0750 -o wyrm -g wyrm /var/log/wyrm
+install -d -m 0750 -o root -g wyrm /etc/wyrm
+
+# Keep NetworkManager away from the monitor interface. If this is your only
+# Wi-Fi card, monitor mode will disconnect it; use a second adapter.
+DEFAULT_IFACE="$(ip route 2>/dev/null | awk '/default/ {print $5; exit}')"
+if command -v nmcli >/dev/null 2>&1; then
+  if [ -n "$DEFAULT_IFACE" ] && [ "$IFACE" = "$DEFAULT_IFACE" ]; then
+    echo "  warning: $IFACE carries the default route; use a second adapter for monitor mode"
+  else
+    install -d -m 0755 /etc/NetworkManager/conf.d
+    cat > /etc/NetworkManager/conf.d/99-wyrm.conf <<EOF
+[keyfile]
+unmanaged-devices=interface-name:$IFACE
+EOF
+    systemctl reload NetworkManager 2>/dev/null || true
+    echo "  marked $IFACE unmanaged in NetworkManager"
+  fi
+fi
+
+echo "[3/7] creating Python virtualenv"
+python3 -m venv "$VENV"
+"$VENV/bin/pip" install --upgrade pip
+"$VENV/bin/pip" install --no-cache-dir "$SCRIPT_DIR"
+
+echo "[4/7] writing config"
+if [ ! -f "$CONFIG" ]; then
+  "$VENV/bin/wyrm" init --interface "$IFACE" --channel "$CHANNEL" --output "$CONFIG"
+else
+  echo "  keeping existing $CONFIG"
+fi
+chown root:wyrm "$CONFIG"
+chmod 0640 "$CONFIG"
+
+echo "[5/7] installing systemd units"
+install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-capture.service /etc/systemd/system/
+install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-detector.service /etc/systemd/system/
+install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-monitor.service /etc/systemd/system/
+install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-monitor.timer /etc/systemd/system/
+install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-retention.service /etc/systemd/system/
+install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-retention.timer /etc/systemd/system/
+ln -sf "$VENV/bin/wyrm" /usr/local/bin/wyrm
+systemctl daemon-reload
+
+echo "[6/7] starting services"
+systemctl enable --now wyrm-monitor.timer
+systemctl start wyrm-monitor.service || true
+systemctl enable wyrm-detector.service
+systemctl start wyrm-detector.service || true
+systemctl enable wyrm-capture.service
+systemctl start wyrm-capture.service || \
+  echo "  warning: capture did not start; check: sudo wyrm doctor"
+systemctl enable --now wyrm-retention.timer
+
+echo "[7/7] checking the sensor"
+/usr/local/bin/wyrm doctor --config "$CONFIG" || true
+
+cat <<EOF
+
+Wyrm installed.
+
+Next:
+  1. sudo wyrm doctor
+  2. sudo wyrm status
+  3. Test against your own AP:
+       sudo wyrm test --bssid <YOUR-AP-BSSID> --i-own-this-ap
+
+Config:   $CONFIG
+Spool:    /var/lib/wyrm/spool
+Alerts:   /var/lib/wyrm/alerts/alerts.jsonl
+Report:   wyrm report --since 24h --format markdown
+EOF

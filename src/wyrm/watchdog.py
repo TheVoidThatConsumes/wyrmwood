@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+import json
+import logging
+import time
+from pathlib import Path
+
+from .alerts import append_alerts
+from .config import Config
+from .detector import process_pcap
+from .util import now_iso
+
+LOG = logging.getLogger("wyrm.watchdog")
+
+
+def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
+    spool = Path(config.spool_dir)
+    if not spool.exists():
+        return 0, 0
+
+    files = sorted(
+        list(spool.glob("*.pcap")) + list(spool.glob("*.cap")),
+        key=lambda p: p.stat().st_mtime,
+    )
+    if not files:
+        return 0, 0
+
+    newest = files[-1]
+    processed = 0
+    total_alerts = 0
+
+    for pcap in files:
+        done = pcap.with_name(pcap.name + ".done")
+        if done.exists():
+            continue
+
+        age = time.time() - pcap.stat().st_mtime
+        if not force:
+            # tcpdump is still writing the newest file. Wait for rotation.
+            if pcap == newest and age < config.capture.rotate_seconds:
+                continue
+            if age < config.capture.settle_seconds:
+                continue
+
+        try:
+            alerts = process_pcap(
+                str(pcap),
+                config.detection,
+                default_channel=config.channel,
+            )
+        except Exception as exc:  # corrupt/partial pcap: retry later
+            LOG.warning("could not process %s: %s", pcap.name, exc)
+            continue
+
+        written = append_alerts(alerts, config.alert_file)
+        done.write_text(
+            json.dumps(
+                {"processed_at": now_iso(), "alerts": written, "pcap": pcap.name},
+                sort_keys=True,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        processed += 1
+        total_alerts += written
+        LOG.info("%s: %d alert(s)", pcap.name, written)
+
+    return processed, total_alerts
+
+
+def run_watchdog(config: Config, *, interval: float = 2.0, once: bool = False) -> int:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    if once:
+        processed, alerts = process_once(config, force=True)
+        print(f"processed={processed} alerts={alerts}")
+        return 0
+
+    LOG.info(
+        "watching %s (interval=%.1fs, window=%ss)",
+        config.spool_dir,
+        interval,
+        config.detection.window_seconds,
+    )
+    try:
+        while True:
+            process_once(config)
+            time.sleep(interval)
+    except KeyboardInterrupt:
+        LOG.info("stopping")
+        return 0

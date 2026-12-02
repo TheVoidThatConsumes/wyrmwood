@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+build/
+dist/
+*.egg-info/
+*.pcap
+*.cap
+*.done
+alerts.jsonl
+!tests/fixtures/*.pcap

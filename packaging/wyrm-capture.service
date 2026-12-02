@@ -1,0 +1,23 @@
+[Unit]
+Description=wyrm: 802.11 monitor-mode capture
+After=network.target wyrm-monitor.service
+Wants=wyrm-monitor.service
+
+[Service]
+Type=simple
+User=wyrm
+Group=wyrm
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
+NoNewPrivileges=yes
+Environment=PYTHONDONTWRITEBYTECODE=1
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/wyrm
+ExecStart=/opt/wyrm/venv/bin/wyrm capture --config /etc/wyrm/config.json
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

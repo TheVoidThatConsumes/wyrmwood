@@ -1,0 +1,45 @@
+from __future__ import annotations
+
+import json
+
+from wyrm.config import Config, DetectionConfig
+from wyrm.util import parse_duration
+
+
+def test_save_and_load(tmp_path):
+    path = tmp_path / "config.json"
+    cfg = Config(interface="wlan9", channel=11)
+    cfg.detection.deauth_threshold = 4
+    cfg.save(path)
+
+    loaded = Config.load(path)
+    assert loaded.interface == "wlan9"
+    assert loaded.channel == 11
+    assert loaded.detection.deauth_threshold == 4
+
+
+def test_from_dict_ignores_unknown_keys():
+    cfg = Config.from_dict(
+        {
+            "interface": "wlan0",
+            "unknown": "ignored",
+            "detection": {"deauth_threshold": 7, "nope": 1},
+        }
+    )
+    assert cfg.interface == "wlan0"
+    assert cfg.detection.deauth_threshold == 7
+
+
+def test_defaults_are_sane():
+    cfg = Config()
+    assert isinstance(cfg.detection, DetectionConfig)
+    assert cfg.detection.window_seconds == 10
+    assert cfg.capture.rotate_seconds == 300
+
+
+def test_parse_duration():
+    assert parse_duration("30s") == 30
+    assert parse_duration("5m") == 300
+    assert parse_duration("24h") == 86400
+    assert parse_duration("7d") == 604800
+    assert parse_duration(12) == 12
