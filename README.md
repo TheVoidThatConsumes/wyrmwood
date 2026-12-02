@@ -259,6 +259,17 @@ sudo systemctl enable --now wyrm-vpn.service wyrm-vpn-watch.service
   or capture packets to fabricate one.
 - `wyrm-vpn.service` and `wyrm-vpn-watch.service` are installed disabled.
 
+Rollback:
+
+```bash
+sudo systemctl disable --now wyrm-vpn-watch.service wyrm-vpn.service
+sudo wyrm vpn down
+sudo wyrm config set vpn.enabled false
+```
+
+`vpn down` removes only the configured WireGuard interface; it refuses to
+delete a non-WireGuard interface.
+
 ## Why not Suricata for this?
 
 Suricata is excellent for IP traffic, but 802.11 management-frame detection is
