@@ -16,6 +16,8 @@ UNITS=(
   wyrm-capture.service
   wyrm-detector.service
   wyrm-outbox.service
+  wyrm-health.service
+  wyrm-health.timer
   wyrm-monitor.service
   wyrm-monitor.timer
   wyrm-retention.service

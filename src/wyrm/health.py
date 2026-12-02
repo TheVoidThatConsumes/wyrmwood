@@ -1,0 +1,207 @@
+"""Wyrm heartbeat producer.
+
+The producer is deliberately read-only: it observes service state, pcap
+freshness, disk, and outbox backlog, then enqueues one health event. Delivery is
+owned by the outbox worker, same as alerts.
+"""
+from __future__ import annotations
+
+import shutil
+import socket
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import __version__
+from .config import Config
+from .contracts import (
+    HEALTH_INTERVAL_SECONDS,
+    HEALTH_STALE_AFTER_SECONDS,
+    health_event,
+)
+from .outbox import Outbox
+from .util import run, which
+
+
+def _service_state(unit: str) -> str:
+    if not which("systemctl"):
+        return "unknown"
+    try:
+        proc = run(["systemctl", "is-active", unit])
+        return proc.stdout.strip() or "unknown"
+    except Exception:
+        return "unknown"
+
+
+def _monitor_state(config: Config) -> tuple[bool, int | None]:
+    if not which("iw"):
+        return False, None
+    try:
+        proc = run(["iw", "dev", config.interface, "info"])
+    except Exception:
+        return False, None
+    if proc.returncode != 0:
+        return False, None
+    text = proc.stdout
+    monitor = "type monitor" in text
+    channel = None
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("channel "):
+            try:
+                channel = int(line.split()[1])
+            except (IndexError, ValueError):
+                pass
+    return monitor, channel
+
+
+def _spool_state(config: Config) -> dict:
+    spool = Path(config.spool_dir)
+    pcaps = list(spool.glob("*.pcap")) + list(spool.glob("*.cap")) if spool.exists() else []
+    newest = max(pcaps, key=lambda p: p.stat().st_mtime) if pcaps else None
+    pcap_age = max(0, int(time.time() - newest.stat().st_mtime)) if newest else None
+    backlog = sum(1 for p in pcaps if not p.with_name(p.name + ".done").exists())
+    done = list(spool.glob("*.done")) if spool.exists() else []
+    latest_done = max(done, key=lambda p: p.stat().st_mtime) if done else None
+    processed_age = max(0, int(time.time() - latest_done.stat().st_mtime)) if latest_done else None
+    spool_bytes = sum(p.stat().st_size for p in pcaps)
+    return {
+        "pcap_age_s": pcap_age,
+        "backlog_pcaps": backlog,
+        "last_processed_age_s": processed_age,
+        "spool_bytes": spool_bytes,
+    }
+
+
+def _uptime_s() -> int | None:
+    try:
+        with open("/proc/uptime", "r", encoding="utf-8") as fh:
+            return int(float(fh.read().split()[0]))
+    except (OSError, ValueError):
+        return None
+
+
+def _empty_sink() -> dict:
+    return {
+        "pending": 0,
+        "inflight": 0,
+        "accepted": 0,
+        "duplicate": 0,
+        "dead": 0,
+        "blocked": 0,
+        "oldest_pending_age_s": None,
+        "last_error": None,
+    }
+
+
+def collect_health(config: Config) -> dict:
+    """Return {'status', 'severity', 'health'} for one heartbeat."""
+    capture_state = _service_state("wyrm-capture.service")
+    detector_state = _service_state("wyrm-detector.service")
+    monitor, channel = _monitor_state(config)
+    spool = _spool_state(config)
+
+    if config.outputs.ocelli_url:
+        outbox = Outbox.from_config(config)
+        try:
+            sink = outbox.stats()
+        finally:
+            outbox.close()
+    else:
+        sink = _empty_sink()
+
+    disk_path = Path(config.spool_dir)
+    if not disk_path.exists():
+        disk_path = Path(config.state_dir)
+    try:
+        usage = shutil.disk_usage(disk_path if disk_path.exists() else "/")
+        free_bytes = usage.free
+        free_pct = round(usage.free / usage.total * 100, 1) if usage.total else 0.0
+    except OSError:
+        free_bytes, free_pct = 0, 0.0
+
+    rotate = max(1, config.capture.rotate_seconds)
+    fresh = spool["pcap_age_s"] is not None and spool["pcap_age_s"] <= rotate * 2
+
+    status = "ok"
+    severity = "info"
+    reasons: list[str] = []
+    if capture_state in {"inactive", "failed"} or detector_state in {"inactive", "failed"}:
+        status, severity = "critical", "critical"
+        reasons.append("capture/detector inactive")
+    elif not monitor:
+        status, severity = "critical", "critical"
+        reasons.append("interface not in monitor mode")
+    elif free_pct < 5:
+        status, severity = "critical", "critical"
+        reasons.append("disk below 5%")
+    elif not fresh:
+        status, severity = "degraded", "warning"
+        reasons.append("pcap stale")
+    elif spool["backlog_pcaps"] > 10:
+        status, severity = "degraded", "warning"
+        reasons.append("pcap backlog")
+    if sink["blocked"]:
+        status, severity = "critical", "critical"
+        reasons.append("outbox blocked")
+    elif sink["dead"] or (sink["oldest_pending_age_s"] or 0) > 300:
+        status = "degraded" if status == "ok" else status
+        severity = "warning" if severity == "info" else severity
+        reasons.append("outbox backlog/dead")
+
+    health = {
+        "capture": {
+            "state": capture_state,
+            "interface": config.interface,
+            "monitor": monitor,
+            "channel": channel,
+            "last_pcap_age_s": spool["pcap_age_s"],
+            "fresh": fresh,
+        },
+        "detector": {
+            "state": detector_state,
+            "last_processed_age_s": spool["last_processed_age_s"],
+            "backlog_pcaps": spool["backlog_pcaps"],
+        },
+        "vpn": None,
+        "honeypot": None,
+        "disk": {
+            "free_bytes": free_bytes,
+            "free_pct": free_pct,
+            "spool_bytes": spool["spool_bytes"],
+        },
+        "sink": sink,
+        "version": __version__,
+        "uptime_s": _uptime_s(),
+        "reasons": reasons,
+    }
+    return {"status": status, "severity": severity, "health": health}
+
+
+def build_health_event(config: Config, now: datetime | None = None) -> dict:
+    current = now or datetime.now(timezone.utc)
+    interval = current.replace(second=0, microsecond=0)
+    result = collect_health(config)
+    host = config.outputs.ocelli_host or socket.gethostname()
+    return health_event(
+        host=host,
+        timestamp=current.isoformat().replace("+00:00", "Z"),
+        interval_start=interval.isoformat().replace("+00:00", "Z"),
+        status=result["status"],
+        severity=result["severity"],
+        health=result["health"],
+        heartbeat_interval_s=HEALTH_INTERVAL_SECONDS,
+        stale_after_seconds=HEALTH_STALE_AFTER_SECONDS,
+    )
+
+
+def emit_health(config: Config) -> dict:
+    if not config.outputs.ocelli_url:
+        return {"status": "disabled", "reason": "no Ocelli URL"}
+    event = build_health_event(config)
+    outbox = Outbox.from_config(config)
+    try:
+        queued = outbox.enqueue_events([event], config)
+    finally:
+        outbox.close()
+    return {"status": "queued", "id": event["id"], "queued": queued}

@@ -146,12 +146,15 @@ def health_event(
     host: str,
     timestamp: str,
     interval_start: str,
+    status: str,
     health: dict[str, Any],
     severity: str = "info",
     heartbeat_interval_s: int = HEALTH_INTERVAL_SECONDS,
     stale_after_seconds: int = HEALTH_STALE_AFTER_SECONDS,
 ) -> dict[str, Any]:
-    """Heartbeat envelope. Contract only; there is no heartbeat emitter yet."""
+    """Heartbeat envelope. Ocelli requires data.status; details live in data.health."""
+    if not isinstance(status, str) or not status:
+        raise ValueError("health status must be a non-empty string")
     event_id = stable_id(
         SOURCE_HEALTH,
         "health",
@@ -171,5 +174,5 @@ def health_event(
         "host": host,
         "severity": severity,
         "entities": {field: None for field in ENTITY_FIELDS},
-        "data": {"health": health},
+        "data": {"status": status, "health": health},
     }

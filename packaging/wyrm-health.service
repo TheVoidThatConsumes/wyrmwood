@@ -1,0 +1,15 @@
+[Unit]
+Description=wyrm: emit wyrm-health heartbeat
+After=network.target wyrm-outbox.service
+
+[Service]
+Type=oneshot
+User=wyrm
+Group=wyrm
+NoNewPrivileges=yes
+Environment=PYTHONDONTWRITEBYTECODE=1
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/wyrm
+ExecStart=/opt/wyrm/venv/bin/wyrm --config /etc/wyrm/config.json health emit

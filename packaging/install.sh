@@ -121,6 +121,8 @@ echo "[5/7] installing systemd units"
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-capture.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-detector.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-outbox.service /etc/systemd/system/
+install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-health.service /etc/systemd/system/
+install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-health.timer /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-monitor.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-monitor.timer /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-retention.service /etc/systemd/system/
@@ -135,6 +137,8 @@ systemctl enable wyrm-detector.service
 systemctl start wyrm-detector.service || true
 systemctl enable wyrm-outbox.service
 systemctl start wyrm-outbox.service || true
+# Enable the heartbeat timer but do not start it until Ocelli accepts health.
+systemctl enable wyrm-health.timer
 systemctl enable wyrm-capture.service
 systemctl start wyrm-capture.service || \
   echo "  warning: capture did not start; check: sudo wyrm doctor"

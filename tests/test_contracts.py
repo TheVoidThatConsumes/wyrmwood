@@ -70,6 +70,7 @@ def test_health_event_contract():
         host="sensor-1",
         timestamp="2026-12-02T15:00:00Z",
         interval_start="2026-12-02T15:00:00Z",
+        status="ok",
         health=health,
     )
     assert ev["schema_version"] == 1
@@ -78,6 +79,7 @@ def test_health_event_contract():
     assert ev["severity"] == "info"
     assert ev["id"].startswith("wyrm-health:")
     assert set(ev["entities"]) == set(ENTITY_FIELDS)
+    assert ev["data"]["status"] == "ok"
     assert ev["data"]["health"]["heartbeat_interval_s"] == 60
     assert ev["data"]["health"]["stale_after_seconds"] == 900
     assert ev["data"]["health"]["capture"] == health["capture"]
@@ -86,6 +88,7 @@ def test_health_event_contract():
         host="sensor-1",
         timestamp="2026-12-02T15:00:00Z",
         interval_start="2026-12-02T15:00:00Z",
+        status="ok",
         health=health,
     )
     assert again["id"] == ev["id"]
@@ -93,6 +96,7 @@ def test_health_event_contract():
         host="sensor-1",
         timestamp="2026-12-02T15:01:00Z",
         interval_start="2026-12-02T15:01:00Z",
+        status="ok",
         health=health,
     )
     assert other["id"] != ev["id"]

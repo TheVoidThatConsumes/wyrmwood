@@ -105,6 +105,14 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("retention", help="delete old pcaps and alerts")
     _add_config(p)
 
+    p = sub.add_parser("health", help="inspect or emit a wyrm-health heartbeat")
+    _add_config(p)
+    hsub = p.add_subparsers(dest="action", required=True)
+    hstatus = hsub.add_parser("status")
+    hstatus.add_argument("--json", action="store_true")
+    hemit = hsub.add_parser("emit")
+    hemit.add_argument("--json", action="store_true")
+
     p = sub.add_parser("outbox", help="inspect or run the Ocelli delivery outbox")
     _add_config(p)
     osub = p.add_subparsers(dest="action", required=True)
@@ -309,6 +317,22 @@ def cmd_replay(args) -> int:
     if queued:
         print(f"outbox_queued: {queued}")
     return 0 if alerts else 1
+
+
+def cmd_health(args) -> int:
+    from .health import collect_health, emit_health
+
+    config = _load(args)
+    if args.action == "status":
+        result = collect_health(config)
+        print(json.dumps(result, indent=2, sort_keys=True, default=str))
+        return 0
+    if args.action == "emit":
+        result = emit_health(config)
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 0 if result.get("status") in {"queued", "disabled"} else 1
+    print(f"wyrm: unknown health action: {args.action}", file=sys.stderr)
+    return 2
 
 
 def cmd_outbox(args) -> int:
@@ -522,6 +546,8 @@ def dispatch(args) -> int:
         return cmd_config(args)
     if args.command == "outbox":
         return cmd_outbox(args)
+    if args.command == "health":
+        return cmd_health(args)
     if args.command == "test":
         return cmd_test(args)
     print(f"wyrm: unknown command {args.command}", file=sys.stderr)

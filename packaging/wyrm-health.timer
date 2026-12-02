@@ -1,0 +1,11 @@
+[Unit]
+Description=wyrm: periodic wyrm-health heartbeat
+
+[Timer]
+OnBootSec=60s
+OnUnitActiveSec=60s
+AccuracySec=5s
+Unit=wyrm-health.service
+
+[Install]
+WantedBy=timers.target

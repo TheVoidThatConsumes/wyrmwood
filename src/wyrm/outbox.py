@@ -88,12 +88,10 @@ class Outbox:
     def close(self) -> None:
         self._conn.close()
 
-    def enqueue(self, alerts: Iterable, config: Config, *, replay: bool = False) -> int:
+    def enqueue_events(self, events: Iterable[dict], config: Config, *, replay: bool = False) -> int:
         if not config.outputs.ocelli_url:
             return 0
-        host = config.outputs.ocelli_host or socket.gethostname()
-        source = config.outputs.ocelli_source or SOURCE_IDS
-        rows = [alert_envelope(a, host, source=source) for a in alerts]
+        rows = list(events)
         if not rows:
             return 0
         created = _now()
@@ -129,6 +127,12 @@ class Outbox:
                     )
                 inserted += max(0, cur.rowcount)
         return inserted
+
+    def enqueue(self, alerts: Iterable, config: Config, *, replay: bool = False) -> int:
+        host = config.outputs.ocelli_host or socket.gethostname()
+        source = config.outputs.ocelli_source or SOURCE_IDS
+        rows = [alert_envelope(a, host, source=source) for a in alerts]
+        return self.enqueue_events(rows, config, replay=replay)
 
     def stats(self) -> dict:
         counts = {row["state"]: row["n"] for row in self._conn.execute(

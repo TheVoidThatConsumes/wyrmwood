@@ -235,7 +235,11 @@ def _service_state(unit: str) -> tuple[str, str]:
 
 def _check_services() -> list[Check]:
     checks: list[Check] = []
-    for unit in ("wyrm-capture.service", "wyrm-detector.service", "wyrm-outbox.service"):
+    for unit in (
+        "wyrm-capture.service",
+        "wyrm-detector.service",
+        "wyrm-outbox.service",
+    ):
         status, detail = _service_state(unit)
         checks.append(
             Check(
@@ -246,6 +250,18 @@ def _check_services() -> list[Check]:
             )
         )
     return checks
+
+
+def _check_health_timer() -> Check:
+    status, detail = _service_state("wyrm-health.timer")
+    if status == "PASS":
+        return Check("health timer", "PASS", detail)
+    return Check(
+        "health timer",
+        "WARN",
+        f"{detail}; start after Ocelli accepts event_type=health",
+        "sudo systemctl start wyrm-health.timer",
+    )
 
 
 def _check_capture(config: Config) -> Check:
@@ -377,6 +393,7 @@ def run_doctor(config: Config, config_path: str) -> list[Check]:
     checks.extend(_check_tools())
     checks.extend(_check_dirs(config))
     checks.extend(_check_services())
+    checks.append(_check_health_timer())
     checks.append(_check_capture(config))
     checks.append(_check_alerts(config))
     checks.append(_check_outbox(config))

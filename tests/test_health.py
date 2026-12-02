@@ -1,0 +1,72 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from wyrm import health
+from wyrm.config import Config
+
+
+def test_build_health_event_shape(monkeypatch, tmp_path):
+    cfg = Config(state_dir=str(tmp_path / "state"), spool_dir=str(tmp_path / "spool"))
+    (tmp_path / "spool").mkdir()
+    monkeypatch.setattr(
+        health,
+        "collect_health",
+        lambda config: {
+            "status": "degraded",
+            "severity": "warning",
+            "health": {"capture": {"running": True}, "vpn": None, "honeypot": None},
+        },
+    )
+    event = health.build_health_event(
+        cfg,
+        now=datetime(2026, 12, 2, 15, 0, 30, tzinfo=timezone.utc),
+    )
+    assert event["source"] == "wyrm-health"
+    assert event["event_type"] == "health"
+    assert event["severity"] == "warning"
+    assert event["data"]["status"] == "degraded"
+    assert event["data"]["health"]["capture"]["running"] is True
+    assert event["data"]["health"]["vpn"] is None
+    assert event["data"]["health"]["heartbeat_interval_s"] == 60
+    assert event["data"]["health"]["stale_after_seconds"] == 900
+    assert event["id"].startswith("wyrm-health:")
+
+
+def test_collect_health_critical_when_capture_inactive(monkeypatch, tmp_path):
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    cfg = Config(state_dir=str(tmp_path / "state"), spool_dir=str(spool))
+
+    def service(unit: str) -> str:
+        return "inactive" if "capture" in unit else "active"
+
+    monkeypatch.setattr(health, "_service_state", service)
+    monkeypatch.setattr(health, "_monitor_state", lambda config: (True, 6))
+    result = health.collect_health(cfg)
+    assert result["status"] == "critical"
+    assert result["severity"] == "critical"
+    assert "capture/detector inactive" in result["health"]["reasons"]
+    assert result["health"]["vpn"] is None
+    assert result["health"]["honeypot"] is None
+
+
+def test_emit_health_queues_with_ocelli(monkeypatch, tmp_path):
+    cfg = Config(
+        state_dir=str(tmp_path / "state"),
+        spool_dir=str(tmp_path / "spool"),
+    )
+    (tmp_path / "spool").mkdir()
+    cfg.outputs.ocelli_url = "https://127.0.0.1:8443"
+    monkeypatch.setattr(
+        health,
+        "collect_health",
+        lambda config: {
+            "status": "ok",
+            "severity": "info",
+            "health": {"capture": {"running": True}},
+        },
+    )
+    result = health.emit_health(cfg)
+    assert result["status"] == "queued"
+    assert result["queued"] == 1
