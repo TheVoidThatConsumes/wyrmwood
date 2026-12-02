@@ -79,6 +79,10 @@ install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/spool
 install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/alerts
 # setgid so root-run CLI replays create outbox/WAL files group-writable by wyrm
 install -d -m 2770 -o wyrm -g wyrm /var/lib/wyrm/state
+if [ -f /var/lib/wyrm/state/outbox.db ]; then
+  chown wyrm:wyrm /var/lib/wyrm/state/outbox.db* 2>/dev/null || true
+  chmod 0660 /var/lib/wyrm/state/outbox.db* 2>/dev/null || true
+fi
 install -d -m 0750 -o wyrm -g wyrm /var/log/wyrm
 install -d -m 0750 -o root -g wyrm /etc/wyrm
 

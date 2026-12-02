@@ -71,7 +71,9 @@ class Outbox:
         self._conn.executescript(_SCHEMA)
         self._conn.commit()
         try:
-            os.chmod(self.path, 0o640)
+            # Group write is required: the worker runs as wyrm, while a root
+            # CLI replay may create the DB.
+            os.chmod(self.path, 0o660)
             if os.geteuid() == 0:
                 try:
                     gid = grp.getgrnam("wyrm").gr_gid
