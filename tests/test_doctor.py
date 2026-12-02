@@ -5,7 +5,7 @@ import os
 
 import wyrm.vpn as vpn_mod
 from wyrm.config import Config
-from wyrm.doctor import _check_ocelli_ca, _check_vpn
+from wyrm.doctor import _check_dirs, _check_ocelli_ca, _check_vpn
 
 
 def test_ocelli_ca_pin_passes(tmp_path):
@@ -55,10 +55,26 @@ def test_vpn_disabled_passes(tmp_path, monkeypatch):
     cfg = Config()
     cfg.vpn.enabled = False
     monkeypatch.setattr(vpn_mod, "interface_state", lambda name: (False, False))
+    monkeypatch.setattr("wyrm.doctor._unit_enabled", lambda unit: "disabled")
+    monkeypatch.setattr("wyrm.doctor._service_state", lambda unit: ("FAIL", "inactive"))
     checks = _check_vpn(cfg)
     assert len(checks) == 1
     assert checks[0].name == "vpn"
     assert checks[0].status == "PASS"
+
+
+def test_vpn_disabled_fails_when_unit_enabled(tmp_path, monkeypatch):
+    cfg = Config()
+    cfg.vpn.enabled = False
+    monkeypatch.setattr(vpn_mod, "interface_state", lambda name: (False, False))
+    monkeypatch.setattr(
+        "wyrm.doctor._unit_enabled",
+        lambda unit: "enabled" if unit == "wyrm-vpn.service" else "disabled",
+    )
+    monkeypatch.setattr("wyrm.doctor._service_state", lambda unit: ("FAIL", "inactive"))
+    checks = _check_vpn(cfg)
+    assert checks[0].status == "FAIL"
+    assert "enabled" in checks[0].detail
 
 
 def test_vpn_enabled_loose_server_key_fails(tmp_path, monkeypatch):
@@ -108,3 +124,45 @@ def test_vpn_enabled_secure_keys_pass(tmp_path, monkeypatch):
     checks = _check_vpn(cfg)
     assert next(c for c in checks if c.name == "vpn server key").status == "PASS"
     assert next(c for c in checks if c.name == "vpn peer keys").status == "PASS"
+
+
+def test_vpn_watcher_state_permissions_are_checked(tmp_path, monkeypatch):
+    cfg = Config()
+    cfg.vpn.enabled = True
+    cfg.vpn.private_key_file = str(tmp_path / "server.key")
+    cfg.vpn.peer_dir = str(tmp_path / "peers")
+    cfg.state_dir = str(tmp_path / "state")
+    (tmp_path / "server.key").write_text("not-a-key", encoding="ascii")
+    os.chmod(tmp_path / "server.key", 0o600)
+    (tmp_path / "state").mkdir()
+    state = tmp_path / "state" / "vpn-watch.json"
+    state.write_text("{}", encoding="utf-8")
+    os.chmod(state, 0o644)
+
+    monkeypatch.setattr(vpn_mod, "interface_state", lambda name: (False, False))
+    monkeypatch.setattr(
+        "wyrm.doctor.which",
+        lambda name: f"/usr/bin/{name}" if name in {"wg", "ip"} else None,
+    )
+    monkeypatch.setattr("wyrm.doctor._unit_enabled", lambda unit: "disabled")
+    monkeypatch.setattr("wyrm.doctor._service_state", lambda unit: ("FAIL", "inactive"))
+
+    checks = _check_vpn(cfg)
+    watch_state = next(c for c in checks if c.name == "vpn watch state")
+    assert watch_state.status == "FAIL"
+
+
+def test_state_dir_world_writable_fails(tmp_path):
+    cfg = Config(
+        spool_dir=str(tmp_path / "spool"),
+        alert_file=str(tmp_path / "alerts" / "alerts.jsonl"),
+        state_dir=str(tmp_path / "state"),
+        log_dir=str(tmp_path / "log"),
+    )
+    state = tmp_path / "state"
+    state.mkdir()
+    os.chmod(state, 0o777)
+
+    checks = _check_dirs(cfg)
+    state_check = next(c for c in checks if c.name == "state dir")
+    assert state_check.status == "FAIL"

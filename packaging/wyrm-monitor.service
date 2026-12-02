@@ -4,10 +4,17 @@ After=network.target
 
 [Service]
 Type=oneshot
+UMask=0077
+NoNewPrivileges=yes
 CapabilityBoundingSet=CAP_NET_ADMIN
 AmbientCapabilities=CAP_NET_ADMIN
-NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 PrivateTmp=yes
 ExecStart=/opt/wyrm/venv/bin/wyrm ensure-monitor --config /etc/wyrm/config.json

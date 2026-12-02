@@ -12,7 +12,14 @@ Group=root
 UMask=0077
 NoNewPrivileges=yes
 PrivateTmp=yes
+ProtectSystem=strict
 ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+ReadWritePaths=/var/lib/wyrm/state
 Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStart=/opt/wyrm/venv/bin/wyrm --config /etc/wyrm/config.json vpn watch --interval 15
 Restart=on-failure

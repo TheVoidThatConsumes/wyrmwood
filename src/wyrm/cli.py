@@ -188,6 +188,11 @@ def build_parser() -> argparse.ArgumentParser:
     cret.add_argument("--pcap-days", type=int, required=True)
     cret.add_argument("--alert-days", type=int, default=None)
 
+    p = sub.add_parser("upgrade", help="migrate config to the current schema")
+    _add_config(p)
+    p.add_argument("--check", action="store_true")
+    p.add_argument("--rollback", default=None, metavar="BACKUP")
+
     p = sub.add_parser("test", help="verify the detector on a pcap or a live own-AP deauth")
     _add_config(p)
     p.add_argument("--pcap", default=None)
@@ -324,9 +329,20 @@ def cmd_status(args) -> int:
 def cmd_retention(args) -> int:
     config = _load(args)
     result = retention(config)
+    outbox = result["outbox"]
+    watcher = result["watcher"]
     print(
         f"removed {result['pcaps_removed']} pcap/done file(s), "
         f"{result['alerts_removed']} alert(s)"
+    )
+    print(
+        f"outbox: removed {outbox['delivered_removed']} delivered, "
+        f"{outbox['dead_removed']} dead/blocked, {outbox['capped_removed']} over cap; "
+        f"{outbox['remaining_terminal']} terminal rows remain"
+    )
+    print(
+        f"watcher: removed {watcher['removed']} stale state entries; "
+        f"{watcher['remaining']} remain"
     )
     return 0
 
@@ -694,6 +710,18 @@ def cmd_config(args) -> int:
     return 0
 
 
+def cmd_upgrade(args) -> int:
+    from .upgrade import rollback_config, upgrade_config
+
+    if args.rollback:
+        result = rollback_config(args.config, args.rollback)
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 0
+    result = upgrade_config(args.config, check=args.check)
+    print(json.dumps(result, indent=2, sort_keys=True))
+    return 0
+
+
 def cmd_test(args) -> int:
     if args.pcap:
         config = _load_or_default(args)
@@ -814,6 +842,8 @@ def dispatch(args) -> int:
         return cmd_health(args)
     if args.command == "vpn":
         return cmd_vpn(args)
+    if args.command == "upgrade":
+        return cmd_upgrade(args)
     if args.command == "test":
         return cmd_test(args)
     print(f"wyrm: unknown command {args.command}", file=sys.stderr)

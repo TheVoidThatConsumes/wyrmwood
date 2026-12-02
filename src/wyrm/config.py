@@ -11,6 +11,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 DEFAULT_CONFIG_PATH = "/etc/wyrm/config.json"
+CONFIG_SCHEMA_VERSION = 1
 _IFACE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,32}$")
 
 
@@ -74,6 +75,14 @@ class DetectionConfig:
 class RetentionConfig:
     pcap_days: int = 7
     alert_days: int = 30
+    # Terminal outbox rows (accepted/duplicate) and dead/blocked rows have
+    # separate ages; pending/inflight rows are never pruned.
+    outbox_days: int = 30
+    dead_letter_days: int = 90
+    outbox_max_rows: int = 100000
+    # The watcher state file is bounded by both age and peer count.
+    watcher_state_days: int = 30
+    watcher_state_max_peers: int = 1000
 
 
 @dataclass
@@ -113,6 +122,7 @@ class VpnConfig:
 
 @dataclass
 class Config:
+    schema_version: int = CONFIG_SCHEMA_VERSION
     interface: str = "wlan1"
     channel: int | None = 6
     spool_dir: str = "/var/lib/wyrm/spool"
@@ -127,13 +137,32 @@ class Config:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Config":
+        if not isinstance(data, dict):
+            raise ValueError("config must be a JSON object")
+        raw_version = data.get("schema_version", 1)
+        if not _is_int(raw_version) or raw_version < 1:
+            raise ValueError("schema_version must be a positive integer")
+        if raw_version > CONFIG_SCHEMA_VERSION:
+            raise ValueError(
+                f"config schema {raw_version} is newer than supported "
+                f"{CONFIG_SCHEMA_VERSION}"
+            )
         top = {
             k: v
             for k, v in data.items()
-            if k not in {"capture", "detection", "retention", "outputs", "vpn"}
+            if k
+            not in {
+                "schema_version",
+                "capture",
+                "detection",
+                "retention",
+                "outputs",
+                "vpn",
+            }
         }
         return cls(
             **_known(cls, top),
+            schema_version=CONFIG_SCHEMA_VERSION,
             capture=CaptureConfig(**_known(CaptureConfig, data.get("capture", {}))),
             detection=DetectionConfig(**_known(DetectionConfig, data.get("detection", {}))),
             retention=RetentionConfig(**_known(RetentionConfig, data.get("retention", {}))),
@@ -149,6 +178,10 @@ class Config:
             if not condition:
                 errors.append(message)
 
+        check(
+            self.schema_version == CONFIG_SCHEMA_VERSION,
+            f"schema_version must be {CONFIG_SCHEMA_VERSION}",
+        )
         check(
             isinstance(self.interface, str)
             and bool(_IFACE_RE.fullmatch(self.interface)),
@@ -215,6 +248,27 @@ class Config:
         ret = self.retention
         check(_is_int(ret.pcap_days) and 0 <= ret.pcap_days <= 3650, "retention.pcap_days must be 0..3650")
         check(_is_int(ret.alert_days) and 0 <= ret.alert_days <= 3650, "retention.alert_days must be 0..3650")
+        check(
+            _is_int(ret.outbox_days) and 1 <= ret.outbox_days <= 3650,
+            "retention.outbox_days must be 1..3650",
+        )
+        check(
+            _is_int(ret.dead_letter_days) and 1 <= ret.dead_letter_days <= 3650,
+            "retention.dead_letter_days must be 1..3650",
+        )
+        check(
+            _is_int(ret.outbox_max_rows) and 100 <= ret.outbox_max_rows <= 10_000_000,
+            "retention.outbox_max_rows must be 100..10000000",
+        )
+        check(
+            _is_int(ret.watcher_state_days) and 1 <= ret.watcher_state_days <= 3650,
+            "retention.watcher_state_days must be 1..3650",
+        )
+        check(
+            _is_int(ret.watcher_state_max_peers)
+            and 1 <= ret.watcher_state_max_peers <= 100_000,
+            "retention.watcher_state_max_peers must be 1..100000",
+        )
 
         out = self.outputs
         if out.eve_file is not None:

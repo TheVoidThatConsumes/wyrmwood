@@ -13,7 +13,14 @@ Group=root
 UMask=0077
 NoNewPrivileges=yes
 PrivateTmp=yes
+ProtectSystem=strict
 ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+ReadWritePaths=/etc/wireguard /var/lib/wyrm/state
 Environment=PYTHONDONTWRITEBYTECODE=1
 TimeoutStartSec=30
 TimeoutStopSec=20

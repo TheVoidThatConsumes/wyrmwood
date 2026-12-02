@@ -24,6 +24,8 @@ from .sinks import _ocelli_context, _post_json
 
 LOG = logging.getLogger("wyrm.outbox")
 
+OUTBOX_SCHEMA_VERSION = 1
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS outbox (
     id TEXT PRIMARY KEY,
@@ -69,19 +71,43 @@ class Outbox:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA synchronous=FULL")
         self._conn.executescript(_SCHEMA)
+        version = int(self._conn.execute("PRAGMA user_version").fetchone()[0])
+        if version > OUTBOX_SCHEMA_VERSION:
+            self._conn.close()
+            raise ValueError(
+                f"outbox schema {version} is newer than supported "
+                f"{OUTBOX_SCHEMA_VERSION}: {self.path}"
+            )
+        if version < OUTBOX_SCHEMA_VERSION:
+            self._conn.execute(f"PRAGMA user_version={OUTBOX_SCHEMA_VERSION}")
         self._conn.commit()
-        try:
-            # Group write is required: the worker runs as wyrm, while a root
-            # CLI replay may create the DB.
-            os.chmod(self.path, 0o660)
-            if os.geteuid() == 0:
-                try:
-                    gid = grp.getgrnam("wyrm").gr_gid
-                    os.chown(self.path, -1, gid)
-                except KeyError:
-                    pass
-        except OSError:
-            pass
+        self._secure_files()
+
+    def _secure_files(self) -> None:
+        """Keep DB/WAL/SHM group-writable for the wyrm worker.
+
+        Services run with UMask=0077, so SQLite side files can otherwise be
+        created root-only during a CLI replay and block the worker.
+        """
+        gid = None
+        if os.geteuid() == 0:
+            try:
+                gid = grp.getgrnam("wyrm").gr_gid
+            except KeyError:
+                gid = None
+        for path in (
+            self.path,
+            Path(str(self.path) + "-wal"),
+            Path(str(self.path) + "-shm"),
+        ):
+            if not path.exists():
+                continue
+            try:
+                os.chmod(path, 0o660)
+                if gid is not None:
+                    os.chown(path, -1, gid)
+            except OSError:
+                pass
 
     @classmethod
     def from_config(cls, config: Config) -> "Outbox":
@@ -151,8 +177,14 @@ class Outbox:
             then = _parse_ts(oldest["created_at"])
             if then:
                 oldest_age = max(0, int((datetime.now(timezone.utc) - then).total_seconds()))
+        wal = Path(str(self.path) + "-wal")
         return {
             "path": str(self.path),
+            "schema_version": int(
+                self._conn.execute("PRAGMA user_version").fetchone()[0]
+            ),
+            "db_bytes": self.path.stat().st_size if self.path.exists() else 0,
+            "wal_bytes": wal.stat().st_size if wal.exists() else 0,
             "pending": counts.get("pending", 0),
             "inflight": counts.get("inflight", 0),
             "accepted": counts.get("accepted", 0),
@@ -162,6 +194,100 @@ class Outbox:
             "oldest_pending_age_s": oldest_age,
             "last_error": last["last_error"] if last else None,
             "last_http_status": last["last_http_status"] if last else None,
+        }
+
+    def prune(
+        self,
+        *,
+        delivered_days: int,
+        dead_days: int,
+        max_rows: int,
+    ) -> dict:
+        """Remove old terminal rows and cap the terminal history.
+
+        Pending and inflight rows are never touched. ``max_rows`` applies to
+        accepted/duplicate/dead/blocked rows so a dead-letter backlog cannot
+        grow without bound.
+        """
+        now = datetime.now(timezone.utc)
+        delivered_cutoff = (now - timedelta(days=delivered_days)).isoformat().replace(
+            "+00:00", "Z"
+        )
+        dead_cutoff = (now - timedelta(days=dead_days)).isoformat().replace(
+            "+00:00", "Z"
+        )
+        with self._conn:
+            delivered = self._conn.execute(
+                """
+                DELETE FROM outbox
+                WHERE state IN ('accepted','duplicate')
+                  AND COALESCE(delivered_at, created_at) < ?
+                """,
+                (delivered_cutoff,),
+            ).rowcount
+            dead = self._conn.execute(
+                """
+                DELETE FROM outbox
+                WHERE state IN ('dead','blocked')
+                  AND COALESCE(delivered_at, created_at) < ?
+                """,
+                (dead_cutoff,),
+            ).rowcount
+
+            terminal = self._conn.execute(
+                """
+                SELECT COUNT(*) FROM outbox
+                WHERE state IN ('accepted','duplicate','dead','blocked')
+                """
+            ).fetchone()[0]
+            excess = max(0, int(terminal) - int(max_rows))
+            capped = 0
+            if excess:
+                ids = [
+                    row["id"]
+                    for row in self._conn.execute(
+                        """
+                        SELECT id FROM outbox
+                        WHERE state IN ('accepted','duplicate','dead','blocked')
+                        ORDER BY COALESCE(delivered_at, created_at) ASC
+                        LIMIT ?
+                        """,
+                        (excess,),
+                    )
+                ]
+                for start in range(0, len(ids), 500):
+                    chunk = ids[start : start + 500]
+                    placeholders = ",".join("?" for _ in chunk)
+                    capped += self._conn.execute(
+                        f"DELETE FROM outbox WHERE id IN ({placeholders})",
+                        chunk,
+                    ).rowcount
+            remaining = self._conn.execute(
+                """
+                SELECT COUNT(*) FROM outbox
+                WHERE state IN ('accepted','duplicate','dead','blocked')
+                """
+            ).fetchone()[0]
+
+        removed = delivered + dead + capped
+        try:
+            self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except sqlite3.OperationalError:
+            pass
+        vacuumed = False
+        if removed:
+            try:
+                self._conn.execute("VACUUM")
+                vacuumed = True
+            except sqlite3.OperationalError:
+                pass
+        self._secure_files()
+        return {
+            "delivered_removed": delivered,
+            "dead_removed": dead,
+            "capped_removed": capped,
+            "remaining_terminal": int(remaining),
+            "vacuumed": vacuumed,
         }
 
     def claim_due(self, *, force: bool = False) -> dict | None:

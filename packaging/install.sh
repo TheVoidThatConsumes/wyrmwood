@@ -85,6 +85,8 @@ if [ -f /var/lib/wyrm/state/outbox.db ]; then
 fi
 install -d -m 0750 -o wyrm -g wyrm /var/log/wyrm
 install -d -m 0750 -o root -g wyrm /etc/wyrm
+# WireGuard keys/config live here when the opt-in VPN is enabled.
+install -d -m 0700 -o root -g root /etc/wireguard
 
 # Keep NetworkManager away from the monitor interface. If this is your only
 # Wi-Fi card, monitor mode will disconnect it; use a second adapter.
@@ -120,6 +122,9 @@ else
 fi
 chown root:wyrm "$CONFIG"
 chmod 0640 "$CONFIG"
+# Normalize old configs in place; upgrade keeps a timestamped backup and
+# preserves the existing mode/owner.
+"$VENV/bin/wyrm" upgrade --config "$CONFIG" >/tmp/wyrm-upgrade.json
 
 echo "[5/7] installing systemd units"
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-capture.service /etc/systemd/system/
@@ -135,6 +140,8 @@ install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-monitor.timer /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-retention.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-retention.timer /etc/systemd/system/
 ln -sf "$VENV/bin/wyrm" /usr/local/bin/wyrm
+install -d -m 0755 /etc/logrotate.d
+install -m 0644 "$SCRIPT_DIR"/packaging/wyrm.logrotate /etc/logrotate.d/wyrm
 systemctl daemon-reload
 
 echo "[6/7] starting services"

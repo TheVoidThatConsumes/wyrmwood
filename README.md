@@ -111,6 +111,7 @@ wyrm status          interface, services, spool, alerts
 wyrm test            pcap test or live own-AP deauth test
 wyrm retention       delete old pcaps/alerts
 wyrm vpn             opt-in WireGuard status/peers/apply/down/watch
+wyrm upgrade         migrate config schema (--check, --rollback)
 wyrm start|stop|restart
 ```
 
@@ -155,6 +156,7 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
 
 ```json
 {
+  "schema_version": 1,
   "interface": "wlan1",
   "channel": 6,
   "spool_dir": "/var/lib/wyrm/spool",
@@ -179,7 +181,15 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "require_pmf": false,
     "rogue_ap_allowlist": []
   },
-  "retention": { "pcap_days": 7, "alert_days": 30 },
+  "retention": {
+    "pcap_days": 7,
+    "alert_days": 30,
+    "outbox_days": 30,
+    "dead_letter_days": 90,
+    "outbox_max_rows": 100000,
+    "watcher_state_days": 30,
+    "watcher_state_max_peers": 1000
+  },
   "outputs": {
     "eve_file": null,
     "webhook_url": null,
@@ -202,6 +212,57 @@ After editing, restart:
 sudo systemctl restart wyrm-capture.service wyrm-detector.service
 sudo wyrm doctor
 ```
+
+## Retention and rotation
+
+`wyrm-retention.timer` runs daily and applies these limits:
+
+| Setting | Default | Scope |
+|---|---:|---|
+| `retention.pcap_days` | 7 | pcap/capture files |
+| `retention.alert_days` | 30 | local alert JSONL |
+| `retention.outbox_days` | 30 | accepted/duplicate terminal rows |
+| `retention.dead_letter_days` | 90 | dead/blocked terminal rows |
+| `retention.outbox_max_rows` | 100000 | all terminal outbox rows |
+| `retention.watcher_state_days` | 30 | disconnected watcher peers |
+| `retention.watcher_state_max_peers` | 1000 | watcher state entries |
+
+Pending/inflight outbox rows are never pruned. The outbox uses SQLite WAL and
+is group-writable (`0660` for the `wyrm` worker); watcher state is atomically
+replaced with mode `0600`. Daily retention checkpoints and best-effort
+`VACUUM`s the outbox, and prunes watcher state by age/count.
+
+Service logs go to journald. The optional file log directory
+`/var/log/wyrm/*.log` is rotated by `/etc/logrotate.d/wyrm` (daily, 10 MiB,
+7 rotations, `0640 wyrm:wyrm`). Run `sudo wyrm retention` to apply the caps
+manually.
+
+## Upgrade, rollback, and uninstall
+
+```bash
+sudo wyrm upgrade --check   # report whether the config needs migration
+sudo wyrm upgrade           # normalize schema, timestamped backup first
+sudo wyrm upgrade --rollback /etc/wyrm/config.json.bak-YYYYmmddTHHMMSSZ
+```
+
+`upgrade` preserves the existing config mode and owner, validates before
+writing, and is idempotent. The installer runs the same migration. For code and
+unit upgrades, rerun `packaging/install.sh`; it preserves config/data and
+installs the hardened units.
+
+Uninstall keeps config, state, and WireGuard keys by default:
+
+```bash
+sudo bash packaging/uninstall.sh          # remove services, keep data
+sudo bash packaging/uninstall.sh --purge  # also remove config/state
+```
+
+`--purge` intentionally leaves `/etc/wireguard` alone; delete VPN keys
+separately only if you are sure they are no longer needed.
+
+All long-running units use `NoNewPrivileges=yes`, `PrivateTmp=yes`,
+`ProtectSystem=strict`, `ProtectHome=yes`, `UMask=0077`, and explicit
+`ReadWritePaths` limited to the spool/alert/state directories they need.
 
 ## Integrations: Ocelli and Gossamer Web
 

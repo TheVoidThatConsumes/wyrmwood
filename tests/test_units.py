@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+PACKAGING = Path(__file__).resolve().parents[1] / "packaging"
+
+SERVICES = [
+    "wyrm-capture.service",
+    "wyrm-detector.service",
+    "wyrm-outbox.service",
+    "wyrm-health.service",
+    "wyrm-monitor.service",
+    "wyrm-retention.service",
+    "wyrm-vpn.service",
+    "wyrm-vpn-watch.service",
+]
+
+
+def unit_text(name: str) -> str:
+    return (PACKAGING / name).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", SERVICES)
+def test_services_are_hardened(name):
+    text = unit_text(name)
+    for directive in (
+        "NoNewPrivileges=yes",
+        "PrivateTmp=yes",
+        "ProtectSystem=strict",
+        "ProtectHome=yes",
+        "UMask=0077",
+        "RestrictAddressFamilies=",
+    ):
+        assert directive in text, f"{name} missing {directive}"
+
+
+def test_writable_paths_are_limited():
+    assert "ReadWritePaths=/var/lib/wyrm/spool" in unit_text("wyrm-capture.service")
+    assert "ReadWritePaths=/var/lib/wyrm/state" in unit_text("wyrm-outbox.service")
+    assert "ReadWritePaths=/var/lib/wyrm/state" in unit_text("wyrm-health.service")
+
+    detector = unit_text("wyrm-detector.service")
+    for path in ("/var/lib/wyrm/spool", "/var/lib/wyrm/alerts", "/var/lib/wyrm/state"):
+        assert path in detector
+
+    retention = unit_text("wyrm-retention.service")
+    for path in ("/var/lib/wyrm/spool", "/var/lib/wyrm/alerts", "/var/lib/wyrm/state"):
+        assert path in retention
+
+    vpn = unit_text("wyrm-vpn.service")
+    assert "ReadWritePaths=/etc/wireguard /var/lib/wyrm/state" in vpn
+
+
+def test_installer_does_not_enable_vpn_units():
+    installer = (PACKAGING / "install.sh").read_text(encoding="utf-8")
+    assert "systemctl enable wyrm-vpn" not in installer
+    assert "systemctl enable --now wyrm-vpn" not in installer
+
+
+def test_logrotate_policy_is_bounded():
+    text = (PACKAGING / "wyrm.logrotate").read_text(encoding="utf-8")
+    assert "/var/log/wyrm/*.log" in text
+    assert "rotate 7" in text
+    assert "size 10M" in text
+    assert "create 0640 wyrm wyrm" in text
+
+
+def test_uninstaller_covers_vpn_and_keeps_data_by_default():
+    uninstaller = (PACKAGING / "uninstall.sh").read_text(encoding="utf-8")
+    assert "wyrm-vpn.service" in uninstaller
+    assert "wyrm-vpn-watch.service" in uninstaller
+    assert "kept /etc/wyrm" in uninstaller
+    assert "kept /etc/wireguard" in uninstaller

@@ -22,7 +22,15 @@ UNITS=(
   wyrm-monitor.timer
   wyrm-retention.service
   wyrm-retention.timer
+  wyrm-vpn.service
+  wyrm-vpn-watch.service
 )
+
+# Remove the opt-in WireGuard interface before deleting the CLI. This is a
+# no-op when VPN is disabled and never touches non-WireGuard interfaces.
+if [ -x /usr/local/bin/wyrm ] && [ -f /etc/wyrm/config.json ]; then
+  /usr/local/bin/wyrm vpn down >/dev/null 2>&1 || true
+fi
 
 systemctl disable --now "${UNITS[@]}" 2>/dev/null || true
 for unit in "${UNITS[@]}"; do
@@ -30,6 +38,7 @@ for unit in "${UNITS[@]}"; do
 done
 rm -f /usr/local/bin/wyrm
 rm -f /etc/NetworkManager/conf.d/99-wyrm.conf
+rm -f /etc/logrotate.d/wyrm
 systemctl reload NetworkManager 2>/dev/null || true
 systemctl daemon-reload
 
@@ -42,6 +51,8 @@ if [ "$PURGE" -eq 1 ]; then
     groupdel wyrm 2>/dev/null || true
   fi
   echo "wyrm: removed services, config, data and user"
+  echo "wyrm: kept /etc/wireguard (VPN keys are user data)"
 else
-  echo "wyrm: removed services (kept /etc/wyrm and /var/lib/wyrm)"
+  echo "wyrm: removed services; kept /etc/wyrm, /var/lib/wyrm and /var/log/wyrm"
+  echo "wyrm: use --purge to explicitly delete config and state"
 fi

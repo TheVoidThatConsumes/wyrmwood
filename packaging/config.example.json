@@ -1,4 +1,5 @@
 {
+  "schema_version": 1,
   "interface": "wlan1",
   "channel": 6,
   "spool_dir": "/var/lib/wyrm/spool",
@@ -27,7 +28,12 @@
   },
   "retention": {
     "pcap_days": 7,
-    "alert_days": 30
+    "alert_days": 30,
+    "outbox_days": 30,
+    "dead_letter_days": 90,
+    "outbox_max_rows": 100000,
+    "watcher_state_days": 30,
+    "watcher_state_max_peers": 1000
   },
   "vpn": {
     "enabled": false,

@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+import sqlite3
+import stat
+
+import pytest
+
 from wyrm.config import Config
 from wyrm.detector import Alert
 from wyrm.outbox import Outbox
@@ -33,6 +38,9 @@ def test_enqueue_is_idempotent(tmp_path):
         stats = outbox.stats()
         assert stats["pending"] == 1
         assert stats["accepted"] == 0
+        assert stat.S_IMODE(outbox.path.stat().st_mode) == 0o660
+        wal = outbox.path.with_name(outbox.path.name + "-wal")
+        assert stat.S_IMODE(wal.stat().st_mode) == 0o660
     finally:
         outbox.close()
 
@@ -45,6 +53,22 @@ def test_enqueue_without_ocelli_is_noop(tmp_path):
         assert outbox.stats()["pending"] == 0
     finally:
         outbox.close()
+
+
+def test_outbox_schema_version_and_newer_rejection(tmp_path):
+    path = tmp_path / "state" / "outbox.db"
+    outbox = Outbox(path)
+    try:
+        assert outbox.stats()["schema_version"] == 1
+    finally:
+        outbox.close()
+
+    conn = sqlite3.connect(str(path))
+    conn.execute("PRAGMA user_version=99")
+    conn.commit()
+    conn.close()
+    with pytest.raises(ValueError, match="newer than supported"):
+        Outbox(path)
 
 
 def test_claim_and_stale_inflight_recovery(tmp_path):

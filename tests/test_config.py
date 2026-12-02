@@ -82,3 +82,15 @@ def test_invalid_sink_url_is_rejected(tmp_path):
     cfg.outputs.webhook_url = "file:///etc/passwd"
     with pytest.raises(ValueError, match="webhook_url"):
         cfg.save(tmp_path / "config.json")
+
+
+def test_retention_caps_are_validated(tmp_path):
+    cfg = Config()
+    cfg.retention.outbox_max_rows = 0
+    with pytest.raises(ValueError, match="outbox_max_rows"):
+        cfg.save(tmp_path / "config.json")
+
+    cfg = Config()
+    cfg.retention.watcher_state_days = 0
+    with pytest.raises(ValueError, match="watcher_state_days"):
+        cfg.save(tmp_path / "config.json")

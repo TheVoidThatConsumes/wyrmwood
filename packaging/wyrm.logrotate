@@ -1,0 +1,10 @@
+/var/log/wyrm/*.log {
+    daily
+    rotate 7
+    size 10M
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 0640 wyrm wyrm
+}

@@ -367,4 +367,22 @@ def retention(config: Config) -> dict:
         os.chmod(tmp, 0o640)
         os.replace(tmp, alert_path)
 
-    return {"pcaps_removed": removed_pcaps, "alerts_removed": removed_alerts}
+    outbox = Outbox.from_config(config)
+    try:
+        outbox_result = outbox.prune(
+            delivered_days=config.retention.outbox_days,
+            dead_days=config.retention.dead_letter_days,
+            max_rows=config.retention.outbox_max_rows,
+        )
+    finally:
+        outbox.close()
+
+    from .vpn_watch import prune_watch_state
+
+    watcher_result = prune_watch_state(config)
+    return {
+        "pcaps_removed": removed_pcaps,
+        "alerts_removed": removed_alerts,
+        "outbox": outbox_result,
+        "watcher": watcher_result,
+    }

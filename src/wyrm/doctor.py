@@ -195,19 +195,30 @@ def _check_tools() -> list[Check]:
 def _check_dirs(config: Config) -> list[Check]:
     checks: list[Check] = []
     spool = Path(config.spool_dir)
-    try:
-        spool.mkdir(parents=True, exist_ok=True)
-        writable = os.access(spool, os.W_OK)
-        checks.append(
-            Check(
-                "spool dir",
-                "PASS" if writable else "FAIL",
-                f"{spool} {'writable' if writable else 'not writable'}",
-                f"sudo chown -R wyrm:wyrm {spool}",
+    targets = [
+        ("spool dir", spool, f"sudo chown -R wyrm:wyrm {spool}"),
+        (
+            "alert dir",
+            Path(config.alert_file).parent,
+            f"sudo chown -R wyrm:wyrm {Path(config.alert_file).parent}",
+        ),
+        ("state dir", Path(config.state_dir), "check state directory ownership"),
+        ("log dir", Path(config.log_dir), "check log directory ownership"),
+    ]
+    for name, path, fix in targets:
+        try:
+            path.mkdir(parents=True, exist_ok=True)
+            mode = stat.S_IMODE(path.stat().st_mode)
+            writable = os.access(path, os.W_OK)
+            world_writable = bool(mode & 0o002)
+            status = "PASS" if writable and not world_writable else "FAIL"
+            detail = (
+                f"{path} {'writable' if writable else 'not writable'} "
+                f"mode={mode:04o}"
             )
-        )
-    except Exception as exc:
-        checks.append(Check("spool dir", "FAIL", str(exc), "check permissions"))
+            checks.append(Check(name, status, detail, fix))
+        except Exception as exc:
+            checks.append(Check(name, "FAIL", str(exc), fix))
     try:
         usage = shutil.disk_usage(spool if spool.exists() else "/")
         free_gb = usage.free / (1024**3)
@@ -241,6 +252,8 @@ def _check_services() -> list[Check]:
         "wyrm-capture.service",
         "wyrm-detector.service",
         "wyrm-outbox.service",
+        "wyrm-monitor.timer",
+        "wyrm-retention.timer",
     ):
         status, detail = _service_state(unit)
         checks.append(
@@ -372,12 +385,23 @@ def _check_vpn(config: Config) -> list[Check]:
     cfg = config.vpn
     present, up = interface_state(cfg.interface)
     if not cfg.enabled:
+        problems: list[str] = []
         if present:
+            problems.append(f"{cfg.interface} exists")
+        for unit in ("wyrm-vpn.service", "wyrm-vpn-watch.service"):
+            enabled = _unit_enabled(unit)
+            active = _service_state(unit)[0] == "PASS"
+            if enabled == "enabled":
+                problems.append(f"{unit} enabled")
+            if active:
+                problems.append(f"{unit} active")
+        if problems:
             return [
                 Check(
                     "vpn",
-                    "WARN",
-                    f"{cfg.interface} exists while vpn.enabled=false",
+                    "FAIL",
+                    "vpn.enabled=false but " + ", ".join(problems),
+                    "sudo systemctl disable --now wyrm-vpn.service wyrm-vpn-watch.service; "
                     "sudo wyrm vpn down",
                 )
             ]
@@ -450,6 +474,24 @@ def _check_vpn(config: Config) -> list[Check]:
             )
         )
 
+    watch_state = Path(config.state_dir) / "vpn-watch.json"
+    if not watch_state.exists():
+        checks.append(Check("vpn watch state", "PASS", "no watcher state yet"))
+    else:
+        try:
+            watch_mode = stat.S_IMODE(watch_state.stat().st_mode)
+        except OSError as exc:
+            checks.append(Check("vpn watch state", "FAIL", str(exc), "check permissions"))
+        else:
+            checks.append(
+                Check(
+                    "vpn watch state",
+                    "FAIL" if watch_mode & 0o077 else "PASS",
+                    f"{watch_state} mode={watch_mode:04o}",
+                    f"sudo chmod 0600 {watch_state}",
+                )
+            )
+
     service = _unit_enabled("wyrm-vpn.service")
     active_status, active_detail = _service_state("wyrm-vpn.service")
     if active_status == "PASS":
@@ -480,6 +522,36 @@ def _check_vpn(config: Config) -> list[Check]:
             )
         )
 
+    watch_unit = _unit_enabled("wyrm-vpn-watch.service")
+    watch_status, watch_detail = _service_state("wyrm-vpn-watch.service")
+    if watch_status == "PASS":
+        checks.append(
+            Check(
+                "vpn watcher",
+                "PASS" if watch_unit == "enabled" else "WARN",
+                "enabled, active" if watch_unit == "enabled" else f"active but {watch_unit}; enable for boot",
+                "sudo systemctl enable wyrm-vpn-watch.service",
+            )
+        )
+    elif watch_unit == "enabled":
+        checks.append(
+            Check(
+                "vpn watcher",
+                "WARN",
+                f"enabled, {watch_detail}",
+                "sudo systemctl start wyrm-vpn-watch.service",
+            )
+        )
+    else:
+        checks.append(
+            Check(
+                "vpn watcher",
+                "WARN",
+                f"{watch_unit}; vpn.enabled=true",
+                "sudo systemctl enable --now wyrm-vpn-watch.service",
+            )
+        )
+
     checks.append(
         Check(
             "vpn interface",
@@ -502,6 +574,21 @@ def _check_outbox(config: Config) -> Check:
             outbox.close()
     except Exception as exc:
         return Check("outbox", "FAIL", f"cannot open outbox: {exc}", "check /var/lib/wyrm permissions")
+    try:
+        bad_modes = [
+            path.name
+            for path in Path(stats["path"]).parent.glob("outbox.db*")
+            if stat.S_IMODE(path.stat().st_mode) & 0o007
+        ]
+    except OSError:
+        bad_modes = []
+    if bad_modes:
+        return Check(
+            "outbox",
+            "FAIL",
+            "world-accessible outbox files: " + ", ".join(bad_modes),
+            f"sudo chmod 0660 {Path(stats['path']).parent}/outbox.db*",
+        )
     if stats["blocked"]:
         return Check(
             "outbox",

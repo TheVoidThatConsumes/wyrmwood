@@ -60,6 +60,35 @@ def _fresh_state(interface: str) -> dict:
     }
 
 
+def _bounded_peers(
+    peers: dict[str, dict],
+    *,
+    now: int,
+    days: int,
+    max_peers: int,
+) -> tuple[dict[str, dict], int]:
+    cutoff = now - days * 86400
+    kept: dict[str, dict] = {}
+    for public_key, item in peers.items():
+        try:
+            handshake = int(item.get("last_handshake") or 0)
+        except (TypeError, ValueError):
+            handshake = 0
+        if bool(item.get("connected")) or handshake >= cutoff:
+            kept[public_key] = item
+    if len(kept) > max_peers:
+        ordered = sorted(
+            kept.items(),
+            key=lambda pair: (
+                bool(pair[1].get("connected")),
+                int(pair[1].get("last_handshake") or 0),
+            ),
+            reverse=True,
+        )
+        kept = dict(ordered[:max_peers])
+    return kept, len(peers) - len(kept)
+
+
 class HandshakeWatcher:
     """Compute handshake transitions from parsed ``wg show dump`` data."""
 
@@ -111,7 +140,14 @@ class HandshakeWatcher:
             "peers": peers,
         }
 
-    def _save_state(self, state: dict) -> None:
+    def _save_state(self, state: dict) -> int:
+        retention = self.config.retention
+        state["peers"], removed = _bounded_peers(
+            state["peers"],
+            now=int(time.time()),
+            days=retention.watcher_state_days,
+            max_peers=retention.watcher_state_max_peers,
+        )
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp_name = tempfile.mkstemp(
             dir=str(self.state_path.parent),
@@ -134,6 +170,7 @@ class HandshakeWatcher:
             except OSError:
                 pass
             raise
+        return removed
 
     def commit(self) -> None:
         if self._pending is not None:
@@ -198,7 +235,7 @@ class HandshakeWatcher:
                 and current - handshake <= VPN_CONNECTED_WITHIN_SECONDS
             )
 
-            if handshake > previous_handshake:
+            if handshake > previous_handshake and connected:
                 events.append(
                     self._event(
                         "auth_success",
@@ -260,6 +297,38 @@ class HandshakeWatcher:
 
         self._pending = state
         return events
+
+
+def prune_watch_state(
+    config: Config,
+    state_path: str | os.PathLike[str] | None = None,
+) -> dict:
+    """Bound the watcher state by age and peer count; never creates it."""
+    path = (
+        Path(state_path)
+        if state_path is not None
+        else Path(config.state_dir) / "vpn-watch.json"
+    )
+    if not path.exists():
+        return {"path": str(path), "removed": 0, "remaining": 0}
+    try:
+        json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return {
+            "path": str(path),
+            "removed": 0,
+            "remaining": 0,
+            "error": f"invalid watcher state: {exc}",
+        }
+    watcher = HandshakeWatcher(config, state_path=path)
+    state = watcher._load_state()
+    before = len(state["peers"])
+    removed = watcher._save_state(state)
+    return {
+        "path": str(path),
+        "removed": removed,
+        "remaining": before - removed,
+    }
 
 
 def _enqueue(config: Config, events: list[dict]) -> int:
