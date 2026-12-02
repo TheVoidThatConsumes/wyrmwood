@@ -262,6 +262,7 @@ def vpn_event(
     host: str,
     timestamp: str,
     event: str,
+    provider: str = "wireguard",
     interface: str | None = None,
     peer: str | None = None,
     public_key: str | None = None,
@@ -270,6 +271,11 @@ def vpn_event(
     reason: str | None = None,
     session_id: str | None = None,
     auth_scope: str | None = None,
+    connection: str | None = None,
+    ike_sa: str | None = None,
+    child_sa: str | None = None,
+    remote_gateway: str | None = None,
+    initiator: bool | None = None,
     severity: str | None = None,
 ) -> dict[str, Any]:
     """Ocelli envelope for one WireGuard lifecycle/auth event.
@@ -279,10 +285,22 @@ def vpn_event(
     """
     if event not in VPN_EVENTS:
         raise ValueError(f"unknown VPN event: {event}")
+    if provider not in {"wireguard", "strongswan"}:
+        raise ValueError(f"unknown VPN provider: {provider}")
     if not isinstance(host, str) or not host:
         raise ValueError("VPN host must be a non-empty string")
     if not isinstance(timestamp, str) or not timestamp:
         raise ValueError("VPN timestamp must be a non-empty string")
+    for label, value in (
+        ("connection", connection),
+        ("ike_sa", ike_sa),
+        ("child_sa", child_sa),
+        ("remote_gateway", remote_gateway),
+    ):
+        if value is not None and (not isinstance(value, str) or not value):
+            raise ValueError(f"VPN {label} must be a non-empty string or null")
+    if initiator is not None and not isinstance(initiator, bool):
+        raise ValueError("VPN initiator must be a boolean or null")
     level = severity or VPN_EVENT_SEVERITY[event]
     if level not in SEVERITY_LABEL:
         raise ValueError(f"unknown severity: {level}")
@@ -302,6 +320,17 @@ def vpn_event(
         "public_key_fingerprint": fingerprint,
         "session_id": session_id,
     }
+    if provider != "wireguard":
+        identity.update(
+            {
+                "provider": provider,
+                "connection": connection,
+                "ike_sa": ike_sa,
+                "child_sa": child_sa,
+                "remote_gateway": remote_gateway,
+                "initiator": initiator,
+            }
+        )
     signature = f"WYRM VPN {event.upper()}"
     return {
         "schema_version": SCHEMA_VERSION,
@@ -321,7 +350,13 @@ def vpn_event(
         },
         "data": {
             "vpn": {
+                "provider": provider,
                 "event": event,
+                "connection": connection,
+                "ike_sa": ike_sa,
+                "child_sa": child_sa,
+                "remote_gateway": remote_gateway,
+                "initiator": initiator,
                 "interface": interface,
                 "peer": peer,
                 "public_key": public_key,
@@ -345,6 +380,48 @@ def vpn_event(
             },
         },
     }
+
+
+STRONGSWAN_EVENT_MAP = {
+    "ike_sa_established": "auth_success",
+    "ike_auth_failure": "auth_failure",
+    "child_sa_up": "peer_connected",
+    "child_sa_down": "peer_disconnected",
+    "key_added": "key_added",
+    "key_revoked": "key_revoked",
+}
+
+
+def strongswan_event(
+    *,
+    host: str,
+    timestamp: str,
+    outcome: str,
+    connection: str,
+    remote_gateway: str,
+    ike_sa: str | None = None,
+    child_sa: str | None = None,
+    initiator: bool | None = None,
+    reason: str | None = None,
+    peer: str | None = None,
+) -> dict[str, Any]:
+    """Map a real strongSwan/IKE outcome onto the approved wyrm-vpn v1 types."""
+    event = STRONGSWAN_EVENT_MAP.get(outcome)
+    if event is None:
+        raise ValueError(f"unknown strongSwan outcome: {outcome}")
+    return vpn_event(
+        host=host,
+        timestamp=timestamp,
+        event=event,
+        provider="strongswan",
+        connection=connection,
+        remote_gateway=remote_gateway,
+        ike_sa=ike_sa,
+        child_sa=child_sa,
+        initiator=initiator,
+        peer=peer,
+        reason=reason,
+    )
 
 
 def validate_honeypot_event(event: dict[str, Any]) -> None:

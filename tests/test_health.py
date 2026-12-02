@@ -47,7 +47,8 @@ def test_collect_health_critical_when_capture_inactive(monkeypatch, tmp_path):
     assert result["status"] == "critical"
     assert result["severity"] == "critical"
     assert "capture/detector inactive" in result["health"]["reasons"]
-    assert result["health"]["vpn"] is None
+    assert result["health"]["vpn"]["provider"] == "wireguard"
+    assert result["health"]["vpn"]["state"] == "disabled"
     assert result["health"]["honeypot"] is None
 
 

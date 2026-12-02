@@ -3,6 +3,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import os
+import pwd
 import re
 import stat
 from dataclasses import asdict, dataclass, field, fields
@@ -38,6 +39,48 @@ def _is_host_port(value: Any) -> bool:
     except ValueError:
         return False
     return bool(host) and port.isdigit() and 1 <= int(port) <= 65535
+
+
+def _allowed_secret_owner(uid: int) -> bool:
+    allowed = {0, os.geteuid()}
+    try:
+        allowed.add(pwd.getpwnam("wyrm").pw_uid)
+    except KeyError:
+        pass
+    return uid in allowed
+
+
+def _check_secret_file(errors: list[str], label: str, value: Any) -> None:
+    """Validate a path-only secret without echoing the path or contents."""
+    if not isinstance(value, str) or not value:
+        errors.append(f"{label} must be a non-empty path")
+        return
+    path = Path(value)
+    if ".." in path.parts:
+        errors.append(f"{label} must not contain '..'")
+        return
+    if not path.is_absolute():
+        errors.append(f"{label} must be an absolute path")
+        return
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        errors.append(f"{label} does not exist")
+        return
+    except OSError:
+        errors.append(f"{label} cannot be inspected")
+        return
+    if stat.S_ISLNK(st.st_mode):
+        errors.append(f"{label} must not be a symlink")
+        return
+    if not stat.S_ISREG(st.st_mode):
+        errors.append(f"{label} must be a regular file")
+        return
+    mode = stat.S_IMODE(st.st_mode)
+    if mode & 0o077:
+        errors.append(f"{label} must not be group/world accessible")
+    if not _allowed_secret_owner(st.st_uid):
+        errors.append(f"{label} has an unexpected owner")
 
 
 def _known(cls: type, data: dict[str, Any]) -> dict[str, Any]:
@@ -110,14 +153,30 @@ class OutputConfig:
 
 
 @dataclass
+class StrongSwanConfig:
+    connection: str = "wyrm"
+    remote_gateway: str | None = None
+    local_ts: list[str] = field(default_factory=list)
+    remote_ts: list[str] = field(default_factory=list)
+    certificate_file: str | None = None
+    ca_file: str | None = None
+    private_key_file: str | None = None
+    psk_file: str | None = None
+    ike_proposal: str = "aes256-sha256-modp2048"
+    esp_proposal: str = "aes256-sha256-modp2048"
+
+
+@dataclass
 class VpnConfig:
     enabled: bool = False
+    provider: str = "wireguard"
     interface: str = "wg0"
     listen_port: int = 51820
     address: str = "10.8.0.1/24"
     private_key_file: str = "/etc/wireguard/wg0.key"
     peer_dir: str = "/etc/wireguard/peers"
     public_endpoint: str | None = None
+    strongswan: StrongSwanConfig = field(default_factory=StrongSwanConfig)
 
 
 @dataclass
@@ -200,6 +259,37 @@ class Config:
             },
             listeners=listeners,
         )
+        raw_vpn = data.get("vpn", {})
+        if not isinstance(raw_vpn, dict):
+            raise ValueError("vpn must be a JSON object")
+        raw_strongswan = raw_vpn.get("strongswan", {})
+        if not isinstance(raw_strongswan, dict):
+            raise ValueError("vpn.strongswan must be a JSON object")
+        inline_secrets = {
+            "psk",
+            "password",
+            "private_key",
+            "secret",
+            "credentials",
+            "auth_token",
+        }
+        bad_inline = inline_secrets.intersection(raw_strongswan)
+        if bad_inline:
+            raise ValueError(
+                "vpn.strongswan must use secret file paths, not inline "
+                + ", ".join(sorted(bad_inline))
+            )
+        strongswan = StrongSwanConfig(
+            **_known(StrongSwanConfig, raw_strongswan)
+        )
+        vpn = VpnConfig(
+            **{
+                k: v
+                for k, v in _known(VpnConfig, raw_vpn).items()
+                if k != "strongswan"
+            },
+            strongswan=strongswan,
+        )
         return cls(
             **_known(cls, top),
             schema_version=CONFIG_SCHEMA_VERSION,
@@ -207,7 +297,7 @@ class Config:
             detection=DetectionConfig(**_known(DetectionConfig, data.get("detection", {}))),
             retention=RetentionConfig(**_known(RetentionConfig, data.get("retention", {}))),
             outputs=OutputConfig(**_known(OutputConfig, data.get("outputs", {}))),
-            vpn=VpnConfig(**_known(VpnConfig, data.get("vpn", {}))),
+            vpn=vpn,
             honeypot=honeypot,
         )
 
@@ -356,6 +446,10 @@ class Config:
         vpn = self.vpn
         check(isinstance(vpn.enabled, bool), "vpn.enabled must be boolean")
         check(
+            vpn.provider in {"wireguard", "strongswan"},
+            "vpn.provider must be wireguard or strongswan",
+        )
+        check(
             isinstance(vpn.interface, str)
             and bool(re.fullmatch(r"[A-Za-z0-9_=+.-]{1,15}", vpn.interface)),
             "vpn.interface must be a valid WireGuard interface name (max 15 chars)",
@@ -387,6 +481,90 @@ class Config:
                 _is_host_port(vpn.public_endpoint),
                 "vpn.public_endpoint must be host:port",
             )
+
+        if vpn.provider == "strongswan":
+            strong = vpn.strongswan
+            check(
+                isinstance(strong.connection, str)
+                and bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", strong.connection)),
+                "vpn.strongswan.connection is invalid",
+            )
+            check(
+                strong.remote_gateway is None
+                or (
+                    isinstance(strong.remote_gateway, str)
+                    and bool(re.fullmatch(r"[A-Za-z0-9_.:\[\]-]+", strong.remote_gateway))
+                ),
+                "vpn.strongswan.remote_gateway must be a host/IP or host:port",
+            )
+            for label, values in (
+                ("vpn.strongswan.local_ts", strong.local_ts),
+                ("vpn.strongswan.remote_ts", strong.remote_ts),
+            ):
+                check(
+                    isinstance(values, list)
+                    and all(isinstance(value, str) and value and " " not in value for value in values),
+                    f"{label} must be a list of non-empty selectors",
+                )
+            for label, value in (
+                ("vpn.strongswan.ike_proposal", strong.ike_proposal),
+                ("vpn.strongswan.esp_proposal", strong.esp_proposal),
+            ):
+                check(
+                    isinstance(value, str)
+                    and bool(re.fullmatch(r"[A-Za-z0-9_,.-]+", value)),
+                    f"{label} is invalid",
+                )
+            for label, value in (
+                ("vpn.strongswan.certificate_file", strong.certificate_file),
+                ("vpn.strongswan.ca_file", strong.ca_file),
+                ("vpn.strongswan.private_key_file", strong.private_key_file),
+                ("vpn.strongswan.psk_file", strong.psk_file),
+            ):
+                if value is not None:
+                    check(
+                        isinstance(value, str)
+                        and bool(value)
+                        and ".." not in Path(value).parts,
+                        f"{label} must be a path without '..'",
+                    )
+            if vpn.enabled:
+                check(
+                    strong.remote_gateway is not None,
+                    "vpn.strongswan.remote_gateway is required when enabled",
+                )
+                check(
+                    bool(strong.local_ts) and bool(strong.remote_ts),
+                    "vpn.strongswan.local_ts and remote_ts are required when enabled",
+                )
+                check(
+                    bool(strong.private_key_file) ^ bool(strong.psk_file),
+                    "vpn.strongswan requires exactly one of private_key_file or psk_file",
+                )
+                if strong.private_key_file:
+                    _check_secret_file(
+                        errors,
+                        "vpn.strongswan.private_key_file",
+                        strong.private_key_file,
+                    )
+                if strong.psk_file:
+                    _check_secret_file(
+                        errors,
+                        "vpn.strongswan.psk_file",
+                        strong.psk_file,
+                    )
+                for label, value in (
+                    ("vpn.strongswan.certificate_file", strong.certificate_file),
+                    ("vpn.strongswan.ca_file", strong.ca_file),
+                ):
+                    if value:
+                        try:
+                            st = os.lstat(value)
+                        except OSError:
+                            errors.append(f"{label} cannot be inspected")
+                        else:
+                            if not stat.S_ISREG(st.st_mode):
+                                errors.append(f"{label} must be a regular file")
 
         hp = self.honeypot
         check(isinstance(hp.enabled, bool), "honeypot.enabled must be boolean")

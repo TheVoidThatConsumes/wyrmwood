@@ -301,6 +301,11 @@ WireGuard is **off by default**. With `vpn.enabled=false`, Wyrm does not create
 an interface, open a listener, add routes, change the default interface, or
 touch NAT, forwarding, firewall, or DNS state.
 
+`vpn.provider` defaults to `wireguard`. `strongswan` is a config-only provider
+selection in M6.1: it validates configuration and secret-file permissions but
+does not run `swanctl`/`ipsec`, write charon config, open sockets, or change
+network state. StrongSwan apply/listener behavior is M6.2.
+
 ```bash
 sudo wyrm vpn add-peer --name laptop
 sudo wyrm vpn list

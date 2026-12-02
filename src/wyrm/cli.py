@@ -443,14 +443,22 @@ def cmd_vpn(args) -> int:
             print(json.dumps(data, indent=2, sort_keys=True))
         else:
             state = "enabled" if data["enabled"] else "disabled"
+            interface = data.get("interface")
             print(
-                f"vpn: {state} (engine={data['engine']} interface={data['interface']} "
-                f"listening={str(data['listening']).lower()})"
+                f"vpn: {state} (provider={data.get('provider', data.get('engine'))}"
+                + (f" interface={interface}" if interface else "")
+                + f" listening={str(data['listening']).lower()})"
             )
-            print(
-                f"peers: {data['active_peer_count']} active, "
-                f"{data['revoked_peer_count']} revoked"
-            )
+            if "active_peer_count" in data:
+                print(
+                    f"peers: {data['active_peer_count']} active, "
+                    f"{data['revoked_peer_count']} revoked"
+                )
+            elif data.get("provider") == "strongswan":
+                print(
+                    f"strongswan: connection={data.get('connection')} "
+                    f"gateway={data.get('remote_gateway') or '-'}"
+                )
             print(
                 f"state: {data['state']} (applied={str(data['applied']).lower()}, "
                 f"listening={str(data['listening']).lower()})"
@@ -589,6 +597,10 @@ def cmd_vpn(args) -> int:
         return 0
 
     if args.action == "watch":
+        if config.vpn.provider != "wireguard":
+            from .vpn import VpnError
+
+            raise VpnError("vpn watch is WireGuard-only until M6.2")
         from .vpn_watch import run_watch
 
         result = run_watch(

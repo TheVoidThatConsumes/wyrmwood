@@ -1,0 +1,222 @@
+from __future__ import annotations
+
+import json
+import os
+import socket
+import stat
+import subprocess
+
+import pytest
+
+import wyrm.health as health
+from wyrm.cli import main
+from wyrm.config import Config
+from wyrm.contracts import strongswan_event
+from wyrm.doctor import _check_strongswan
+from wyrm.vpn import (
+    StrongSwanProvider,
+    VpnError,
+    collect_vpn_health,
+    get_provider,
+)
+
+
+def make_strongswan(tmp_path, *, enabled=True, key_mode=0o600):
+    key = tmp_path / "swan.key"
+    key.write_text("PRIVATE-SECRET-CONTENT", encoding="ascii")
+    os.chmod(key, key_mode)
+    cfg = Config(
+        state_dir=str(tmp_path / "state"),
+        spool_dir=str(tmp_path / "spool"),
+    )
+    cfg.vpn.enabled = enabled
+    cfg.vpn.provider = "strongswan"
+    cfg.vpn.strongswan.remote_gateway = "192.0.2.10"
+    cfg.vpn.strongswan.local_ts = ["10.10.0.0/24"]
+    cfg.vpn.strongswan.remote_ts = ["10.20.0.0/24"]
+    cfg.vpn.strongswan.private_key_file = str(key)
+    return cfg, key
+
+
+def test_provider_selection_and_default():
+    cfg = Config()
+    assert cfg.vpn.provider == "wireguard"
+    assert isinstance(get_provider(cfg), type(get_provider(Config())))
+
+    cfg.vpn.provider = "strongswan"
+    assert isinstance(get_provider(cfg), StrongSwanProvider)
+
+
+def test_strongswan_status_makes_no_network_calls(tmp_path, monkeypatch):
+    cfg, _ = make_strongswan(tmp_path)
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("strongSwan status must not execute processes or open sockets")
+
+    monkeypatch.setattr(subprocess, "run", forbidden)
+    monkeypatch.setattr(subprocess, "Popen", forbidden)
+    monkeypatch.setattr(socket, "socket", forbidden)
+
+    status = StrongSwanProvider(cfg).status()
+    assert status["provider"] == "strongswan"
+    assert status["state"] == "configured"
+    assert status["listening"] is False
+    assert status["applied"] is False
+    assert status["apply_supported"] is False
+    assert status["private_key_present"] is True
+    assert status["private_key_secure"] is True
+    assert "PRIVATE-SECRET-CONTENT" not in json.dumps(status)
+    assert str(tmp_path) not in json.dumps(status)
+
+
+def test_strongswan_operations_fail_closed(tmp_path):
+    cfg, _ = make_strongswan(tmp_path)
+    provider = StrongSwanProvider(cfg)
+    with pytest.raises(VpnError, match="M6.2"):
+        provider.add_peer("x")
+    with pytest.raises(VpnError, match="M6.2"):
+        provider.list_peers()
+    with pytest.raises(VpnError, match="M6.2"):
+        provider.revoke_peer("x")
+    with pytest.raises(VpnError, match="M6.2"):
+        provider.apply()
+    with pytest.raises(VpnError, match="M6.2"):
+        provider.down()
+
+
+def test_strongswan_config_validation(tmp_path):
+    cfg, _ = make_strongswan(tmp_path)
+    cfg.validate()
+
+    cfg.vpn.provider = "openvpn"
+    with pytest.raises(ValueError, match="vpn.provider"):
+        cfg.validate()
+
+    cfg, _ = make_strongswan(tmp_path)
+    cfg.vpn.strongswan.remote_gateway = None
+    with pytest.raises(ValueError, match="remote_gateway"):
+        cfg.validate()
+
+    cfg, _ = make_strongswan(tmp_path)
+    cfg.vpn.strongswan.local_ts = []
+    with pytest.raises(ValueError, match="local_ts"):
+        cfg.validate()
+
+
+def test_strongswan_secret_permissions_and_paths(tmp_path):
+    cfg, _ = make_strongswan(tmp_path, key_mode=0o644)
+    with pytest.raises(ValueError, match="group/world"):
+        cfg.validate()
+
+    cfg, key = make_strongswan(tmp_path)
+    link = tmp_path / "link.key"
+    link.symlink_to(key)
+    cfg.vpn.strongswan.private_key_file = str(link)
+    with pytest.raises(ValueError, match="symlink"):
+        cfg.validate()
+
+    cfg, _ = make_strongswan(tmp_path)
+    cfg.vpn.strongswan.private_key_file = str(tmp_path / ".." / "swan.key")
+    with pytest.raises(ValueError, match="must not contain"):
+        cfg.validate()
+
+
+def test_inline_strongswan_secret_is_rejected():
+    with pytest.raises(ValueError, match="inline"):
+        Config.from_dict(
+            {
+                "vpn": {
+                    "provider": "strongswan",
+                    "strongswan": {"psk": "must-not-be-inline"},
+                }
+            }
+        )
+
+
+def test_strongswan_contract_mapping():
+    cases = {
+        "ike_sa_established": ("auth_success", "info"),
+        "ike_auth_failure": ("auth_failure", "high"),
+        "child_sa_up": ("peer_connected", "info"),
+        "child_sa_down": ("peer_disconnected", "low"),
+        "key_added": ("key_added", "info"),
+        "key_revoked": ("key_revoked", "low"),
+    }
+    for outcome, (event_type, severity) in cases.items():
+        event = strongswan_event(
+            host="sensor-1",
+            timestamp="2026-12-02T22:00:00Z",
+            outcome=outcome,
+            connection="wyrm",
+            remote_gateway="192.0.2.10",
+            ike_sa="ike-1",
+            child_sa="child-1",
+            initiator=True,
+            reason="real IKE event",
+        )
+        assert event["source"] == "wyrm-vpn"
+        assert event["event_type"] == "alert"
+        assert event["data"]["vpn"]["provider"] == "strongswan"
+        assert event["data"]["vpn"]["event"] == event_type
+        assert event["severity"] == severity
+        assert event["data"]["vpn"]["connection"] == "wyrm"
+        assert event["data"]["vpn"]["ike_sa"] == "ike-1"
+        assert event["data"]["vpn"]["child_sa"] == "child-1"
+        assert event["data"]["vpn"]["remote_gateway"] == "192.0.2.10"
+        assert event["data"]["vpn"]["initiator"] is True
+        assert "PRIVATE-SECRET-CONTENT" not in json.dumps(event)
+
+
+def test_strongswan_health_and_doctor(tmp_path, monkeypatch):
+    cfg, _ = make_strongswan(tmp_path)
+    state = collect_vpn_health(cfg)
+    assert state["provider"] == "strongswan"
+    assert state["state"] == "configured"
+
+    monkeypatch.setattr("wyrm.doctor._unit_enabled", lambda unit: "disabled")
+    monkeypatch.setattr("wyrm.doctor._service_state", lambda unit: ("FAIL", "inactive"))
+    checks = _check_strongswan(cfg)
+    assert any(c.name == "vpn secrets" and c.status == "PASS" for c in checks)
+    assert all(c.status != "FAIL" for c in checks)
+
+    cfg, _ = make_strongswan(tmp_path, key_mode=0o644)
+    checks = _check_strongswan(cfg)
+    assert any(c.name == "vpn secrets" and c.status == "FAIL" for c in checks)
+
+
+def test_cli_strongswan_status_and_fail_closed(tmp_path, capsys):
+    cfg, _ = make_strongswan(tmp_path)
+    path = cfg.save(tmp_path / "config.json")
+
+    assert main(["--config", str(path), "vpn", "status", "--json"]) == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["provider"] == "strongswan"
+    assert status["state"] == "configured"
+
+    assert main(["--config", str(path), "vpn", "add-peer", "--name", "x"]) == 2
+    assert "M6.2" in capsys.readouterr().err
+    assert main(["--config", str(path), "vpn", "apply"]) == 2
+    assert "M6.2" in capsys.readouterr().err
+    assert main(["--config", str(path), "vpn", "watch"]) == 2
+    assert "M6.2" in capsys.readouterr().err
+
+
+def test_health_includes_provider_and_state(monkeypatch, tmp_path):
+    cfg, _ = make_strongswan(tmp_path)
+    monkeypatch.setattr(health, "_service_state", lambda unit: "active")
+    monkeypatch.setattr(health, "_monitor_state", lambda config: (True, 6))
+    monkeypatch.setattr(
+        health,
+        "_spool_state",
+        lambda config: {
+            "pcap_age_s": 0,
+            "backlog_pcaps": 0,
+            "last_processed_age_s": 0,
+            "spool_bytes": 0,
+        },
+    )
+    monkeypatch.setattr(health, "collect_honeypot_health", lambda config: None)
+    result = health.collect_health(cfg)
+    assert result["health"]["vpn"]["provider"] == "strongswan"
+    assert result["health"]["vpn"]["state"] == "configured"
+    assert "vpn down" not in result["health"]["reasons"]

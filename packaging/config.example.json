@@ -41,12 +41,25 @@
   },
   "vpn": {
     "enabled": false,
+    "provider": "wireguard",
     "interface": "wg0",
     "listen_port": 51820,
     "address": "10.8.0.1/24",
     "private_key_file": "/etc/wireguard/wg0.key",
     "peer_dir": "/etc/wireguard/peers",
-    "public_endpoint": null
+    "public_endpoint": null,
+    "strongswan": {
+      "connection": "wyrm",
+      "remote_gateway": null,
+      "local_ts": [],
+      "remote_ts": [],
+      "certificate_file": null,
+      "ca_file": null,
+      "private_key_file": null,
+      "psk_file": null,
+      "ike_proposal": "aes256-sha256-modp2048",
+      "esp_proposal": "aes256-sha256-modp2048"
+    }
   },
   "outputs": {
     "eve_file": null,

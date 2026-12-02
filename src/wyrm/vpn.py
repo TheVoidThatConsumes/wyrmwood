@@ -492,6 +492,7 @@ class WireGuardProvider(VpnProvider):
             state = "down"
         return {
             "enabled": cfg.enabled,
+            "provider": self.engine,
             "engine": self.engine,
             "interface": cfg.interface,
             "address": cfg.address,
@@ -667,11 +668,89 @@ class WireGuardProvider(VpnProvider):
         return self.store.revoke_peer(name)
 
 
-def collect_vpn_health(config: Config) -> dict | None:
-    """Read-only VPN health for the heartbeat; None when disabled."""
+def _secret_status(path: str | None) -> dict:
+    if not path:
+        return {"present": False, "mode": None, "secure": False}
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return {"present": False, "mode": None, "secure": False}
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+        return {"present": False, "mode": None, "secure": False}
+    mode = stat.S_IMODE(st.st_mode)
+    return {"present": True, "mode": mode, "secure": not (mode & 0o077)}
+
+
+class StrongSwanProvider(VpnProvider):
+    """Config-only strongSwan selection for M6.1.
+
+    No swanctl/ipsec execution, sockets, interface changes, or apply path.
+    """
+
+    engine = "strongswan"
+
+    def __init__(self, config: Config) -> None:
+        self.config = config
+
+    def status(self) -> dict:
+        cfg = self.config.vpn
+        strong = cfg.strongswan
+        private = _secret_status(strong.private_key_file)
+        psk = _secret_status(strong.psk_file)
+        return {
+            "enabled": cfg.enabled,
+            "provider": self.engine,
+            "engine": self.engine,
+            "state": "disabled" if not cfg.enabled else "configured",
+            "listening": False,
+            "applied": False,
+            "apply_supported": False,
+            "swanctl_available": shutil.which("swanctl") is not None,
+            "ipsec_available": shutil.which("ipsec") is not None,
+            "connection": strong.connection,
+            "remote_gateway": strong.remote_gateway,
+            "certificate_present": bool(
+                strong.certificate_file and Path(strong.certificate_file).exists()
+            ),
+            "ca_present": bool(strong.ca_file and Path(strong.ca_file).exists()),
+            "private_key_present": private["present"],
+            "private_key_mode": private["mode"],
+            "private_key_secure": private["secure"],
+            "psk_present": psk["present"],
+            "psk_mode": psk["mode"],
+            "psk_secure": psk["secure"],
+        }
+
+    def add_peer(self, name: str, allowed_ips: Iterable[str] | None = None) -> tuple[Peer, bool]:
+        raise VpnError("strongSwan peer operations are not implemented until M6.2")
+
+    def list_peers(self, include_revoked: bool = False) -> list[Peer]:
+        raise VpnError("strongSwan peer listing is not implemented until M6.2")
+
+    def revoke_peer(self, name: str) -> tuple[Peer | None, bool]:
+        raise VpnError("strongSwan peer revocation is not implemented until M6.2")
+
+    def apply(self) -> dict:
+        raise VpnError("strongSwan apply is not implemented until M6.2")
+
+    def down(self) -> dict:
+        raise VpnError("strongSwan down is not implemented until M6.2")
+
+
+def collect_vpn_health(config: Config) -> dict:
+    """Read-only VPN health for the heartbeat; provider metadata included."""
     cfg = config.vpn
+    if cfg.provider == "strongswan":
+        return StrongSwanProvider(config).status()
     if not cfg.enabled:
-        return None
+        return {
+            "enabled": False,
+            "provider": "wireguard",
+            "engine": "wireguard",
+            "state": "disabled",
+            "listening": False,
+            "applied": False,
+        }
 
     present, up = interface_state(cfg.interface)
     wg = shutil.which("wg")
@@ -732,6 +811,7 @@ def collect_vpn_health(config: Config) -> dict | None:
 
     return {
         "enabled": True,
+        "provider": "wireguard",
         "engine": "wireguard",
         "interface": cfg.interface,
         "state": "up" if up else "down",
@@ -747,5 +827,9 @@ def collect_vpn_health(config: Config) -> dict | None:
 
 
 def get_provider(config: Config) -> VpnProvider:
-    """Return the configured VPN provider (WireGuard only in M3)."""
-    return WireGuardProvider(config)
+    """Return the selected VPN provider."""
+    if config.vpn.provider == "strongswan":
+        return StrongSwanProvider(config)
+    if config.vpn.provider == "wireguard":
+        return WireGuardProvider(config)
+    raise VpnError(f"unknown VPN provider: {config.vpn.provider}")

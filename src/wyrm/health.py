@@ -145,7 +145,7 @@ def collect_health(config: Config) -> dict:
     elif spool["backlog_pcaps"] > 10:
         status, severity = "degraded", "warning"
         reasons.append("pcap backlog")
-    if vpn_state is not None and vpn_state["state"] != "up":
+    if vpn_state.get("state") == "down":
         status = "degraded" if status == "ok" else status
         severity = "warning" if severity == "info" else severity
         reasons.append("vpn down")

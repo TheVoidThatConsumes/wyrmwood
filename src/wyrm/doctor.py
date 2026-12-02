@@ -381,6 +381,61 @@ def _check_ocelli_ca(config: Config) -> Check:
     return Check("ocelli CA", "PASS", f"sha256={digest[:16]}... mode={mode:04o}")
 
 
+def _check_strongswan(config: Config) -> list[Check]:
+    from .config import _check_secret_file
+
+    cfg = config.vpn
+    strong = cfg.strongswan
+    checks: list[Check] = [
+        Check(
+            "vpn provider",
+            "PASS",
+            f"strongswan connection={strong.connection}",
+        )
+    ]
+    errors: list[str] = []
+    if strong.private_key_file:
+        _check_secret_file(errors, "strongswan private key", strong.private_key_file)
+    if strong.psk_file:
+        _check_secret_file(errors, "strongswan PSK", strong.psk_file)
+    checks.append(
+        Check(
+            "vpn secrets",
+            "FAIL" if errors else "PASS",
+            "; ".join(errors) if errors else "path-only secrets, 0600, regular files",
+            "fix strongSwan secret file permissions/ownership",
+        )
+    )
+    for unit in ("wyrm-vpn.service", "wyrm-vpn-watch.service"):
+        enabled = _unit_enabled(unit)
+        active = _service_state(unit)[0] == "PASS"
+        if enabled == "enabled" or active:
+            checks.append(
+                Check(
+                    "vpn service",
+                    "FAIL",
+                    f"{unit} enabled={enabled} active={active}; strongSwan apply is M6.2",
+                    f"sudo systemctl disable --now {unit}",
+                )
+            )
+        else:
+            checks.append(
+                Check(
+                    "vpn service",
+                    "PASS",
+                    f"{unit} disabled/inactive until M6.2",
+                )
+            )
+    checks.append(
+        Check(
+            "vpn interface",
+            "PASS",
+            "strongSwan M6.1 is config-only; no interface/listener/route changes",
+        )
+    )
+    return checks
+
+
 def _check_vpn(config: Config) -> list[Check]:
     from .vpn import interface_state
 
@@ -408,6 +463,9 @@ def _check_vpn(config: Config) -> list[Check]:
                 )
             ]
         return [Check("vpn", "PASS", "disabled (vpn.enabled=false)")]
+
+    if cfg.provider == "strongswan":
+        return _check_strongswan(config)
 
     checks: list[Check] = []
     wg = which("wg")

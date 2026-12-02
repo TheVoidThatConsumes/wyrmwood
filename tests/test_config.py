@@ -161,6 +161,31 @@ def test_honeypot_requires_explicit_safe_listeners():
         cfg.validate()
 
 
+def test_strongswan_config_round_trip(tmp_path):
+    cfg = Config.from_dict(
+        {
+            "vpn": {
+                "enabled": False,
+                "provider": "strongswan",
+                "strongswan": {
+                    "connection": "site-a",
+                    "remote_gateway": "192.0.2.10",
+                    "local_ts": ["10.0.0.0/24"],
+                    "remote_ts": ["10.1.0.0/24"],
+                    "ike_proposal": "aes256-sha256-modp2048",
+                    "esp_proposal": "aes256-sha256-modp2048",
+                },
+            }
+        }
+    )
+    assert cfg.vpn.provider == "strongswan"
+    assert cfg.vpn.strongswan.connection == "site-a"
+    assert cfg.vpn.strongswan.remote_gateway == "192.0.2.10"
+    path = tmp_path / "config.json"
+    cfg.save(path)
+    assert Config.load(path).vpn.strongswan.connection == "site-a"
+
+
 def test_retention_caps_are_validated(tmp_path):
     cfg = Config()
     cfg.retention.outbox_max_rows = 0

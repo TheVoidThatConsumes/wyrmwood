@@ -369,10 +369,12 @@ def test_down_refuses_non_wireguard_interface(tmp_path, monkeypatch):
     assert not any("del" in cmd for cmd in calls)
 
 
-def test_health_vpn_none_when_disabled(tmp_path):
+def test_health_vpn_reports_disabled_provider(tmp_path):
     cfg = make_config(tmp_path)
     cfg.vpn.enabled = False
-    assert collect_vpn_health(cfg) is None
+    state = collect_vpn_health(cfg)
+    assert state["provider"] == "wireguard"
+    assert state["state"] == "disabled"
 
 
 def test_health_vpn_reports_down_when_enabled_but_not_applied(tmp_path, monkeypatch):
