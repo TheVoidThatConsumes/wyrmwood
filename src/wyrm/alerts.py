@@ -13,8 +13,8 @@ from .util import parse_duration
 SEVERITY_ORDER = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 
 
-def append_alerts(alerts: Iterable[Alert], path: str | os.PathLike[str]) -> int:
-    rows = [a.to_dict() for a in alerts]
+def append_jsonl(rows: Iterable[dict], path: str | os.PathLike[str]) -> int:
+    rows = list(rows)
     if not rows:
         return 0
     p = Path(path)
@@ -31,6 +31,10 @@ def append_alerts(alerts: Iterable[Alert], path: str | os.PathLike[str]) -> int:
         fcntl.flock(fd, fcntl.LOCK_UN)
         os.close(fd)
     return len(rows)
+
+
+def append_alerts(alerts: Iterable[Alert], path: str | os.PathLike[str]) -> int:
+    return append_jsonl((a.to_dict() for a in alerts), path)
 
 
 def iter_alerts(path: str | os.PathLike[str]) -> Iterator[dict]:

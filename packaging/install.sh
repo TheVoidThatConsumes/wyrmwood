@@ -72,7 +72,7 @@ install -d -m 0750 -o root -g wyrm /etc/wyrm
 
 # Keep NetworkManager away from the monitor interface. If this is your only
 # Wi-Fi card, monitor mode will disconnect it; use a second adapter.
-DEFAULT_IFACE="$(ip route 2>/dev/null | awk '/default/ {print $5; exit}')"
+DEFAULT_IFACE="$(ip route 2>/dev/null | awk '/default/ {print $5; exit}' || true)"
 if command -v nmcli >/dev/null 2>&1; then
   if [ -n "$DEFAULT_IFACE" ] && [ "$IFACE" = "$DEFAULT_IFACE" ]; then
     echo "  warning: $IFACE carries the default route; use a second adapter for monitor mode"

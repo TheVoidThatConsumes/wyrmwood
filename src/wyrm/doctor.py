@@ -248,6 +248,27 @@ def _check_capture(config: Config) -> Check:
     return Check("capture freshness", "PASS", f"{newest.name}, {human_age(age)}")
 
 
+def _check_sinks(config: Config) -> Check:
+    out = config.outputs
+    names = []
+    if out.eve_file:
+        names.append("eve")
+    if out.webhook_url:
+        names.append("webhook")
+    if out.syslog_address:
+        names.append("syslog")
+    if out.elastic_url:
+        names.append("elastic")
+    if out.ocelli_url:
+        names.append("ocelli")
+    if not names:
+        return Check("sinks", "PASS", "local JSONL only")
+    detail = ", ".join(names)
+    if out.ocelli_url and not out.ocelli_token:
+        detail += " (ocelli has no token; only works if auth is disabled)"
+    return Check("sinks", "PASS", detail)
+
+
 def _check_alerts(config: Config) -> Check:
     path = Path(config.alert_file)
     if not path.exists():
@@ -294,6 +315,7 @@ def run_doctor(config: Config, config_path: str) -> list[Check]:
     checks.extend(_check_services())
     checks.append(_check_capture(config))
     checks.append(_check_alerts(config))
+    checks.append(_check_sinks(config))
     return checks
 
 

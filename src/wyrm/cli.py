@@ -61,7 +61,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("ensure-monitor", help="put the interface into monitor mode")
     _add_config(p)
 
-    p = sub.add_parser("capture", help="exec tcpdump on the monitor interface")
+    p = sub.add_parser("capture", help="supervise tcpdump on one or more interfaces")
     _add_config(p)
 
     p = sub.add_parser("watchdog", help="process new pcaps and write alerts")
@@ -113,6 +113,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _load(args) -> Config:
     return Config.load(args.config)
+
+
+def _load_or_default(args) -> Config:
+    try:
+        return Config.load(args.config)
+    except FileNotFoundError:
+        return Config()
 
 
 def _print_alerts(alerts: list[Alert], as_json: bool = False) -> None:
@@ -170,7 +177,7 @@ def cmd_doctor(args) -> int:
 
 
 def cmd_detect(args) -> int:
-    config = _load(args)
+    config = _load_or_default(args)
     alerts = process_pcap(
         args.pcap,
         config.detection,
@@ -234,7 +241,7 @@ def cmd_retention(args) -> int:
 
 def cmd_test(args) -> int:
     if args.pcap:
-        config = _load(args)
+        config = _load_or_default(args)
         alerts = process_pcap(
             args.pcap,
             config.detection,

@@ -8,6 +8,7 @@ from pathlib import Path
 from .alerts import append_alerts
 from .config import Config
 from .detector import process_pcap
+from .sinks import emit
 from .util import now_iso
 
 LOG = logging.getLogger("wyrm.watchdog")
@@ -53,9 +54,15 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
             continue
 
         written = append_alerts(alerts, config.alert_file)
+        sink_results = emit(alerts, config)
         done.write_text(
             json.dumps(
-                {"processed_at": now_iso(), "alerts": written, "pcap": pcap.name},
+                {
+                    "processed_at": now_iso(),
+                    "alerts": written,
+                    "sinks": sink_results,
+                    "pcap": pcap.name,
+                },
                 sort_keys=True,
             )
             + "\n",
@@ -63,7 +70,7 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
         )
         processed += 1
         total_alerts += written
-        LOG.info("%s: %d alert(s)", pcap.name, written)
+        LOG.info("%s: %d alert(s) sinks=%s", pcap.name, written, sink_results)
 
     return processed, total_alerts
 

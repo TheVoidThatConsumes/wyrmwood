@@ -1,0 +1,14 @@
+.git
+.github
+.venv
+.pytest_cache
+__pycache__
+*.pyc
+build
+dist
+*.egg-info
+tests
+docs
+*.pcap
+*.cap
+alerts.jsonl

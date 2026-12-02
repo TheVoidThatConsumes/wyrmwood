@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import json
 import os
+import signal
+import subprocess
+import threading
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -69,21 +73,18 @@ def ensure_monitor(config: Config) -> int:
     return 0
 
 
-def capture_exec(config: Config) -> int:
-    rc = ensure_monitor(config)
-    if rc != 0:
-        return rc
-    tcpdump = which("tcpdump")
-    if not tcpdump:
-        print("wyrm: tcpdump not found; install it first")
-        return 1
-    spool = Path(config.spool_dir)
-    spool.mkdir(parents=True, exist_ok=True)
-    pattern = str(spool / "live-%Y%m%d-%H%M%S.pcap")
-    cmd = [
+def capture_interfaces(config: Config) -> list[str]:
+    ifaces = config.capture.interfaces or [config.interface]
+    return list(dict.fromkeys(i for i in ifaces if i))
+
+
+def capture_cmd(config: Config, interface: str) -> list[str]:
+    tcpdump = which("tcpdump") or "tcpdump"
+    pattern = str(Path(config.spool_dir) / f"{interface}-live-%Y%m%d-%H%M%S.pcap")
+    return [
         tcpdump,
         "-i",
-        config.interface,
+        interface,
         "-y",
         "IEEE802_11_RADIO",
         "-s",
@@ -94,8 +95,94 @@ def capture_exec(config: Config) -> int:
         "-w",
         pattern,
     ]
-    os.execvp(tcpdump, cmd)
-    return 0  # unreachable
+
+
+def _hop_loop(config: Config, interface: str, stop: threading.Event) -> None:
+    channels = [c for c in config.capture.hop_channels if c]
+    if not channels:
+        return
+    interval = max(1, int(config.capture.hop_seconds))
+    while not stop.is_set():
+        for channel in channels:
+            if stop.is_set():
+                break
+            proc = run(["iw", "dev", interface, "set", "channel", str(channel)])
+            if proc.returncode != 0:
+                print(f"wyrm: channel hop {interface} -> {channel} failed: {proc.stderr.strip()}")
+            stop.wait(interval)
+
+
+def _capture_loop(config: Config, interface: str, stop: threading.Event) -> None:
+    while not stop.is_set():
+        iface_config = replace(config, interface=interface)
+        if ensure_monitor(iface_config) != 0:
+            stop.wait(5)
+            continue
+        cmd = capture_cmd(config, interface)
+        print(f"wyrm: capture on {interface}: {' '.join(cmd)}", flush=True)
+        proc = subprocess.Popen(cmd)
+        hop = None
+        if config.capture.hop_channels:
+            hop = threading.Thread(
+                target=_hop_loop,
+                args=(config, interface, stop),
+                name=f"wyrm-hop-{interface}",
+                daemon=True,
+            )
+            hop.start()
+        while proc.poll() is None and not stop.is_set():
+            stop.wait(1)
+        if stop.is_set() and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        if hop:
+            hop.join(timeout=2)
+        if not stop.is_set():
+            stop.wait(5)
+
+
+def capture_exec(config: Config) -> int:
+    if not which("tcpdump"):
+        print("wyrm: tcpdump not found; install it first")
+        return 1
+    interfaces = capture_interfaces(config)
+    if not interfaces:
+        print("wyrm: no interfaces configured")
+        return 1
+    Path(config.spool_dir).mkdir(parents=True, exist_ok=True)
+
+    stop = threading.Event()
+
+    def _stop(_signum, _frame):
+        stop.set()
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+
+    threads = [
+        threading.Thread(
+            target=_capture_loop,
+            args=(config, iface, stop),
+            name=f"wyrm-capture-{iface}",
+            daemon=True,
+        )
+        for iface in interfaces
+    ]
+    for thread in threads:
+        thread.start()
+    try:
+        while not stop.is_set() and any(t.is_alive() for t in threads):
+            time.sleep(1)
+    except KeyboardInterrupt:
+        stop.set()
+    finally:
+        stop.set()
+        for thread in threads:
+            thread.join(timeout=8)
+    return 0
 
 
 def _service_state(unit: str) -> str:
@@ -162,6 +249,8 @@ def status(config: Config) -> dict:
 
     return {
         "interface": config.interface,
+        "interfaces": config.capture.interfaces or [config.interface],
+        "hop_channels": config.capture.hop_channels,
         "type": iface_type,
         "channel": channel,
         "capture_service": _service_state("wyrm-capture.service"),
@@ -177,8 +266,10 @@ def status(config: Config) -> dict:
 
 def format_status(data: dict) -> str:
     spool = data["spool"]
+    hop = f", hop {data['hop_channels']}" if data.get("hop_channels") else ""
     lines = [
-        f"interface:        {data['interface']} ({data['type'] or 'unknown'}, channel {data['channel'] or '?'})",
+        f"interface:        {', '.join(data.get('interfaces') or [data['interface']])} "
+        f"({data['type'] or 'unknown'}, channel {data['channel'] or '?'}{hop})",
         f"capture service:  {data['capture_service']}",
         f"detector service: {data['detector_service']}",
         f"spool:            {spool['count']} files, {spool['bytes'] / 1024 / 1024:.1f} MiB"

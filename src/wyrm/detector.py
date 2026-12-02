@@ -24,6 +24,7 @@ class Alert:
     window_seconds: int
     first_seen: str
     last_seen: str
+    protected: bool | None = None
     evidence: str | None = None
     frame_start: int | None = None
     frame_end: int | None = None
@@ -67,6 +68,14 @@ def _ssid(pkt) -> str | None:
     return str(info)
 
 
+def _protected(d11) -> bool | None:
+    """802.11 Protected Frame flag (used by 802.11w/PMF)."""
+    try:
+        return bool(getattr(d11, "FCfield").protected)
+    except Exception:
+        return None
+
+
 class Detector:
     """Stateful 802.11 management-frame detector.
 
@@ -104,6 +113,7 @@ class Detector:
         last_ts: float,
         frame_start: int | None,
         frame_end: int | None,
+        protected: bool | None = None,
     ) -> Alert:
         return Alert(
             timestamp=ts_to_iso(last_ts),
@@ -118,6 +128,7 @@ class Detector:
             window_seconds=self.config.window_seconds,
             first_seen=ts_to_iso(first_ts),
             last_seen=ts_to_iso(last_ts),
+            protected=protected,
             evidence=self.evidence,
             frame_start=frame_start,
             frame_end=frame_end,
@@ -137,6 +148,8 @@ class Detector:
         bssid: str | None,
         ssid: str | None,
         channel: int | None,
+        protected: bool | None = None,
+        single_type: str | None = None,
     ) -> Alert | None:
         dq = self._windows[key]
         dq.append((ts, frame_no))
@@ -145,8 +158,7 @@ class Detector:
             dq.popleft()
 
         if len(dq) < threshold:
-            if self.config.emit_single:
-                single_type = "DEAUTH" if type_.startswith("DEAUTH") else "DISASSOC"
+            if self.config.emit_single and single_type:
                 return self._make_alert(
                     type_=single_type,
                     severity="low",
@@ -160,6 +172,7 @@ class Detector:
                     last_ts=ts,
                     frame_start=frame_no,
                     frame_end=frame_no,
+                    protected=protected,
                 )
             return None
 
@@ -182,6 +195,43 @@ class Detector:
             last_ts=ts,
             frame_start=first_frame,
             frame_end=frame_no,
+            protected=protected,
+        )
+
+    def _pmf_alert(
+        self,
+        *,
+        subtype: int,
+        src: str | None,
+        dst: str | None,
+        bssid: str | None,
+        channel: int | None,
+        ts: float,
+        frame_no: int,
+        protected: bool | None,
+    ) -> Alert | None:
+        if not self.config.require_pmf or protected is not False:
+            return None
+        key = ("PMF", subtype, src, bssid)
+        last = self._last_alert.get(key)
+        if last is not None and ts - last < self.config.window_seconds:
+            return None
+        self._last_alert[key] = ts
+        type_ = "DEAUTH_UNPROTECTED" if subtype == 12 else "DISASSOC_UNPROTECTED"
+        return self._make_alert(
+            type_=type_,
+            severity="medium",
+            src=src,
+            dst=dst,
+            bssid=bssid,
+            ssid=None,
+            channel=channel,
+            count=1,
+            first_ts=ts,
+            last_ts=ts,
+            frame_start=frame_no,
+            frame_end=frame_no,
+            protected=protected,
         )
 
     def feed(self, pkt, frame_no: int) -> list[Alert]:
@@ -192,6 +242,7 @@ class Detector:
         subtype = int(getattr(d11, "subtype", -1))
         ts = _packet_time(pkt)
         channel = _channel(pkt, self.default_channel)
+        protected = _protected(d11)
 
         src = mac_norm(getattr(d11, "addr2", None))
         dst = mac_norm(getattr(d11, "addr1", None))
@@ -199,35 +250,105 @@ class Detector:
         if bssid in {"ff:ff:ff:ff:ff:ff", "00:00:00:00:00:00"}:
             bssid = src
 
-        if subtype == 12:  # deauthentication
-            alert = self._window_alert(
-                key=("DEAUTH", src, bssid),
+        alerts: list[Alert] = []
+
+        if subtype in (12, 10):  # deauth / disassoc
+            pmf = self._pmf_alert(
+                subtype=subtype,
+                src=src,
+                dst=dst,
+                bssid=bssid,
+                channel=channel,
                 ts=ts,
                 frame_no=frame_no,
-                threshold=self.config.deauth_threshold,
-                type_="DEAUTH_FLOOD",
-                severity="high",
+                protected=protected,
+            )
+            if pmf:
+                alerts.append(pmf)
+            if subtype == 12:
+                alert = self._window_alert(
+                    key=("DEAUTH", src, bssid),
+                    ts=ts,
+                    frame_no=frame_no,
+                    threshold=self.config.deauth_threshold,
+                    type_="DEAUTH_FLOOD",
+                    severity="high",
+                    src=src,
+                    dst=dst,
+                    bssid=bssid,
+                    ssid=None,
+                    channel=channel,
+                    protected=protected,
+                    single_type="DEAUTH",
+                )
+            else:
+                alert = self._window_alert(
+                    key=("DISASSOC", src, bssid),
+                    ts=ts,
+                    frame_no=frame_no,
+                    threshold=self.config.disassoc_threshold,
+                    type_="DISASSOC_FLOOD",
+                    severity="high",
+                    src=src,
+                    dst=dst,
+                    bssid=bssid,
+                    ssid=None,
+                    channel=channel,
+                    protected=protected,
+                    single_type="DISASSOC",
+                )
+            if alert:
+                alerts.append(alert)
+            return alerts
+
+        if subtype in (0, 2):  # association / reassociation request
+            alert = self._window_alert(
+                key=("ASSOC", src, bssid),
+                ts=ts,
+                frame_no=frame_no,
+                threshold=self.config.assoc_threshold,
+                type_="ASSOC_FLOOD",
+                severity="medium",
                 src=src,
                 dst=dst,
                 bssid=bssid,
                 ssid=None,
                 channel=channel,
+                protected=protected,
             )
             return [alert] if alert else []
 
-        if subtype == 10:  # disassociation
+        if subtype == 11:  # authentication
             alert = self._window_alert(
-                key=("DISASSOC", src, bssid),
+                key=("AUTH", src, bssid),
                 ts=ts,
                 frame_no=frame_no,
-                threshold=self.config.disassoc_threshold,
-                type_="DISASSOC_FLOOD",
-                severity="high",
+                threshold=self.config.auth_threshold,
+                type_="AUTH_FLOOD",
+                severity="medium",
                 src=src,
                 dst=dst,
                 bssid=bssid,
                 ssid=None,
                 channel=channel,
+                protected=protected,
+            )
+            return [alert] if alert else []
+
+        if subtype == 4:  # probe request
+            alert = self._window_alert(
+                key=("PROBE", src, bssid),
+                ts=ts,
+                frame_no=frame_no,
+                threshold=self.config.probe_threshold,
+                type_="PROBE_FLOOD",
+                severity="low",
+                src=src,
+                dst=dst,
+                bssid=bssid,
+                ssid=None,
+                channel=channel,
+                protected=protected,
             )
             return [alert] if alert else []
 
@@ -239,8 +360,6 @@ class Detector:
                 if old_ts < cutoff:
                     del seen[old_ssid]
             seen[ssid or ""] = ts
-
-            alerts: list[Alert] = []
 
             if len(seen) >= self.config.beacon_threshold:
                 key = ("BEACON", src)
@@ -261,6 +380,7 @@ class Detector:
                             last_ts=ts,
                             frame_start=frame_no,
                             frame_end=frame_no,
+                            protected=protected,
                         )
                     )
 
@@ -283,6 +403,7 @@ class Detector:
                             last_ts=ts,
                             frame_start=frame_no,
                             frame_end=frame_no,
+                            protected=protected,
                         )
                     )
             return alerts

@@ -19,6 +19,11 @@ class CaptureConfig:
     rotate_seconds: int = 300
     snaplen: int = 0
     settle_seconds: int = 8
+    # Optional multi-adapter support. Empty = use Config.interface only.
+    interfaces: list[str] = field(default_factory=list)
+    # Optional channel hopping. Empty = stay on Config.channel.
+    hop_channels: list[int] = field(default_factory=list)
+    hop_seconds: int = 5
 
 
 @dataclass
@@ -26,8 +31,12 @@ class DetectionConfig:
     window_seconds: int = 10
     deauth_threshold: int = 10
     disassoc_threshold: int = 10
+    assoc_threshold: int = 20
+    auth_threshold: int = 20
+    probe_threshold: int = 50
     beacon_threshold: int = 50
     emit_single: bool = False
+    require_pmf: bool = False
     rogue_ap_allowlist: list[str] = field(default_factory=list)
 
 
@@ -35,6 +44,28 @@ class DetectionConfig:
 class RetentionConfig:
     pcap_days: int = 7
     alert_days: int = 30
+
+
+@dataclass
+class OutputConfig:
+    """Optional alert sinks. Local JSONL is always written by the watchdog."""
+
+    eve_file: str | None = None
+    webhook_url: str | None = None
+    webhook_timeout: float = 5.0
+    syslog_address: str | None = None
+    syslog_port: int = 514
+    syslog_protocol: str = "udp"
+    elastic_url: str | None = None
+    elastic_index: str = "wyrm-alerts"
+    elastic_api_key: str | None = None
+    ocelli_url: str | None = None
+    ocelli_token: str | None = None
+    ocelli_verify_tls: bool = True
+    ocelli_ca: str | None = None
+    ocelli_cert: str | None = None
+    ocelli_key: str | None = None
+    ocelli_host: str | None = None
 
 
 @dataclass
@@ -48,15 +79,21 @@ class Config:
     capture: CaptureConfig = field(default_factory=CaptureConfig)
     detection: DetectionConfig = field(default_factory=DetectionConfig)
     retention: RetentionConfig = field(default_factory=RetentionConfig)
+    outputs: OutputConfig = field(default_factory=OutputConfig)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Config":
-        top = {k: v for k, v in data.items() if k not in {"capture", "detection", "retention"}}
+        top = {
+            k: v
+            for k, v in data.items()
+            if k not in {"capture", "detection", "retention", "outputs"}
+        }
         return cls(
             **_known(cls, top),
             capture=CaptureConfig(**_known(CaptureConfig, data.get("capture", {}))),
             detection=DetectionConfig(**_known(DetectionConfig, data.get("detection", {}))),
             retention=RetentionConfig(**_known(RetentionConfig, data.get("retention", {}))),
+            outputs=OutputConfig(**_known(OutputConfig, data.get("outputs", {}))),
         )
 
     @classmethod

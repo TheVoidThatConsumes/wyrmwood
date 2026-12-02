@@ -106,3 +106,49 @@ def test_non_80211_packets_are_ignored():
     pkt = Ether() / IP(dst="192.0.2.1")
     pkt.time = 1000
     assert detect_packets([pkt], cfg) == []
+
+
+def mgmt(subtype: int, ts: float = 1000.0, protected: bool = False):
+    pkt = RadioTap() / Dot11(
+        type=0,
+        subtype=subtype,
+        addr1="ff:ff:ff:ff:ff:ff",
+        addr2=STA,
+        addr3=AP,
+    )
+    pkt.FCfield.protected = 1 if protected else 0
+    pkt.time = ts
+    return pkt
+
+
+def test_assoc_flood():
+    cfg = DetectionConfig(window_seconds=10, assoc_threshold=3)
+    packets = [mgmt(0, ts=1000 + i) for i in range(3)]
+    alerts = detect_packets(packets, cfg)
+    assert any(a.type == "ASSOC_FLOOD" for a in alerts)
+
+
+def test_auth_flood():
+    cfg = DetectionConfig(window_seconds=10, auth_threshold=3)
+    packets = [mgmt(11, ts=1000 + i) for i in range(3)]
+    alerts = detect_packets(packets, cfg)
+    assert any(a.type == "AUTH_FLOOD" for a in alerts)
+
+
+def test_probe_flood():
+    cfg = DetectionConfig(window_seconds=10, probe_threshold=3)
+    packets = [mgmt(4, ts=1000 + i) for i in range(3)]
+    alerts = detect_packets(packets, cfg)
+    assert any(a.type == "PROBE_FLOOD" for a in alerts)
+
+
+def test_pmf_unprotected_deauth():
+    cfg = DetectionConfig(window_seconds=10, require_pmf=True)
+    alerts = detect_packets([mgmt(12, ts=1000, protected=False)], cfg)
+    assert any(a.type == "DEAUTH_UNPROTECTED" for a in alerts)
+
+
+def test_pmf_protected_deauth_is_quiet():
+    cfg = DetectionConfig(window_seconds=10, require_pmf=True)
+    alerts = detect_packets([mgmt(12, ts=1000, protected=True)], cfg)
+    assert not any(a.type == "DEAUTH_UNPROTECTED" for a in alerts)

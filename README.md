@@ -1,12 +1,14 @@
 # Wyrm
 
-**A small, installable 802.11 intrusion detection sensor for Linux.** It puts a
-wireless adapter into monitor mode, captures raw radiotap/802.11 frames, and
-detects deauthentication, disassociation and beacon-flood activity with a
-sliding-window detector.
+**A small, installable 802.11 intrusion detection sensor for Linux.** It puts
+one or more wireless adapters into monitor mode, captures raw radiotap/802.11
+frames, and detects deauthentication, disassociation, association,
+authentication, probe and beacon-flood activity with a sliding-window detector.
 
-Designed for people who want a working wireless IDS in minutes, not a pile of
-hand-edited systemd units.
+It can hop channels, supervise multiple adapters, and forward alerts to JSONL,
+EVE, webhook, syslog, Elastic, or **Ocelli** (and therefore into Gossamer Web's
+SIEM tab). Designed for people who want a working wireless IDS in minutes, not
+a pile of hand-edited systemd units.
 
 ## What it detects
 
@@ -14,8 +16,12 @@ hand-edited systemd units.
 |---|---|---|
 | `DEAUTH_FLOOD` | Many deauth frames from one source/BSSID | 10 in 10s |
 | `DISASSOC_FLOOD` | Many disassociation frames from one source/BSSID | 10 in 10s |
+| `ASSOC_FLOOD` | Many association/reassociation requests | 20 in 10s |
+| `AUTH_FLOOD` | Many authentication frames | 20 in 10s |
+| `PROBE_FLOOD` | Many probe requests | 50 in 10s |
 | `BEACON_FLOOD` | Many unique SSIDs from one source | 50 in 10s |
 | `ROGUE_AP` | Beacon from a BSSID outside the allowlist | optional |
+| `DEAUTH_UNPROTECTED` / `DISASSOC_UNPROTECTED` | Unprotected management frame when PMF is required | optional (`require_pmf`) |
 | `DEAUTH` / `DISASSOC` | Single-frame visibility | optional (`emit_single`) |
 
 Deauth and disassoc management frames are unencrypted by design, so the sensor
@@ -47,6 +53,17 @@ sudo wyrm doctor
 sudo wyrm status
 ```
 
+### Docker (optional)
+
+```bash
+docker compose up --build
+```
+
+The compose file runs `capture` with host networking + privileges (needed for
+monitor mode) and a separate unprivileged `detector` sharing the data volume.
+Edit `packaging/config.example.json` first; the example uses `wlan1` and
+`/var/lib/wyrm`.
+
 ## Prove it works
 
 ### On a pcap (no hardware, no risk)
@@ -73,7 +90,7 @@ runs the detector over the capture, and prints PASS/FAIL with the evidence path.
 wyrm init            write a config file
 wyrm doctor          check interface, monitor mode, services, capture, alerts
 wyrm ensure-monitor  put the interface into monitor mode
-wyrm capture         exec tcpdump (used by systemd)
+wyrm capture         supervise tcpdump on one or more interfaces
 wyrm watchdog        process new pcaps and write alerts
 wyrm detect PCAP     run the detector on an existing pcap
 wyrm alerts          query the alert log (--since 24h --type DEAUTH_FLOOD)
@@ -96,7 +113,7 @@ wyrm detect /var/lib/wyrm/spool/live-20261202-140000.pcap --json
 ## How it works
 
 ```text
-adapter in monitor mode
+adapter(s) in monitor mode (optional channel hopping)
         │
         ▼
 tcpdump -y IEEE802_11_RADIO  →  rotating pcap spool
@@ -105,13 +122,16 @@ tcpdump -y IEEE802_11_RADIO  →  rotating pcap spool
 Scapy parser  →  sliding-window detector  →  alerts.jsonl
         │
         ├── wyrm alerts / report
-        └── JSONL consumers (jq, SIEM shipper, etc.)
+        └── EVE / webhook / syslog / Elastic / Ocelli
 ```
 
 - **Capture** runs as the `wyrm` user with `CAP_NET_RAW` + `CAP_NET_ADMIN`.
-  `tcpdump` rotates a new pcap every 5 minutes.
+  It supervises one `tcpdump` per configured interface, rotates a new pcap every
+  5 minutes, and can hop channels (one channel at a time per adapter).
 - **Detector** watches the spool, skips the file currently being written, parses
   completed pcaps, and appends JSONL alerts.
+- **Sinks** fan out the same alerts to EVE, webhook, syslog, Elastic or Ocelli.
+  A broken sink never drops the local alert.
 - **Monitor watchdog** re-applies monitor mode every 30 seconds, because USB
   adapters and NetworkManager love to reset it.
 - **Retention** deletes pcaps after 7 days and alerts after 30 days by default.
@@ -126,18 +146,42 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
   "channel": 6,
   "spool_dir": "/var/lib/wyrm/spool",
   "alert_file": "/var/lib/wyrm/alerts/alerts.jsonl",
-  "capture": { "rotate_seconds": 300, "snaplen": 0, "settle_seconds": 8 },
+  "capture": {
+    "rotate_seconds": 300,
+    "snaplen": 0,
+    "settle_seconds": 8,
+    "interfaces": [],
+    "hop_channels": [],
+    "hop_seconds": 5
+  },
   "detection": {
     "window_seconds": 10,
     "deauth_threshold": 10,
     "disassoc_threshold": 10,
+    "assoc_threshold": 20,
+    "auth_threshold": 20,
+    "probe_threshold": 50,
     "beacon_threshold": 50,
     "emit_single": false,
+    "require_pmf": false,
     "rogue_ap_allowlist": []
   },
-  "retention": { "pcap_days": 7, "alert_days": 30 }
+  "retention": { "pcap_days": 7, "alert_days": 30 },
+  "outputs": {
+    "eve_file": null,
+    "webhook_url": null,
+    "syslog_address": null,
+    "elastic_url": null,
+    "ocelli_url": null,
+    "ocelli_token": null,
+    "ocelli_verify_tls": true
+  }
 }
 ```
+
+Set `capture.interfaces` to e.g. `["wlan1", "wlan2"]` for multiple adapters.
+Set `capture.hop_channels` to e.g. `[1, 6, 11]` to hop. Leave both empty for a
+single adapter on one channel. See `docs/integrations.md` for all sinks.
 
 After editing, restart:
 
@@ -145,6 +189,31 @@ After editing, restart:
 sudo systemctl restart wyrm-capture.service wyrm-detector.service
 sudo wyrm doctor
 ```
+
+## Integrations: Ocelli and Gossamer Web
+
+**Short answer:** Wyrm can feed **Ocelli** over its HTTP `/ingest` API. Ocelli
+serves **Gossamer Web**, so Wyrm alerts appear in Gossamer Web's SIEM tab with
+no direct dependency on Gossamer Web.
+
+```text
+Wyrm ──POST /ingest──▶ Ocelli ──/api/search + /stream──▶ Gossamer Web (SIEM)
+  │                       │
+  └── local JSONL/EVE     └── SQLite
+```
+
+- **Ocelli:** optional soft dependency. No Python import; just HTTP. If Ocelli
+  is down, local alerts still work.
+- **Gossamer Web:** not an API. It is the dashboard asset package Ocelli
+  serves. Wyrm should not talk to it directly.
+- **Gossamer Supply Chain tab:** wrong layer. It reads gossamer-suite findings;
+  Wyrm belongs in the SIEM tab as `event_type: alert`, `source: wyrm`.
+
+Setup, token creation, mTLS and event shape are in
+[`docs/integrations.md`](docs/integrations.md).
+
+Other sinks: EVE/EveBox (`eve_file`), webhook, syslog, and Elastic. All are
+optional and isolated from the local JSONL write.
 
 ## Why not Suricata for this?
 
@@ -195,19 +264,21 @@ control.
 ## Limitations
 
 - 802.11 management frames only; no IP-level IDS.
-- One adapter / one channel at a time unless you add channel hopping.
-- No 802.11w/PMF bypass or decryption.
+- Channel hopping visits one channel at a time per adapter; it is not
+  concurrent full-band capture.
+- PMF/802.11w support is detection-only (`require_pmf`); no bypass/decryption.
 - Alert quality depends on thresholds and your environment; tune them.
 - The live test requires `aireplay-ng` and root.
-- No built-in webhook/SIEM forwarding or web UI yet; alerts are JSONL.
+- No built-in web UI; use EveBox, Ocelli/Gossamer Web, or the Markdown/CSV report.
+  The container image is for the parser/capture, not a browser dashboard.
 
 ## Roadmap
 
-- channel hopping / multi-adapter support
-- EVE-compatible output and optional EveBox dashboard
-- webhook / syslog / Elastic forwarding
-- richer detection: PMF/802.11w, rogue-AP allowlists by SSID, association floods
-- packaged `.deb` / container image for the parser
+- packaged `.deb` and signed container images
+- richer rogue-AP policy (SSID allowlists, vendor OUI rules)
+- channel-hop schedules per band
+- optional built-in web UI (currently delegated to EveBox/Ocelli)
+- more PMF/802.11w analytics
 
 ## License
 

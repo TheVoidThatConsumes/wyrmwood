@@ -37,6 +37,23 @@ def test_defaults_are_sane():
     assert cfg.capture.rotate_seconds == 300
 
 
+def test_outputs_and_capture_options_parse():
+    cfg = Config.from_dict(
+        {
+            "capture": {"interfaces": ["wlan1", "wlan2"], "hop_channels": [1, 6, 11]},
+            "outputs": {
+                "ocelli_url": "https://127.0.0.1:8443",
+                "ocelli_token": "x",
+                "ocelli_verify_tls": False,
+            },
+        }
+    )
+    assert cfg.capture.interfaces == ["wlan1", "wlan2"]
+    assert cfg.capture.hop_channels == [1, 6, 11]
+    assert cfg.outputs.ocelli_url == "https://127.0.0.1:8443"
+    assert cfg.outputs.ocelli_verify_tls is False
+
+
 def test_parse_duration():
     assert parse_duration("30s") == 30
     assert parse_duration("5m") == 300

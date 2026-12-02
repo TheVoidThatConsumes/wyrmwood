@@ -8,5 +8,6 @@ dist/
 *.pcap
 *.cap
 *.done
-alerts.jsonl
+*.jsonl
+eve.json
 !tests/fixtures/*.pcap

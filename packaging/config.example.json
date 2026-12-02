@@ -8,18 +8,43 @@
   "capture": {
     "rotate_seconds": 300,
     "snaplen": 0,
-    "settle_seconds": 8
+    "settle_seconds": 8,
+    "interfaces": [],
+    "hop_channels": [],
+    "hop_seconds": 5
   },
   "detection": {
     "window_seconds": 10,
     "deauth_threshold": 10,
     "disassoc_threshold": 10,
+    "assoc_threshold": 20,
+    "auth_threshold": 20,
+    "probe_threshold": 50,
     "beacon_threshold": 50,
     "emit_single": false,
+    "require_pmf": false,
     "rogue_ap_allowlist": []
   },
   "retention": {
     "pcap_days": 7,
     "alert_days": 30
+  },
+  "outputs": {
+    "eve_file": null,
+    "webhook_url": null,
+    "webhook_timeout": 5.0,
+    "syslog_address": null,
+    "syslog_port": 514,
+    "syslog_protocol": "udp",
+    "elastic_url": null,
+    "elastic_index": "wyrm-alerts",
+    "elastic_api_key": null,
+    "ocelli_url": null,
+    "ocelli_token": null,
+    "ocelli_verify_tls": true,
+    "ocelli_ca": null,
+    "ocelli_cert": null,
+    "ocelli_key": null,
+    "ocelli_host": null
   }
 }
