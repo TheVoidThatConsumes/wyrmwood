@@ -389,6 +389,13 @@ Wyrm ──POST /ingest──▶ Ocelli ──/api/search + /stream──▶ Gos
   is down, local alerts still work.
 - **Gossamer Web:** not an API. It is the dashboard asset package Ocelli
   serves. Wyrm should not talk to it directly.
+- **Reference UI decision (confirmed by the Ocelli maintainers):** Ocelli /
+  Gossamer Web is the designated UI for Wyrmwood. Wyrmwood stays
+  headless/CLI and ships no web UI; alerts appear in Gossamer Web's SIEM tab
+  as `event_type: alert`, `source: wyrm-ids`, and Ocelli also renders
+  `wyrm-vpn`, `wyrm-honeypot`, `wyrm-rf` alerts and `wyrm-health` source
+  status. Legacy `source: wyrm` remains accepted during the migration
+  window.
 - **Gossamer Supply Chain tab:** wrong layer. It reads gossamer-suite findings;
   Wyrm belongs in the SIEM tab as `event_type: alert`, `source: wyrm-ids`.
   Legacy `source: wyrm` remains accepted during the migration window.
@@ -603,6 +610,8 @@ control.
 - The live test requires `aireplay-ng` and root.
 - No built-in web UI; use EveBox, Ocelli/Gossamer Web, or the Markdown/CSV report.
   The container image is for the parser/capture, not a browser dashboard.
+  Ocelli/Gossamer Web is the confirmed reference UI (see Integrations); Wyrmwood
+  deliberately ships no web UI of its own.
 
 ## Roadmap
 
