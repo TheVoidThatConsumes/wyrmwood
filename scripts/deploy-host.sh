@@ -11,22 +11,36 @@
 #
 # Usage (as root):
 #   sudo bash scripts/deploy-host.sh [--with-vpn-suricata] [GIT-REF]
+#   sudo bash scripts/deploy-host.sh --release dist/wyrm-X.tar.gz --verify <minisign.pub> [--with-vpn-suricata]
 #
 # --with-vpn-suricata also installs and starts the second Suricata instance
 # that watches the VPN concentrator tunnel (wg0) for full L7 of VPN peers.
 #
 # GIT-REF pins the exact tested commit to deploy; default is HEAD. Never
 # deploy an in-progress working tree: the script exports the ref with
-# git archive, so uncommitted work is never included.
+# git archive, so uncommitted work is never included. --release + --verify
+# deploys a signed release tarball instead (scripts/release.sh builds and
+# signs them on the offline signing host); when the trusted key exists at
+# /etc/wyrm/deploy-minisign.pub, unsigned deploys warn loudly.
 set -euo pipefail
 
-REF="${1:-HEAD}"
+REF=""
+RELEASE=""
+VERIFY_KEY="${WYRM_DEPLOY_PUBKEY:-/etc/wyrm/deploy-minisign.pub}"
 WITH_VPN_SURICATA=0
-# Optional: install the second Suricata instance (wg0 tunnel watcher).
-case "$1" in
-  --with-vpn-suricata) WITH_VPN_SURICATA=1; shift ;;
-esac
-REF="${1:-HEAD}"
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --with-vpn-suricata) WITH_VPN_SURICATA=1; shift ;;
+    --release) RELEASE="${2:?missing tarball}"; shift 2 ;;
+    --verify) VERIFY_KEY="${2:?missing public key}"; shift 2 ;;
+    -*) echo "unknown argument: $1" >&2; exit 2 ;;
+    *) REF="$1"; shift ;;
+  esac
+done
+if [ -z "$REF" ]; then
+  REF="HEAD"
+fi
 SRC_REPO="${WYRM_SRC_REPO:-/home/harbinger/Documents/GitHub/wyrm}"
 STAGE="$(mktemp -d /tmp/wyrm-deploy.XXXXXX)"
 VENV="/opt/wyrm/venv"
@@ -36,9 +50,28 @@ if [ "$(id -u)" -ne 0 ]; then
   echo "wyrm: run as root: sudo bash $0 [ref]" >&2
   exit 1
 fi
-if ! git -C "$SRC_REPO" rev-parse --verify "$REF" >/dev/null 2>&1; then
-  echo "wyrm: unknown ref: $REF" >&2
-  exit 2
+if [ -n "$RELEASE" ]; then
+  if [ ! -f "$RELEASE" ]; then
+    echo "wyrm: release tarball not found: $RELEASE" >&2
+    exit 2
+  fi
+  if [ ! -f "$VERIFY_KEY" ]; then
+    echo "wyrm: --release requires --verify <minisign public key> (got: $VERIFY_KEY)" >&2
+    exit 2
+  fi
+  if ! command -v minisign >/dev/null 2>&1; then
+    echo "wyrm: minisign is required for release verification" >&2
+    exit 2
+  fi
+else
+  if ! git -C "$SRC_REPO" rev-parse --verify "$REF" >/dev/null 2>&1; then
+    echo "wyrm: unknown ref: $REF" >&2
+    exit 2
+  fi
+  if [ -f "$VERIFY_KEY" ]; then
+    echo "  warning: trusted key at $VERIFY_KEY but deploying unsigned $REF"
+    echo "           deploy a signed release with: --release <tarball> --verify $VERIFY_KEY"
+  fi
 fi
 if [ ! -x "$VENV/bin/wyrm" ]; then
   echo "wyrm: $VENV not found; run packaging/install.sh first" >&2
@@ -47,8 +80,15 @@ fi
 
 trap 'rm -rf "$STAGE"' EXIT
 
-echo "[1/6] exporting ref $REF (uncommitted work is excluded)"
-git -C "$SRC_REPO" archive --format=tar "$REF" | tar -x -C "$STAGE"
+if [ -n "$RELEASE" ]; then
+  echo "[1/6] verifying and extracting signed release $RELEASE"
+  minisign -V -x "$RELEASE.minisig" -m "$RELEASE" -p "$VERIFY_KEY"
+  mkdir -p "$STAGE"
+  tar -xzf "$RELEASE" --strip-components=1 -C "$STAGE"
+else
+  echo "[1/6] exporting ref $REF (uncommitted work is excluded)"
+  git -C "$SRC_REPO" archive --format=tar "$REF" | tar -x -C "$STAGE"
+fi
 
 echo "[2/6] recording current version for rollback"
 "$VENV/bin/pip" show wyrm 2>/dev/null | sed -n 's/^Version: /previous-version: /p' \

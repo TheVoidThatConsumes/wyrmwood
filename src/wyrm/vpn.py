@@ -713,6 +713,30 @@ def _secret_status(path: str | None) -> dict:
     return {"present": True, "mode": mode, "secure": not (mode & 0o077)}
 
 
+class StrongSwanPeerStore(WireGuardPeerStore):
+    """Peer records for strongSwan.
+
+    IPsec has no WireGuard-style raw public keys: a peer's identity is its
+    certificate. Wyrmwood manages the records (name, key reference, allowed
+    IPs, revocation); certificate provisioning stays with the trust plane
+    (internal CA). A client-supplied key reference is required — Wyrmwood
+    never generates IPsec private material.
+    """
+
+    def add_peer(
+        self,
+        name: str,
+        allowed_ips: Iterable[str] | None = None,
+        public_key: str | None = None,
+    ) -> tuple[Peer, bool]:
+        if public_key is None:
+            raise VpnError(
+                "strongSwan peers require --public-key (the client's key "
+                "reference); Wyrmwood never generates IPsec private keys"
+            )
+        return super().add_peer(name, allowed_ips, public_key=public_key)
+
+
 class StrongSwanProvider(VpnProvider):
     """strongSwan provider.
 
@@ -726,12 +750,15 @@ class StrongSwanProvider(VpnProvider):
 
     def __init__(self, config: Config) -> None:
         self.config = config
+        self.store = StrongSwanPeerStore(config.vpn.peer_dir, config.vpn.address)
 
     def _config_path(self) -> Path:
         return Path(self.config.vpn.strongswan.config_dir) / "wyrm.conf"
 
-    def render_config(self) -> str:
+    def render_config(self, peers: Iterable[Peer] | None = None) -> str:
         strong = self.config.vpn.strongswan
+        if peers is None:
+            peers = self.store.list_peers()
         lines = [
             self.marker,
             "connections {",
@@ -765,10 +792,44 @@ class StrongSwanProvider(VpnProvider):
         lines.append("            }")
         lines.append("        }")
         lines.append("    }")
+        for peer in sorted(peers, key=lambda p: p.name):
+            if not peer.active:
+                continue
+            conn = f"{strong.connection}-{peer.name}"
+            lines.append(f"    {conn} {{")
+            lines.append("        version = 2")
+            lines.append("        remote_addrs = %any")
+            lines.append(f"        proposals = {strong.ike_proposal}")
+            lines.append("        unique = replace")
+            lines.append("        mobike = no")
+            lines.append("        dpd_delay = 30s")
+            lines.append("        local {")
+            lines.append("            auth = pubkey")
+            if strong.certificate_file:
+                lines.append(f"            certs = {strong.certificate_file}")
+            lines.append("        }")
+            lines.append("        remote {")
+            lines.append("            auth = pubkey")
+            lines.append("        }")
+            lines.append("        children {")
+            lines.append(f"            {conn} {{")
+            lines.append(
+                f"                local_ts = {', '.join(strong.local_ts or ['dynamic'])}"
+            )
+            lines.append(f"                remote_ts = {', '.join(peer.allowed_ips)}")
+            lines.append(f"                esp_proposals = {strong.esp_proposal}")
+            lines.append("                policies = no")
+            lines.append("                start_action = start")
+            lines.append("                dpd_action = clear")
+            lines.append("            }")
+            lines.append("        }")
+            lines.append("    }")
         lines.append("}")
         lines.append("")
         lines.append("# Secret material is loaded from validated 0600 files;")
         lines.append("# no secret contents or file paths are embedded here.")
+        lines.append("# Peer connections use pubkey auth: certificates must be")
+        lines.append("# provisioned via the trust plane (internal CA).")
         return "\n".join(lines) + "\n"
 
     def _run_swanctl(self, args: list[str]) -> None:
@@ -921,13 +982,13 @@ class StrongSwanProvider(VpnProvider):
     def add_peer(
         self, name: str, allowed_ips: Iterable[str] | None = None, public_key: str | None = None
     ) -> tuple[Peer, bool]:
-        raise VpnError("strongSwan peer operations are not implemented until M6.2")
+        return self.store.add_peer(name, allowed_ips, public_key=public_key)
 
     def list_peers(self, include_revoked: bool = False) -> list[Peer]:
-        raise VpnError("strongSwan peer listing is not implemented until M6.2")
+        return self.store.list_peers(include_revoked=include_revoked)
 
     def revoke_peer(self, name: str) -> tuple[Peer | None, bool]:
-        raise VpnError("strongSwan peer revocation is not implemented until M6.2")
+        return self.store.revoke_peer(name)
 
 
 def collect_vpn_health(config: Config) -> dict:

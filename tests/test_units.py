@@ -144,3 +144,25 @@ def test_suricata_wg0_config_meets_ocelli_requirements():
         assert record_type in yaml
     assert "sensor_id" in yaml  # documented for the agent config, not emitted
     assert "cluster-id: 99" in yaml
+
+
+def test_release_script_signs_and_checks_tree():
+    release = (PACKAGING / ".." / "scripts" / "release.sh").read_text(encoding="utf-8")
+    assert "minisign -S" in release
+    assert "working tree is dirty" in release
+    assert "minisig" in release
+
+
+def test_build_deb_wraps_installer():
+    build = (PACKAGING / ".." / "scripts" / "build-deb.sh").read_text(encoding="utf-8")
+    assert "dpkg-deb --build" in build
+    assert "packaging/install.sh" in build
+    assert "Package: wyrmwood" in build
+
+
+def test_deploy_script_supports_signed_releases():
+    deploy = (PACKAGING / ".." / "scripts" / "deploy-host.sh").read_text(encoding="utf-8")
+    assert "--release" in deploy
+    assert "--verify" in deploy
+    assert "minisign -V" in deploy
+    assert "deploy-minisign.pub" in deploy

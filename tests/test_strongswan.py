@@ -71,13 +71,12 @@ def test_strongswan_status_makes_no_network_calls(tmp_path, monkeypatch):
 
 def test_strongswan_peer_operations_fail_closed(tmp_path):
     cfg, _ = make_strongswan(tmp_path)
+    cfg.vpn.peer_dir = str(tmp_path / "peers")
     provider = StrongSwanProvider(cfg)
-    with pytest.raises(VpnError, match="M6.2"):
-        provider.add_peer("x")
-    with pytest.raises(VpnError, match="M6.2"):
-        provider.list_peers()
-    with pytest.raises(VpnError, match="M6.2"):
-        provider.revoke_peer("x")
+    with pytest.raises(VpnError, match="public-key"):
+        provider.add_peer("x")  # IPsec peers require a client-supplied key
+    assert provider.list_peers() == []
+    assert provider.revoke_peer("x") == (None, False)
 
 
 def test_strongswan_apply_gating_without_root_or_tools(tmp_path):
@@ -359,7 +358,7 @@ def test_cli_strongswan_status_and_fail_closed(tmp_path, capsys):
     assert status["state"] == "configured"
 
     assert main(["--config", str(path), "vpn", "add-peer", "--name", "x"]) == 2
-    assert "M6.2" in capsys.readouterr().err
+    assert "public-key" in capsys.readouterr().err
     assert main(["--config", str(path), "vpn", "apply"]) == 2
     assert "root" in capsys.readouterr().err
     assert main(["--config", str(path), "vpn", "watch"]) == 2
@@ -385,3 +384,36 @@ def test_health_includes_provider_and_state(monkeypatch, tmp_path):
     assert result["health"]["vpn"]["provider"] == "strongswan"
     assert result["health"]["vpn"]["state"] == "configured"
     assert "vpn down" not in result["health"]["reasons"]
+
+
+def test_strongswan_peer_store_requires_client_key(tmp_path):
+    from wyrm.vpn import StrongSwanPeerStore, VpnError
+
+    store = StrongSwanPeerStore(str(tmp_path / "peers"), "10.8.0.1/24")
+    with pytest.raises(VpnError, match="public-key"):
+        store.add_peer("peer1")
+    valid = "nRzcXE5HQbgTQgLId5+vmTopr0S/ETwhdbJjwpffVnY="
+    peer, created = store.add_peer("peer1", public_key=valid)
+    assert created is True
+    assert peer.public_key == valid
+    assert not (tmp_path / "peers" / "peer1.key").exists()
+
+
+def test_strongswan_render_includes_peer_connections(tmp_path):
+    from wyrm.vpn import StrongSwanProvider
+
+    cfg, _ = make_strongswan(tmp_path)
+    cfg.vpn.peer_dir = str(tmp_path / "peers")
+    provider = StrongSwanProvider(cfg)
+    provider.add_peer(
+        "phone",
+        ["10.9.0.0/24"],
+        public_key="nRzcXE5HQbgTQgLId5+vmTopr0S/ETwhdbJjwpffVnY=",
+    )
+    rendered = provider.render_config()
+    assert "wyrm-phone {" in rendered
+    assert "remote_ts = 10.9.0.0/24" in rendered
+    assert "auth = pubkey" in rendered
+    # Revoked peers disappear from the render.
+    provider.revoke_peer("phone")
+    assert "wyrm-phone {" not in provider.render_config()

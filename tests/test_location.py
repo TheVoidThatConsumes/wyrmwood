@@ -116,12 +116,15 @@ import threading
 
 
 def _fake_gpsd(fix: dict | None, port: int):
+    ready = threading.Event()
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", port))
+    srv.listen(1)
+    srv.settimeout(5)
+
     def serve():
-        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        srv.bind(("127.0.0.1", port))
-        srv.listen(1)
-        srv.settimeout(5)
+        ready.set()
         try:
             conn, _ = srv.accept()
             with conn:
@@ -133,6 +136,7 @@ def _fake_gpsd(fix: dict | None, port: int):
 
     thread = threading.Thread(target=serve, daemon=True)
     thread.start()
+    assert ready.wait(timeout=2), "fake gpsd server never started listening"
     return thread
 
 

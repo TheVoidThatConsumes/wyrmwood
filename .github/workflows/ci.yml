@@ -42,3 +42,5 @@ jobs:
           docker run --rm \
             -v "$PWD/tests/fixtures:/fixtures:ro" \
             wyrm:ci test --pcap /fixtures/deauth-flood.pcap
+      - run: bash scripts/build-deb.sh
+      - run: bash -n scripts/release.sh scripts/deploy-host.sh packaging/install.sh packaging/uninstall.sh
