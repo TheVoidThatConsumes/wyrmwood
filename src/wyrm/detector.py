@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from dataclasses import asdict, dataclass
 from typing import Iterable, Iterator
 
@@ -113,6 +113,13 @@ class Detector:
         self._beacons: dict[str, dict[str, float]] = defaultdict(dict)
         self._last_prune = 0.0
         self._allowlist = {mac_norm(m) for m in config.rogue_ap_allowlist if m}
+        # Per-BSSID aggregate windows (CRIT-1): count deauth/disassoc frames for
+        # one BSSID regardless of source MAC, so floods with randomised or
+        # spoofed source MACs still cross the threshold. Each deque entry is
+        # (ts, frame_no, src) and a parallel Counter tracks distinct sources so
+        # a single-source flood is left to the per-source detector (no dupes).
+        self._bssid_windows: dict[tuple, deque] = defaultdict(deque)
+        self._bssid_sources: dict[tuple, Counter] = defaultdict(Counter)
 
     def _prune_state(self, ts: float) -> None:
         """Bound memory when randomized MACs create many short-lived keys."""
@@ -133,6 +140,16 @@ class Detector:
                     del seen[ssid]
             if not seen:
                 del self._beacons[src]
+        for key, dq in list(self._bssid_windows.items()):
+            counts = self._bssid_sources[key]
+            while dq and dq[0][0] < cutoff:
+                _, _, old_src = dq.popleft()
+                counts[old_src] -= 1
+                if counts[old_src] <= 0:
+                    del counts[old_src]
+            if not dq:
+                del self._bssid_windows[key]
+                self._bssid_sources.pop(key, None)
         self._last_prune = ts
 
     def _make_alert(
@@ -271,6 +288,62 @@ class Detector:
             protected=protected,
         )
 
+    def _bssid_window_alert(
+        self,
+        *,
+        subtype: int,
+        bssid: str,
+        src: str | None,
+        ts: float,
+        frame_no: int,
+        threshold: int,
+        type_: str,
+        channel: int | None,
+    ) -> Alert | None:
+        """Aggregate deauth/disassoc window keyed on BSSID alone.
+
+        Only fires when more than one distinct source contributes, so a
+        single-source flood is reported once by the per-(src, bssid) detector
+        and never duplicated here. This catches floods with randomised or
+        spoofed source MACs, which per-source windows cannot see (CRIT-1).
+        """
+        key = ("DEAUTH_BSSID", bssid) if subtype == 12 else ("DISASSOC_BSSID", bssid)
+        dq = self._bssid_windows[key]
+        counts = self._bssid_sources[key]
+        src_key = src or "unknown"
+        dq.append((ts, frame_no, src_key))
+        counts[src_key] += 1
+        cutoff = ts - self.config.window_seconds
+        while dq and dq[0][0] < cutoff:
+            _, _, old_src = dq.popleft()
+            counts[old_src] -= 1
+            if counts[old_src] <= 0:
+                del counts[old_src]
+
+        if len(dq) < threshold or len(counts) < 2:
+            return None
+
+        last = self._last_alert.get(key)
+        if last is not None and ts - last < self.config.window_seconds:
+            return None
+        self._last_alert[key] = ts
+
+        first_ts, first_frame, _ = dq[0]
+        return self._make_alert(
+            type_=type_,
+            severity="high",
+            src=None,
+            dst=None,
+            bssid=bssid,
+            ssid=None,
+            channel=channel,
+            count=len(dq),
+            first_ts=first_ts,
+            last_ts=ts,
+            frame_start=first_frame,
+            frame_end=frame_no,
+        )
+
     def feed(self, pkt, frame_no: int) -> list[Alert]:
         d11 = pkt.getlayer(Dot11)
         if d11 is None or int(getattr(d11, "type", -1)) != 0:
@@ -337,6 +410,23 @@ class Detector:
                 )
             if alert:
                 alerts.append(alert)
+            if bssid is not None:
+                aggregate = self._bssid_window_alert(
+                    subtype=subtype,
+                    bssid=bssid,
+                    src=src,
+                    ts=ts,
+                    frame_no=frame_no,
+                    threshold=(
+                        self.config.deauth_threshold
+                        if subtype == 12
+                        else self.config.disassoc_threshold
+                    ),
+                    type_="DEAUTH_FLOOD" if subtype == 12 else "DISASSOC_FLOOD",
+                    channel=channel,
+                )
+                if aggregate:
+                    alerts.append(aggregate)
             return alerts
 
         if subtype in (0, 2):  # association / reassociation request

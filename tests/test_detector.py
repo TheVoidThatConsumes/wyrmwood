@@ -54,6 +54,64 @@ def test_deauth_flood_fires_once():
     assert floods[0].bssid == AP
 
 
+def test_deauth_flood_randomized_sources_is_detected():
+    """CRIT-1 regression: per-source windows miss floods with randomised MACs."""
+    cfg = DetectionConfig(window_seconds=10, deauth_threshold=3)
+    sources = [f"66:00:00:00:00:{i:02x}" for i in range(5)]
+    packets = [
+        deauth(src=sources[i], bssid=AP, ts=1000 + i * 0.2) for i in range(5)
+    ]
+    alerts = detect_packets(packets, cfg)
+    floods = [a for a in alerts if a.type == "DEAUTH_FLOOD"]
+    assert len(floods) == 1
+    assert floods[0].bssid == AP
+    assert floods[0].src_mac is None  # aggregate: no single source
+    assert floods[0].count == 3  # fires at threshold crossing
+    assert floods[0].severity == "high"
+
+
+def test_randomized_sources_below_threshold_is_quiet():
+    cfg = DetectionConfig(window_seconds=10, deauth_threshold=3)
+    packets = [
+        deauth(src=f"66:00:00:00:00:{i:02x}", ts=1000 + i) for i in range(2)
+    ]
+    assert detect_packets(packets, cfg) == []
+
+
+def test_single_source_flood_is_not_double_reported():
+    cfg = DetectionConfig(window_seconds=10, deauth_threshold=3)
+    packets = [deauth(ts=1000 + i * 0.2) for i in range(4)]
+    floods = [a for a in detect_packets(packets, cfg) if a.type == "DEAUTH_FLOOD"]
+    assert len(floods) == 1
+    assert floods[0].src_mac == STA
+
+
+def test_disassoc_flood_randomized_sources_is_detected():
+    cfg = DetectionConfig(window_seconds=10, disassoc_threshold=3)
+    packets = [
+        disassoc(src=f"66:00:00:00:00:{i:02x}", ts=1000 + i) for i in range(4)
+    ]
+    alerts = detect_packets(packets, cfg)
+    floods = [a for a in alerts if a.type == "DISASSOC_FLOOD"]
+    assert len(floods) == 1
+    assert floods[0].bssid == AP
+    assert floods[0].src_mac is None
+
+
+def test_mixed_sources_fire_aggregate_only():
+    """Two frames from one MAC + three spoofed MACs: only the aggregate fires."""
+    cfg = DetectionConfig(window_seconds=10, deauth_threshold=4)
+    packets = [
+        deauth(src=STA, ts=1000 + i * 0.2) for i in range(2)
+    ] + [
+        deauth(src=f"66:00:00:00:00:{i:02x}", ts=1000.4 + i * 0.2) for i in range(3)
+    ]
+    floods = [a for a in detect_packets(packets, cfg) if a.type == "DEAUTH_FLOOD"]
+    assert len(floods) == 1
+    assert floods[0].src_mac is None
+    assert floods[0].count == 4  # fires at threshold crossing
+
+
 def test_deauth_below_threshold_is_quiet():
     cfg = DetectionConfig(window_seconds=10, deauth_threshold=3, emit_single=False)
     packets = [deauth(ts=1000 + i) for i in range(2)]
