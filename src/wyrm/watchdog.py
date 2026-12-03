@@ -8,10 +8,12 @@ from pathlib import Path
 
 from .alerts import append_alerts
 from .config import Config
-from .detector import process_pcap_counting
+from .detector import process_pcap_full
+from .devices import DeviceStore, device_store_path
 from .outbox import Outbox
 from .rf import process_pcap as process_rf_pcap
 from .sinks import emit
+from .throttle import TypeThrottle
 from .util import now_iso
 
 LOG = logging.getLogger("wyrm.watchdog")
@@ -59,11 +61,13 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
                 continue
 
         try:
-            alerts, frames = process_pcap_counting(
+            result = process_pcap_full(
                 str(pcap),
                 config.detection,
                 default_channel=config.channel,
             )
+            alerts = result["alerts"]
+            frames = result["frames"]
         except Exception as exc:  # corrupt/partial pcap: retry, then quarantine
             count = _failures.get(pcap.name, 0) + 1
             _failures[pcap.name] = count
@@ -85,6 +89,19 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
                 _failures.pop(pcap.name, None)
             continue
         _failures.pop(pcap.name, None)
+
+        # Per-type rate/burst buckets keep any detection loop from flooding
+        # the local JSONL and sinks (audit §2.2 component 6).
+        throttle = TypeThrottle()
+        alerts = throttle.filter(alerts)
+        devices_seen = len(result["devices"])
+        try:
+            store = DeviceStore(device_store_path(config))
+            if store.merge(result["devices"], now_iso()):
+                store.save()
+        except Exception:
+            LOG.exception("device store update failed for %s", pcap.name)
+            devices_seen = len(result["devices"])
 
         written = append_alerts(alerts, config.alert_file)
         sink_results = emit(alerts, config)
@@ -115,6 +132,8 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
                     "processed_at": now_iso(),
                     "alerts": written,
                     "frames": frames,
+                    "throttled": throttle.dropped,
+                    "devices_seen": devices_seen,
                     "outbox_queued": queued,
                     "rf_events": len(rf_events),
                     "rf_queued": rf_queued,

@@ -360,6 +360,11 @@ def cmd_retention(args) -> int:
         f"watcher: removed {watcher['removed']} stale state entries; "
         f"{watcher['remaining']} remain"
     )
+    devices = result["devices"]
+    print(
+        f"devices: removed {devices['removed']} stale timeline entries; "
+        f"{devices['remaining']} remain"
+    )
     return 0
 
 

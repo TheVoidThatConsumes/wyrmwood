@@ -508,9 +508,18 @@ def retention(config: Config) -> dict:
     from .vpn_watch import prune_watch_state
 
     watcher_result = prune_watch_state(config)
+
+    from .devices import prune_device_store
+
+    devices_result = prune_device_store(
+        config,
+        max_age_days=config.retention.devices_days,
+        max_devices=config.retention.devices_max,
+    )
     return {
         "pcaps_removed": removed_pcaps,
         "alerts_removed": removed_alerts,
         "outbox": outbox_result,
         "watcher": watcher_result,
+        "devices": devices_result,
     }

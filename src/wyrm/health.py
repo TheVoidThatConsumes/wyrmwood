@@ -135,6 +135,21 @@ def _done_stats(config: Config) -> dict:
     return {"frames_processed_1h": frames, "pcap_files_processed_1h": files}
 
 
+def _device_stats(config: Config) -> int:
+    from .devices import device_store_path
+
+    try:
+        path = device_store_path(config)
+        if not path.exists():
+            return 0
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or not isinstance(data.get("devices"), dict):
+            return 0
+        return len(data["devices"])
+    except (OSError, ValueError):
+        return 0
+
+
 def _uptime_s() -> int | None:
     try:
         with open("/proc/uptime", "r", encoding="utf-8") as fh:
@@ -254,6 +269,7 @@ def collect_health(config: Config) -> dict:
             "backlog_pcaps": spool["backlog_pcaps"],
             "frames_processed_1h": done_stats["frames_processed_1h"],
             "pcap_files_processed_1h": done_stats["pcap_files_processed_1h"],
+            "devices_tracked": _device_stats(config),
         },
         "vpn": vpn_state,
         "honeypot": honeypot_state,

@@ -26,6 +26,9 @@ a pile of hand-edited systemd units.
 | `PMF_DOWNGRADE` | BSSID beaconed MFPC and later dropped it | optional (`detect_pmf_downgrade`) |
 | `MULTICHANNEL_BSSID` | Same BSSID on multiple channels in one window | optional (`detect_multichannel`) |
 | `MALFORMED_IE` | SSID element longer than 32 octets | optional (`detect_malformed_ie`) |
+| `WPS_BRUTE` | WPS-IE association/probe storm from one source | optional (`detect_wps`, `wps_threshold`) |
+| `CHANNEL_SWITCH_ANNOUNCEMENT` | Beacon carries a CSA element | optional (`detect_csa`) |
+| `MAC_ROTATION` | Many MACs share one multi-SSID probe fingerprint | optional (`detect_mac_rotation`, `mac_rotation_threshold`) |
 | `DEAUTH_UNPROTECTED` / `DISASSOC_UNPROTECTED` | Unprotected management frame when PMF is required | optional (`require_pmf`) |
 | `DEAUTH` / `DISASSOC` | Single-frame visibility | optional (`emit_single`) |
 
@@ -38,9 +41,21 @@ The five opt-in detections (`EVIL_TWIN` via `rogue_ssid_allowlist`,
 hidden-SSID networks (they answer directed probes without beaconing);
 multichannel detection can false-positive on hopping captures when frames
 arrive mid-retune; PMF downgrade only compares RSN-present beacons (MFPC=1 →
-MFPC=0), not a drop to an open network. Flood detection keys on the BSSID in
-addition to the source, so floods with randomised or spoofed source MACs still
-alert.
+MFPC=0), not a drop to an open network. The M8 roadmap detections
+(`detect_wps`, `detect_csa`, `detect_mac_rotation`) are likewise off by
+default: CSA is noisy on DFS channels (radar-driven channel switches are
+legitimate), and MAC rotation groups sources by *multi-SSID* probe
+fingerprints (two or more SSIDs in one probe request is itself anomalous) to
+avoid flagging everyone who probes the same popular SSID. Flood detection
+keys on the BSSID in addition to the source, so floods with randomised or
+spoofed source MACs still alert.
+
+Per-alert-type throttle buckets (Kismet-style rate/burst limits, e.g.
+`DEAUTH_FLOOD` 5/min burst 2) cap the production pipeline; `wyrm detect`
+stays unfiltered for forensics. The watchdog also maintains a bounded
+device-timeline store (`/var/lib/wyrm/state/devices.json`, 0600): per-BSSID
+SSIDs, channels and PMF state, pruned by retention and exposed in the health
+heartbeat as `devices_tracked`.
 
 ## Quick start
 
@@ -203,7 +218,12 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "detect_karma": false,
     "detect_multichannel": false,
     "detect_pmf_downgrade": false,
-    "detect_malformed_ie": false
+    "detect_malformed_ie": false,
+    "detect_wps": false,
+    "wps_threshold": 10,
+    "detect_csa": false,
+    "detect_mac_rotation": false,
+    "mac_rotation_threshold": 8
   },
   "rf": {
     "enabled": false,
@@ -224,7 +244,9 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "outbox_max_pending": 100000,
     "outbox_replay_max_days": 90,
     "watcher_state_days": 30,
-    "watcher_state_max_peers": 1000
+    "watcher_state_max_peers": 1000,
+    "devices_days": 30,
+    "devices_max": 10000
   },
   "honeypot": {
     "enabled": false,
@@ -282,6 +304,8 @@ sudo wyrm doctor
 | `retention.outbox_replay_max_days` | 90 | events older than this are skipped by `wyrm replay` (Ocelli dedupe retention) |
 | `retention.watcher_state_days` | 30 | disconnected watcher peers |
 | `retention.watcher_state_max_peers` | 1000 | watcher state entries |
+| `retention.devices_days` | 30 | device-timeline entries unseen for this long |
+| `retention.devices_max` | 10000 | device-timeline store size cap |
 
 Pending/inflight outbox rows are never pruned by age, but a stuck sink can
 never fill the disk: the pending cap promotes the oldest pending rows to dead

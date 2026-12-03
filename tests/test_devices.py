@@ -1,0 +1,63 @@
+from __future__ import annotations
+
+import json
+import stat
+
+from wyrm.config import Config
+from wyrm.devices import DeviceStore, device_store_path, prune_device_store
+
+
+def test_device_store_merge_and_reload(tmp_path):
+    path = tmp_path / "state" / "devices.json"
+    store = DeviceStore(path)
+    now = "2026-12-03T14:00:00Z"
+    assert store.merge(
+        {
+            "bb:bb:bb:bb:bb:bb": {
+                "ssids": {"HomeNet"},
+                "channels": {6},
+                "pmf": True,
+                "kind": "ap",
+            }
+        },
+        now,
+    )
+    assert not store.merge(
+        {
+            "bb:bb:bb:bb:bb:bb": {
+                "ssids": {"HomeNet"},
+                "channels": {6},
+                "pmf": True,
+                "kind": "ap",
+            }
+        },
+        now,
+    )
+    store.save()
+    assert stat.S_IMODE(path.stat().st_mode) & 0o077 == 0
+
+    reloaded = DeviceStore(path)
+    assert reloaded.devices["bb:bb:bb:bb:bb:bb"]["ssids"] == {"HomeNet"}
+    assert reloaded.devices["bb:bb:bb:bb:bb:bb"]["channels"] == {6}
+    assert reloaded.devices["bb:bb:bb:bb:bb:bb"]["pmf"] is True
+    assert reloaded.stats()["devices"] == 1
+
+
+def test_device_store_prune_by_age_and_cap(tmp_path):
+    path = tmp_path / "state" / "devices.json"
+    store = DeviceStore(path)
+    old = "2020-01-01T00:00:00Z"
+    fresh = "2026-12-03T14:00:00Z"
+    store.merge({"aa:aa:aa:aa:aa:aa": {"ssids": {"A"}, "channels": {1}, "pmf": None, "kind": "ap"}}, old)
+    store.merge({"bb:bb:bb:bb:bb:bb": {"ssids": {"B"}, "channels": {6}, "pmf": None, "kind": "ap"}}, fresh)
+    removed = store.prune(max_age_days=30, max_devices=1000)
+    assert removed == 1
+    assert "aa:aa:aa:aa:aa:aa" not in store.devices
+    assert "bb:bb:bb:bb:bb:bb" in store.devices
+
+
+def test_prune_device_store_never_creates(tmp_path):
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    result = prune_device_store(cfg, max_age_days=30, max_devices=1000)
+    assert result["removed"] == 0
+    assert not device_store_path(cfg).exists()

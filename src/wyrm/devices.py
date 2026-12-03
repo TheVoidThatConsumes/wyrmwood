@@ -1,0 +1,165 @@
+"""Bounded persistent device-timeline store (audit §2.2 layer 4).
+
+The detector exports per-pass device observations (beaconed SSIDs, channels,
+PMF state); the watchdog merges them here so timelines survive restarts and
+future detections (fingerprinting, alias grouping, signal tracking) have a
+state layer to build on — the first brick of Kismet's devicetracker role.
+"""
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from .config import Config
+
+DEVICES_SCHEMA_VERSION = 1
+
+
+def device_store_path(config: Config) -> Path:
+    return Path(config.state_dir) / "devices.json"
+
+
+class DeviceStore:
+    def __init__(self, path: str | os.PathLike[str]) -> None:
+        self.path = Path(path)
+        self.devices: dict[str, dict] = {}
+        self._load()
+
+    def _load(self) -> None:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if (
+            not isinstance(data, dict)
+            or data.get("schema_version") != DEVICES_SCHEMA_VERSION
+        ):
+            return
+        devices = data.get("devices")
+        if not isinstance(devices, dict):
+            return
+        for mac, entry in devices.items():
+            if not isinstance(mac, str) or not isinstance(entry, dict):
+                continue
+            self.devices[mac] = {
+                "ssids": set(entry.get("ssids") or []),
+                "channels": {int(c) for c in entry.get("channels") or []},
+                "pmf": entry.get("pmf"),
+                "kind": entry.get("kind") or "ap",
+                "first_seen": entry.get("first_seen"),
+                "last_seen": entry.get("last_seen"),
+            }
+
+    def merge(self, observations: dict[str, dict], now: str) -> bool:
+        """Fold one pass's observations in. Returns True when anything changed."""
+        changed = False
+        for mac, obs in observations.items():
+            if not isinstance(mac, str) or not isinstance(obs, dict):
+                continue
+            entry = self.devices.get(mac)
+            if entry is None:
+                entry = {
+                    "ssids": set(),
+                    "channels": set(),
+                    "pmf": None,
+                    "kind": "ap",
+                    "first_seen": now,
+                    "last_seen": now,
+                }
+                self.devices[mac] = entry
+                changed = True
+            before_ssids = set(entry["ssids"])
+            before_channels = set(entry["channels"])
+            entry["ssids"].update(str(s) for s in (obs.get("ssids") or []) if s)
+            entry["channels"].update(int(c) for c in (obs.get("channels") or []))
+            if obs.get("pmf") is not None:
+                entry["pmf"] = bool(obs["pmf"])
+            entry["kind"] = obs.get("kind") or entry["kind"]
+            entry["last_seen"] = now
+            if entry["ssids"] != before_ssids or entry["channels"] != before_channels:
+                changed = True
+        return changed
+
+    def prune(self, max_age_days: int, max_devices: int) -> int:
+        """Drop devices unseen for max_age_days, then cap the store size."""
+        cutoff = (
+            (datetime.now(timezone.utc) - timedelta(days=max_age_days))
+            .isoformat()
+            .replace("+00:00", "Z")
+        )
+        removed = 0
+        for mac in list(self.devices):
+            last = self.devices[mac].get("last_seen")
+            if not last or str(last) < cutoff:
+                del self.devices[mac]
+                removed += 1
+        if len(self.devices) > max_devices:
+            ordered = sorted(
+                self.devices.items(),
+                key=lambda kv: str(kv[1].get("last_seen") or ""),
+                reverse=True,
+            )
+            for mac, _ in ordered[max_devices:]:
+                del self.devices[mac]
+                removed += 1
+        return removed
+
+    def save(self) -> None:
+        payload = {
+            "schema_version": DEVICES_SCHEMA_VERSION,
+            "devices": {
+                mac: {
+                    "ssids": sorted(entry["ssids"]),
+                    "channels": sorted(entry["channels"]),
+                    "pmf": entry["pmf"],
+                    "kind": entry["kind"],
+                    "first_seen": entry["first_seen"],
+                    "last_seen": entry["last_seen"],
+                }
+                for mac, entry in sorted(self.devices.items())
+            },
+        }
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(
+            dir=str(self.path.parent), prefix=".devices.", suffix=".tmp"
+        )
+        tmp = Path(tmp_name)
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(payload, fh, indent=2, sort_keys=True)
+                fh.write("\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, self.path)
+            os.chmod(self.path, 0o600)
+        except Exception:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+            raise
+
+    def stats(self) -> dict:
+        return {"devices": len(self.devices), "path": str(self.path)}
+
+
+def prune_device_store(
+    config: Config,
+    *,
+    max_age_days: int,
+    max_devices: int,
+) -> dict:
+    """Retention hook: prune the device store; never creates it."""
+    path = device_store_path(config)
+    if not path.exists():
+        return {"path": str(path), "removed": 0, "remaining": 0}
+    store = DeviceStore(path)
+    before = len(store.devices)
+    removed = store.prune(max_age_days, max_devices)
+    if removed:
+        store.save()
+    return {"path": str(path), "removed": removed, "remaining": before - removed}

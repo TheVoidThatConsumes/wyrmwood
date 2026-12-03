@@ -128,6 +128,12 @@ class DetectionConfig:
     detect_multichannel: bool = False
     detect_pmf_downgrade: bool = False
     detect_malformed_ie: bool = False
+    # M8 roadmap detections.
+    detect_wps: bool = False
+    wps_threshold: int = 10
+    detect_csa: bool = False
+    detect_mac_rotation: bool = False
+    mac_rotation_threshold: int = 8
 
 
 @dataclass
@@ -160,6 +166,9 @@ class RetentionConfig:
     # The watcher state file is bounded by both age and peer count.
     watcher_state_days: int = 30
     watcher_state_max_peers: int = 1000
+    # The device-timeline store is bounded by age and device count.
+    devices_days: int = 30
+    devices_max: int = 10000
 
 
 @dataclass
@@ -490,11 +499,23 @@ class Config:
             "detect_multichannel",
             "detect_pmf_downgrade",
             "detect_malformed_ie",
+            "detect_wps",
+            "detect_csa",
+            "detect_mac_rotation",
         ):
             check(
                 isinstance(getattr(det, name), bool),
                 f"detection.{name} must be boolean",
             )
+        check(
+            _is_int(det.wps_threshold) and 1 <= det.wps_threshold <= 1_000_000,
+            "detection.wps_threshold must be 1..1000000",
+        )
+        check(
+            _is_int(det.mac_rotation_threshold)
+            and 2 <= det.mac_rotation_threshold <= 1_000_000,
+            "detection.mac_rotation_threshold must be 2..1000000",
+        )
 
         rf = self.rf
         check(isinstance(rf.enabled, bool), "rf.enabled must be boolean")
@@ -564,6 +585,14 @@ class Config:
             _is_int(ret.watcher_state_max_peers)
             and 1 <= ret.watcher_state_max_peers <= 100_000,
             "retention.watcher_state_max_peers must be 1..100000",
+        )
+        check(
+            _is_int(ret.devices_days) and 1 <= ret.devices_days <= 3650,
+            "retention.devices_days must be 1..3650",
+        )
+        check(
+            _is_int(ret.devices_max) and 100 <= ret.devices_max <= 10_000_000,
+            "retention.devices_max must be 100..10000000",
         )
 
         out = self.outputs

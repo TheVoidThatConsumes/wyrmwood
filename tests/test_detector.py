@@ -404,3 +404,117 @@ def test_multichannel_inactive_by_default():
     ]
     alerts = detect_packets(packets, cfg)
     assert not any(a.type == "MULTICHANNEL_BSSID" for a in alerts)
+
+
+def probe_multi(src, ssids, ts=1000.0, wps=False):
+    layers = [
+        Dot11(type=0, subtype=4, addr1="ff:ff:ff:ff:ff:ff", addr2=src, addr3="00:00:00:00:00:00"),
+    ]
+    for ssid in ssids:
+        layers.append(Dot11Elt(ID=0, info=ssid.encode()))
+    if wps:
+        layers.append(Dot11Elt(ID=221, info=b"\x00\x50\xf2\x04\x10\x10\x00\x01\x10"))
+    pkt = RadioTap()
+    for layer in layers:
+        pkt = pkt / layer
+    pkt.time = ts
+    return pkt
+
+
+def assoc_wps(src=STA, bssid=AP, ts=1000.0, wps=True):
+    layers = [
+        Dot11(type=0, subtype=0, addr1=bssid, addr2=src, addr3=bssid),
+        Dot11Elt(ID=0, info=b"HomeNet"),
+    ]
+    if wps:
+        layers.append(Dot11Elt(ID=221, info=b"\x00\x50\xf2\x04\x10\x10\x00\x01\x10"))
+    pkt = RadioTap()
+    for layer in layers:
+        pkt = pkt / layer
+    pkt.time = ts
+    return pkt
+
+
+def csa_beacon(ssid="HomeNet", src=AP, ts=1000.0):
+    pkt = (
+        RadioTap()
+        / Dot11(type=0, subtype=8, addr1="ff:ff:ff:ff:ff:ff", addr2=src, addr3=src)
+        / Dot11Beacon()
+        / Dot11Elt(ID=0, info=ssid.encode())
+        / Dot11Elt(ID=37, info=b"\x01\x0b\x00")
+    )
+    pkt.time = ts
+    return pkt
+
+
+def test_wps_brute_from_assoc_storm():
+    cfg = DetectionConfig(window_seconds=10, detect_wps=True, wps_threshold=3)
+    packets = [assoc_wps(ts=1000 + i * 0.2) for i in range(3)]
+    alerts = detect_packets(packets, cfg)
+    wps = [a for a in alerts if a.type == "WPS_BRUTE"]
+    assert len(wps) == 1
+    assert wps[0].src_mac == STA
+
+
+def test_wps_inactive_by_default():
+    cfg = DetectionConfig(window_seconds=10)
+    packets = [assoc_wps(ts=1000 + i * 0.2) for i in range(3)]
+    alerts = detect_packets(packets, cfg)
+    assert not any(a.type == "WPS_BRUTE" for a in alerts)
+
+
+def test_wps_brute_from_probe_storm():
+    cfg = DetectionConfig(window_seconds=10, detect_wps=True, wps_threshold=3)
+    packets = [probe_multi(STA, ["X"], ts=1000 + i * 0.2, wps=True) for i in range(3)]
+    alerts = detect_packets(packets, cfg)
+    assert any(a.type == "WPS_BRUTE" for a in alerts)
+
+
+def test_csa_alert():
+    cfg = DetectionConfig(detect_csa=True)
+    alerts = detect_packets([csa_beacon(ts=1000)], cfg)
+    csa = [a for a in alerts if a.type == "CHANNEL_SWITCH_ANNOUNCEMENT"]
+    assert len(csa) == 1
+    assert csa[0].bssid == AP
+
+
+def test_csa_inactive_by_default():
+    cfg = DetectionConfig()
+    alerts = detect_packets([csa_beacon(ts=1000)], cfg)
+    assert not any(a.type == "CHANNEL_SWITCH_ANNOUNCEMENT" for a in alerts)
+
+
+def test_mac_rotation_grouped_by_multi_ssid_probe():
+    cfg = DetectionConfig(
+        window_seconds=10, detect_mac_rotation=True, mac_rotation_threshold=3
+    )
+    ssids = ["HomeNet", "FreeWifi"]
+    packets = [
+        probe_multi(f"66:00:00:00:00:{i:02x}", ssids, ts=1000 + i) for i in range(3)
+    ]
+    alerts = detect_packets(packets, cfg)
+    rotation = [a for a in alerts if a.type == "MAC_ROTATION"]
+    assert len(rotation) == 1
+    assert rotation[0].count == 3
+    assert rotation[0].ssid == "FreeWifi,HomeNet"
+
+
+def test_mac_rotation_single_ssid_probe_is_quiet():
+    cfg = DetectionConfig(
+        window_seconds=10, detect_mac_rotation=True, mac_rotation_threshold=3
+    )
+    packets = [
+        probe_multi(f"66:00:00:00:00:{i:02x}", ["Popular"], ts=1000 + i)
+        for i in range(3)
+    ]
+    alerts = detect_packets(packets, cfg)
+    assert not any(a.type == "MAC_ROTATION" for a in alerts)
+
+
+def test_mac_rotation_inactive_by_default():
+    cfg = DetectionConfig(window_seconds=10)
+    packets = [
+        probe_multi(f"66:00:00:00:00:{i:02x}", ["A", "B"], ts=1000 + i) for i in range(3)
+    ]
+    alerts = detect_packets(packets, cfg)
+    assert not any(a.type == "MAC_ROTATION" for a in alerts)

@@ -135,6 +135,54 @@ def _rsn_mfpc(pkt) -> bool | None:
     return None
 
 
+def _probe_ssids(pkt) -> list[str]:
+    """All SSID elements carried by one management frame, in order."""
+    ssids: list[str] = []
+    elt = pkt.getlayer(Dot11Elt)
+    while elt is not None:
+        if getattr(elt, "ID", None) == 0:
+            info = getattr(elt, "info", b"")
+            if isinstance(info, bytes):
+                ssids.append(info.decode("utf-8", "replace"))
+            else:
+                ssids.append(str(info))
+        payload = getattr(elt, "payload", None)
+        nxt = payload.getlayer(Dot11Elt) if payload is not None else None
+        if nxt is elt:
+            break
+        elt = nxt
+    return ssids
+
+
+def _has_ie(pkt, ie_id: int) -> bool:
+    elt = pkt.getlayer(Dot11Elt)
+    while elt is not None:
+        if getattr(elt, "ID", None) == ie_id:
+            return True
+        payload = getattr(elt, "payload", None)
+        nxt = payload.getlayer(Dot11Elt) if payload is not None else None
+        if nxt is elt:
+            break
+        elt = nxt
+    return False
+
+
+def _has_wps_ie(pkt) -> bool:
+    """True when a WPS vendor element (221, OUI 00:50:F2, type 04) is present."""
+    elt = pkt.getlayer(Dot11Elt)
+    while elt is not None:
+        if getattr(elt, "ID", None) == 221:
+            info = getattr(elt, "info", b"")
+            if isinstance(info, bytes) and len(info) >= 4 and info[:4] == b"\x00\x50\xf2\x04":
+                return True
+        payload = getattr(elt, "payload", None)
+        nxt = payload.getlayer(Dot11Elt) if payload is not None else None
+        if nxt is elt:
+            break
+        elt = nxt
+    return False
+
+
 def _protected(d11) -> bool | None:
     """802.11 Protected Frame flag (used by 802.11w/PMF)."""
     try:
@@ -176,6 +224,7 @@ class Detector:
         self._ssid_allowlist = set(config.rogue_ssid_allowlist)
         self._pmf_state: dict[tuple, dict] = {}
         self._channels: dict[str, dict[int, float]] = defaultdict(dict)
+        self._probe_fingerprints: dict[tuple, dict[str, float]] = defaultdict(dict)
 
     def _prune_state(self, ts: float) -> None:
         """Bound memory when randomized MACs create many short-lived keys."""
@@ -215,6 +264,12 @@ class Detector:
                     del seen[channel]
             if not seen:
                 del self._channels[bssid]
+        for fingerprint, sources in list(self._probe_fingerprints.items()):
+            for source, seen_ts in list(sources.items()):
+                if seen_ts < cutoff:
+                    del sources[source]
+            if not sources:
+                del self._probe_fingerprints[fingerprint]
         self._last_prune = ts
 
     def _make_alert(
@@ -578,6 +633,107 @@ class Detector:
             frame_end=frame_no,
         )
 
+    def _csa_alert(
+        self, *, bssid: str, ts: float, frame_no: int, channel: int | None
+    ) -> Alert | None:
+        """Alert on Channel Switch Announcement elements (ID 37) in beacons.
+
+        Opt-in: legitimate APs emit CSA during DFS radar events on 5 GHz, so
+        this is noisy unless the deployment has no DFS channels.
+        """
+        key = ("CSA", bssid)
+        last = self._last_alert.get(key)
+        if last is not None and ts - last < self.config.window_seconds:
+            return None
+        self._last_alert[key] = ts
+        return self._make_alert(
+            type_="CHANNEL_SWITCH_ANNOUNCEMENT",
+            severity="medium",
+            src=bssid,
+            dst=None,
+            bssid=bssid,
+            ssid=None,
+            channel=channel,
+            count=1,
+            first_ts=ts,
+            last_ts=ts,
+            frame_start=frame_no,
+            frame_end=frame_no,
+        )
+
+    def _mac_rotation_alert(
+        self,
+        *,
+        src: str | None,
+        ssids: list[str],
+        ts: float,
+        frame_no: int,
+        channel: int | None,
+    ) -> Alert | None:
+        """Group rotating/randomised MACs by shared multi-SSID probe fingerprint.
+
+        The fingerprint must contain at least two SSIDs to avoid the trivial
+        false positive where many stations probe one popular SSID. A probe
+        request can only carry one SSID, so a multi-SSID probe is itself
+        anomalous (802.11 forbids it) — exactly the kind of frame scanners
+        and deauth-automation tools emit.
+        """
+        fingerprint = tuple(sorted(set(ssids)))
+        if len(fingerprint) < 2:
+            return None
+        sources = self._probe_fingerprints[fingerprint]
+        sources[src or "unknown"] = ts
+        if len(sources) < self.config.mac_rotation_threshold:
+            return None
+        key = ("MAC_ROTATION", fingerprint)
+        last = self._last_alert.get(key)
+        if last is not None and ts - last < self.config.window_seconds:
+            return None
+        self._last_alert[key] = ts
+        return self._make_alert(
+            type_="MAC_ROTATION",
+            severity="medium",
+            src=src,
+            dst=None,
+            bssid=None,
+            ssid=",".join(fingerprint),
+            channel=channel,
+            count=len(sources),
+            first_ts=ts,
+            last_ts=ts,
+            frame_start=frame_no,
+            frame_end=frame_no,
+        )
+
+    def device_summary(self) -> dict[str, dict]:
+        """Layer-4 state export for the device-timeline store.
+
+        Returns bounded per-device observations collected this pass: beaconed
+        SSIDs, channels seen, and PMF state, keyed by MAC. Consumers merge
+        this into the persistent device store.
+        """
+        summary: dict[str, dict] = {}
+        for src, ssids in self._beacons.items():
+            if not src or src == "unknown":
+                continue
+            entry = summary.setdefault(
+                src, {"ssids": set(), "channels": set(), "pmf": None, "kind": "ap"}
+            )
+            entry["ssids"].update(s for s in ssids if s)
+        for bssid, channels in self._channels.items():
+            entry = summary.setdefault(
+                bssid, {"ssids": set(), "channels": set(), "pmf": None, "kind": "ap"}
+            )
+            entry["channels"].update(channels)
+        for (bssid, ssid), state in self._pmf_state.items():
+            entry = summary.setdefault(
+                bssid, {"ssids": set(), "channels": set(), "pmf": None, "kind": "ap"}
+            )
+            if ssid:
+                entry["ssids"].add(ssid)
+            entry["pmf"] = bool(state["mfpc"])
+        return summary
+
     def feed(self, pkt, frame_no: int) -> list[Alert]:
         d11 = pkt.getlayer(Dot11)
         if d11 is None or int(getattr(d11, "type", -1)) != 0:
@@ -678,7 +834,25 @@ class Detector:
                 channel=channel,
                 protected=protected,
             )
-            return [alert] if alert else []
+            result = [alert] if alert else []
+            if self.config.detect_wps and _has_wps_ie(pkt):
+                wps = self._window_alert(
+                    key=("WPS", src, bssid),
+                    ts=ts,
+                    frame_no=frame_no,
+                    threshold=self.config.wps_threshold,
+                    type_="WPS_BRUTE",
+                    severity="medium",
+                    src=src,
+                    dst=dst,
+                    bssid=bssid,
+                    ssid=None,
+                    channel=channel,
+                    protected=protected,
+                )
+                if wps:
+                    result.append(wps)
+            return result
 
         if subtype == 11:  # authentication
             alert = self._window_alert(
@@ -712,7 +886,36 @@ class Detector:
                 channel=channel,
                 protected=protected,
             )
-            return [alert] if alert else []
+            if alert:
+                alerts.append(alert)
+            if self.config.detect_wps and _has_wps_ie(pkt):
+                wps = self._window_alert(
+                    key=("WPS", src, bssid),
+                    ts=ts,
+                    frame_no=frame_no,
+                    threshold=self.config.wps_threshold,
+                    type_="WPS_BRUTE",
+                    severity="medium",
+                    src=src,
+                    dst=dst,
+                    bssid=bssid,
+                    ssid=None,
+                    channel=channel,
+                    protected=protected,
+                )
+                if wps:
+                    alerts.append(wps)
+            if self.config.detect_mac_rotation:
+                rotation = self._mac_rotation_alert(
+                    src=src,
+                    ssids=_probe_ssids(pkt),
+                    ts=ts,
+                    frame_no=frame_no,
+                    channel=channel,
+                )
+                if rotation:
+                    alerts.append(rotation)
+            return alerts
 
         if subtype == 5:  # probe response
             if not (
@@ -800,6 +1003,12 @@ class Detector:
                     )
                     if alert:
                         alerts.append(alert)
+                if self.config.detect_csa and _has_ie(pkt, 37):
+                    alert = self._csa_alert(
+                        bssid=bssid, ts=ts, frame_no=frame_no, channel=channel
+                    )
+                    if alert:
+                        alerts.append(alert)
 
             if len(seen) >= self.config.beacon_threshold:
                 key = ("BEACON", src)
@@ -875,10 +1084,8 @@ def process_pcap(
     *,
     default_channel: int | None = None,
 ) -> list[Alert]:
-    alerts, _frames = process_pcap_counting(
-        path, config, default_channel=default_channel
-    )
-    return alerts
+    result = process_pcap_full(path, config, default_channel=default_channel)
+    return result["alerts"]
 
 
 def process_pcap_counting(
@@ -888,6 +1095,17 @@ def process_pcap_counting(
     default_channel: int | None = None,
 ) -> tuple[list[Alert], int]:
     """Like process_pcap but also returns the number of frames parsed."""
+    result = process_pcap_full(path, config, default_channel=default_channel)
+    return result["alerts"], result["frames"]
+
+
+def process_pcap_full(
+    path: str,
+    config: DetectionConfig,
+    *,
+    default_channel: int | None = None,
+) -> dict:
+    """Parse one pcap and return alerts, frame count, and device observations."""
     reader = PcapReader(str(path))
     try:
         alerts: list[Alert] = []
@@ -897,7 +1115,11 @@ def process_pcap_counting(
             alerts.extend(detector.feed(pkt, frame_no))
             frames = frame_no
         alerts.extend(detector.finish())
-        return alerts, frames
+        return {
+            "alerts": alerts,
+            "frames": frames,
+            "devices": detector.device_summary(),
+        }
     finally:
         reader.close()
 
