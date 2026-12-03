@@ -519,16 +519,15 @@ Phones already speak IPsec: both iOS and Android have an IKEv2 client in
 Settings → VPN. To use it instead of the WireGuard app:
 
 ```bash
-sudo apt install strongswan-swanctl charon-systemd     # or dnf/pacman equivalent
-# server certificate (the phone must trust it — internal CA, or a publicly
-# trusted cert if this host has a name), and an EAP password file:
-sudo wyrm config set vpn.provider strongswan
-sudo wyrm config set vpn.strongswan.certificate_file /etc/swanctl/x509/server.pem
-sudo wyrm config set vpn.strongswan.eap_username phone
-sudo sh -c 'printf "%s\n" "a-strong-password" > /etc/swanctl/private/eap-pass' && sudo chmod 0600 /etc/swanctl/private/eap-pass
-sudo wyrm config set vpn.strongswan.eap_password_file /etc/swanctl/private/eap-pass
+# One command: generates a strong password + self-signed server cert,
+# sets the whole EAP configuration. (--with-ikev2 on the installer installs
+# strongSwan; the command prints the one-time password.)
+sudo wyrm vpn enable-ikev2 --username phone
 sudo wyrm vpn apply
 ```
+
+Supply `--cert`/`--password-file` to use your own CA-signed certificate and
+password file instead of the generated self-signed pair.
 
 On the phone: Settings → VPN → IKEv2 → server = this PC's address, username
 `phone`, password from the file. The server authenticates by certificate;

@@ -185,3 +185,45 @@ def test_vpn_up_is_one_command(tmp_path, monkeypatch):
     assert cfg.vpn.enabled is True
     assert cfg.vpn.interface == "wg0"
     assert cfg.vpn.suricata_interface == "wg0"  # --l7
+
+
+def test_vpn_enable_ikev2_one_shot(tmp_path, monkeypatch):
+    import subprocess
+    from types import SimpleNamespace
+
+    from wyrm import cli as cli_module
+    from wyrm.cli import cmd_vpn
+
+    path = tmp_path / "config.json"
+    cfg0 = Config()
+    keyfile = tmp_path / "server.key"
+    keyfile.write_text("KEY")
+    import os as _os
+
+    _os.chmod(keyfile, 0o600)
+    cfg0.vpn.strongswan.private_key_file = str(keyfile)
+    cfg0.save(path)
+    cert = tmp_path / "server.pem"
+    cert.write_text("CERT")
+    passfile = tmp_path / "eap-pass"
+    passfile.write_text("pw\n")
+    _os.chmod(passfile, 0o600)
+    monkeypatch.setattr(cli_module, "is_root", lambda: True)
+    monkeypatch.setattr(cli_module, "which", lambda name: None)  # no openssl/swanctl
+
+    rc = cmd_vpn(
+        SimpleNamespace(
+            action="enable-ikev2",
+            config=str(path),
+            username="phone",
+            cert=str(cert),
+            password_file=str(passfile),
+        )
+    )
+    assert rc == 0
+    cfg = Config.load(path)
+    assert cfg.vpn.provider == "strongswan"
+    assert cfg.vpn.enabled is True
+    assert cfg.vpn.strongswan.eap_username == "phone"
+    assert cfg.vpn.strongswan.eap_password_file == str(passfile)
+    assert cfg.vpn.strongswan.certificate_file == str(cert)

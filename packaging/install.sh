@@ -10,6 +10,8 @@ ALLOW_DEFAULT=0
 # Offensive tooling (aireplay-ng) is only installed when the operator asks
 # for the live own-AP test: defensive defaults, audit W-9.
 WITH_LIVE_TEST="${WYRM_LIVE_TEST:-0}"
+# Built-in phone VPN (IKEv2/EAP): install strongSwan when asked.
+WITH_IKEV2="${WYRM_IKEV2:-0}"
 # The supervisor (wyrmd) is the default service model; --legacy-units opts
 # into the old split capture/detector/outbox model instead.
 LEGACY_UNITS=0
@@ -26,13 +28,14 @@ while [ "$#" -gt 0 ]; do
     --channel)   CHANNEL="${2:?missing value}"; shift 2 ;;
     --allow-default-interface) ALLOW_DEFAULT=1; shift ;;
     --with-live-test) WITH_LIVE_TEST=1; shift ;;
+    --with-ikev2) WITH_IKEV2=1; shift ;;
     --legacy-units) LEGACY_UNITS=1; shift ;;
     --ocelli-url) OCELLI_URL="${2:?missing value}"; shift 2 ;;
     --ocelli-token) OCELLI_TOKEN="${2:?missing value}"; shift 2 ;;
     --ocelli-host) OCELLI_HOST="${2:?missing value}"; shift 2 ;;
     --sensor-id) SENSOR_ID="${2:?missing value}"; shift 2 ;;
     -h|--help)
-      echo "usage: sudo $0 [--interface wlan1] [--channel 6] [--allow-default-interface] [--with-live-test] [--legacy-units] [--ocelli-url URL] [--ocelli-token TOKEN] [--ocelli-host HOST] [--sensor-id NAME]"
+      echo "usage: sudo $0 [--interface wlan1] [--channel 6] [--allow-default-interface] [--with-live-test] [--with-ikev2] [--legacy-units] [--ocelli-url URL] [--ocelli-token TOKEN] [--ocelli-host HOST] [--sensor-id NAME]"
       exit 0
       ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -62,18 +65,27 @@ if command -v apt-get >/dev/null 2>&1; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -y
   apt-get install -y python3 python3-venv python3-pip tcpdump iw wireless-regdb libpcap0.8 wireguard-tools
+  if [ "$WITH_IKEV2" = "1" ]; then
+    apt-get install -y strongswan-swanctl charon-systemd
+  fi
   apt-get install -y tshark || echo "  (tshark optional; continuing)"
   if [ "$WITH_LIVE_TEST" = "1" ]; then
     apt-get install -y aircrack-ng || echo "  (aircrack-ng optional; live test needs it)"
   fi
 elif command -v dnf >/dev/null 2>&1; then
   dnf install -y python3 python3-pip tcpdump iw wireless-regdb libpcap wireguard-tools
+  if [ "$WITH_IKEV2" = "1" ]; then
+    dnf install -y strongswan
+  fi
   dnf install -y wireshark-cli || echo "  (tshark optional; continuing)"
   if [ "$WITH_LIVE_TEST" = "1" ]; then
     dnf install -y aircrack-ng || echo "  (aircrack-ng optional; live test needs it)"
   fi
 elif command -v pacman >/dev/null 2>&1; then
   pacman -Sy --noconfirm python python-pip tcpdump iw wireless-regdb libpcap wireguard-tools
+  if [ "$WITH_IKEV2" = "1" ]; then
+    pacman -S --noconfirm strongswan
+  fi
   pacman -S --noconfirm wireshark-cli || echo "  (tshark optional; continuing)"
   if [ "$WITH_LIVE_TEST" = "1" ]; then
     pacman -S --noconfirm aircrack-ng || echo "  (aircrack-ng optional; live test needs it)"

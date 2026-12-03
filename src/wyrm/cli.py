@@ -182,6 +182,20 @@ def build_parser() -> argparse.ArgumentParser:
         "(no private key is stored on this host)",
     )
     vup.add_argument("--json", action="store_true")
+    veap = vsub.add_parser(
+        "enable-ikev2",
+        help="one-shot: built-in phone VPN (IKEv2/EAP) — no app on the phone",
+    )
+    _add_config(veap)
+    veap.add_argument("--username", required=True, help="the phone's login name")
+    veap.add_argument(
+        "--cert", default=None, help="server certificate (self-signed generated if omitted)"
+    )
+    veap.add_argument(
+        "--password-file",
+        default=None,
+        help="EAP password file (a strong random one is generated if omitted)",
+    )
 
     p = sub.add_parser("honeypot", help="inspect or run passive honeypot listeners")
     _add_config(p)
@@ -517,6 +531,82 @@ def _report_event_failure(event: dict | None) -> None:
 
 def cmd_vpn(args) -> int:
     from .vpn import get_provider
+
+    if args.action == "enable-ikev2":
+        import secrets
+        import socket as socket_module
+
+        if not is_root():
+            print("wyrm: enable-ikev2 requires root", file=sys.stderr)
+            return 2
+        config = _load(args)
+        strong = config.vpn.strongswan
+        swan_dir = Path(strong.config_dir)
+        private_dir = swan_dir.parent / "private"
+        x509_dir = swan_dir.parent / "x509"
+
+        if args.password_file:
+            password_file = Path(args.password_file)
+            generated_password = None
+        else:
+            private_dir.mkdir(parents=True, exist_ok=True)
+            os.chmod(private_dir, 0o700)
+            password_file = private_dir / "eap-pass"
+            generated_password = secrets.token_urlsafe(18)
+            fd = os.open(password_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="ascii") as fh:
+                fh.write(generated_password + "\n")
+            os.chmod(password_file, 0o600)
+
+        if args.cert:
+            cert_file = args.cert
+            key_file = strong.private_key_file
+        else:
+            if not which("openssl"):
+                print("wyrm: openssl is required to generate a self-signed cert", file=sys.stderr)
+                return 2
+            private_dir.mkdir(parents=True, exist_ok=True)
+            x509_dir.mkdir(parents=True, exist_ok=True)
+            os.chmod(private_dir, 0o700)
+            key_file = str(private_dir / "server.key")
+            cert_file = str(x509_dir / "server.pem")
+            host = config.outputs.ocelli_host or socket_module.gethostname()
+            proc = run(
+                [
+                    "openssl", "req", "-x509", "-newkey", "rsa:2048",
+                    "-keyout", key_file, "-out", cert_file,
+                    "-days", "3650", "-nodes", "-subj", f"/CN={host}",
+                ],
+                timeout=60,
+            )
+            if proc.returncode != 0:
+                print("wyrm: openssl cert generation failed", file=sys.stderr)
+                return 2
+            os.chmod(key_file, 0o600)
+            os.chmod(cert_file, 0o644)
+
+        config.vpn.provider = "strongswan"
+        config.vpn.enabled = True
+        strong.eap_username = args.username
+        strong.eap_password_file = str(password_file)
+        strong.certificate_file = cert_file
+        strong.private_key_file = key_file
+        strong.remote_gateway = None
+        config.save(args.config)
+
+        print("wyrm: built-in phone VPN (IKEv2/EAP) configured")
+        print(f"  server:  this host (cert {cert_file})")
+        print(f"  username: {args.username}")
+        if generated_password:
+            print(f"  password: {generated_password}  (stored 0600 in {password_file})")
+        else:
+            print(f"  password: read from {password_file}")
+        if not which("swanctl"):
+            print("  install strongSwan first (installer flag --with-ikev2), then:")
+        print("  sudo wyrm vpn apply")
+        print("  phone: Settings > VPN > IKEv2 — server address, username, password")
+        print("  (accept the self-signed cert once, or install your CA on the phone)")
+        return 0
 
     if args.action == "up":
         from .config import Config as _Config

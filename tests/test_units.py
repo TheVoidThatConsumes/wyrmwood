@@ -166,3 +166,9 @@ def test_deploy_script_supports_signed_releases():
     assert "--verify" in deploy
     assert "minisign -V" in deploy
     assert "deploy-minisign.pub" in deploy
+
+
+def test_installer_supports_ikev2_flag():
+    installer = (PACKAGING / "install.sh").read_text(encoding="utf-8")
+    assert "--with-ikev2" in installer
+    assert "strongswan" in installer
