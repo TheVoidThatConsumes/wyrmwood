@@ -417,3 +417,43 @@ def test_strongswan_render_includes_peer_connections(tmp_path):
     # Revoked peers disappear from the render.
     provider.revoke_peer("phone")
     assert "wyrm-phone {" not in provider.render_config()
+
+
+def test_eap_road_warrior_render_and_secrets(tmp_path):
+    from wyrm.vpn import StrongSwanProvider
+
+    cfg, _ = make_strongswan(tmp_path)
+    cert = tmp_path / "server-cert.pem"
+    cert.write_text("CERT", encoding="ascii")
+    cfg.vpn.strongswan.certificate_file = str(cert)
+    eap_pass = tmp_path / "eap-pass"
+    eap_pass.write_text("hunter2", encoding="ascii")
+    os.chmod(eap_pass, 0o600)
+    cfg.vpn.strongswan.eap_username = "phone"
+    cfg.vpn.strongswan.eap_password_file = str(eap_pass)
+    cfg.vpn.strongswan.remote_gateway = None
+
+    provider = StrongSwanProvider(cfg)
+    rendered = provider.render_config()
+    assert "auth = eap-mschapv2" in rendered
+    assert "id = phone" in rendered
+    assert "remote_addrs = %any" in rendered
+    assert "mobike = yes" in rendered
+    assert "pools {" in rendered
+    assert "wyrm-road-warriors" in rendered
+
+    secrets = provider.render_secrets("hunter2")
+    assert 'secret = "hunter2"' in secrets
+    assert "id = phone" in secrets
+    assert "managed-by: wyrm" in secrets
+
+
+def test_eap_validation_requires_certificate_and_password(tmp_path):
+    cfg, _ = make_strongswan(tmp_path)
+    eap_pass = tmp_path / "eap-pass"
+    eap_pass.write_text("x", encoding="ascii")
+    os.chmod(eap_pass, 0o600)
+    cfg.vpn.strongswan.eap_username = "phone"
+    cfg.vpn.strongswan.eap_password_file = str(eap_pass)
+    with pytest.raises(ValueError, match="certificate_file"):
+        cfg.validate()

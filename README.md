@@ -513,6 +513,31 @@ router** (the decrypt chokepoint) and shipping its eve.json to Ocelli —
 equivalent coverage, different box. The enterprise mirror/SPAN section below
 is the wired-core version of the same idea.
 
+### Phone VPN with NO app: built-in IKEv2 (strongSwan)
+
+Phones already speak IPsec: both iOS and Android have an IKEv2 client in
+Settings → VPN. To use it instead of the WireGuard app:
+
+```bash
+sudo apt install strongswan-swanctl charon-systemd     # or dnf/pacman equivalent
+# server certificate (the phone must trust it — internal CA, or a publicly
+# trusted cert if this host has a name), and an EAP password file:
+sudo wyrm config set vpn.provider strongswan
+sudo wyrm config set vpn.strongswan.certificate_file /etc/swanctl/x509/server.pem
+sudo wyrm config set vpn.strongswan.eap_username phone
+sudo sh -c 'printf "%s\n" "a-strong-password" > /etc/swanctl/private/eap-pass' && sudo chmod 0600 /etc/swanctl/private/eap-pass
+sudo wyrm config set vpn.strongswan.eap_password_file /etc/swanctl/private/eap-pass
+sudo wyrm vpn apply
+```
+
+On the phone: Settings → VPN → IKEv2 → server = this PC's address, username
+`phone`, password from the file. The server authenticates by certificate;
+Wyrmwood renders the EAP secret into a wyrm-managed `0600`
+`wyrm-secrets.conf` (never into `wyrm.conf`) and removes it on `vpn down`.
+Peers connect from anywhere (mobike), get a virtual IP from
+`vpn.strongswan.eap_pool` (default 10.10.0.0/24), and `wyrm-health` tracks
+the `vpn` role like any other.
+
 ## Honeypot (opt-in)
 
 The passive honeypot is **off by default** (`honeypot.enabled=false`). It

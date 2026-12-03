@@ -30,7 +30,7 @@ from typing import Iterable
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
-from .config import Config
+from .config import Config, StrongSwanConfig
 from .contracts import public_key_fingerprint
 
 PEER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$")
@@ -755,10 +755,15 @@ class StrongSwanProvider(VpnProvider):
     def _config_path(self) -> Path:
         return Path(self.config.vpn.strongswan.config_dir) / "wyrm.conf"
 
+    def _secrets_path(self) -> Path:
+        return Path(self.config.vpn.strongswan.config_dir) / "wyrm-secrets.conf"
+
     def render_config(self, peers: Iterable[Peer] | None = None) -> str:
         strong = self.config.vpn.strongswan
         if peers is None:
             peers = self.store.list_peers()
+        if strong.eap_username:
+            return self._render_eap_road_warrior(strong)
         lines = [
             self.marker,
             "connections {",
@@ -832,6 +837,129 @@ class StrongSwanProvider(VpnProvider):
         lines.append("# provisioned via the trust plane (internal CA).")
         return "\n".join(lines) + "\n"
 
+    def _render_eap_road_warrior(self, strong: StrongSwanConfig) -> str:
+        """Connection for phones using the BUILT-IN IKEv2 client (no app):
+        username/password via EAP-MSCHAPv2, server auth by certificate, and
+        a virtual-IP pool for clients."""
+        lines = [
+            self.marker,
+            "connections {",
+            f"    {strong.connection} {{",
+            "        version = 2",
+            "        remote_addrs = %any",
+            f"        proposals = {strong.ike_proposal}",
+            "        unique = replace",
+            "        mobike = yes",
+            "        dpd_delay = 30s",
+            "        local {",
+            "            auth = pubkey",
+            f"            certs = {strong.certificate_file}",
+            "        }",
+            "        remote {",
+            "            auth = eap-mschapv2",
+            f"            id = {strong.eap_username}",
+            "        }",
+            "        children {",
+            f"            {strong.connection} {{",
+            "                local_ts = dynamic",
+            "                remote_ts = dynamic",
+            f"                esp_proposals = {strong.esp_proposal}",
+            "                policies = no",
+            "                start_action = trap",
+            "            }",
+            "        }",
+            "    }",
+            "}",
+            "",
+            "pools {",
+            "    wyrm-road-warriors {",
+            f"        addrs = {strong.eap_pool}",
+            "    }",
+            "}",
+            "",
+            "authorities { }",
+            "",
+        ]
+        return "\n".join(lines) + "\n"
+
+    def render_secrets(self, password: str) -> str:
+        """swanctl secrets conf for the EAP password (0600, wyrm-managed).
+
+        The password is read from the operator's 0600 file at apply time;
+        strongSwan requires it in its own config, so it is rendered here
+        with the same protections rather than embedded in wyrm.conf.
+        """
+        strong = self.config.vpn.strongswan
+        escaped = password.replace("\\", "\\\\").replace('"', '\\"')
+        return (
+            f"{self.marker}\n"
+            "secrets {\n"
+            "    eap-wyrm {\n"
+            f"        id = {strong.eap_username}\n"
+            f'        secret = "{escaped}"\n'
+            "    }\n"
+            "}\n"
+        )
+
+    def _write_managed(self, path: Path, content: str) -> tuple[bool, Path | None]:
+        """Write a wyrm-managed file in config_dir with marker/backup logic.
+
+        Returns (had_previous, backup). Refuses to overwrite non-wyrm files.
+        """
+        if path.is_symlink():
+            raise VpnError(f"refusing to write a symlinked wyrm file: {path}")
+        backup = None
+        had_previous = path.exists()
+        if had_previous:
+            try:
+                first = path.read_text(encoding="utf-8").splitlines()[0]
+            except (OSError, IndexError):
+                first = ""
+            if first != self.marker:
+                raise VpnError(f"refusing to overwrite a non-Wyrm file: {path}")
+            backup = Path(self.config.state_dir) / f"{path.name}.bak"
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, backup)
+            os.chmod(backup, 0o600)
+        fd, tmp_name = tempfile.mkstemp(
+            dir=str(path.parent), prefix=".wyrm.", suffix=".tmp"
+        )
+        tmp = Path(tmp_name)
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(content)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, path)
+            os.chmod(path, 0o600)
+        except Exception:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+            raise
+        return had_previous, backup
+        swanctl = shutil.which("swanctl")
+        if not swanctl:
+            raise VpnError(
+                "strongSwan swanctl is not installed; install strongSwan-tools "
+                "or keep vpn.enabled=false"
+            )
+        try:
+            proc = subprocess.run(
+                [swanctl, *args],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise VpnError(f"swanctl invocation failed: {type(exc).__name__}") from exc
+        if proc.returncode != 0:
+            # Deliberately omit stdout/stderr: strongSwan may echo secret paths
+            # or credential details in diagnostics.
+            raise VpnError(f"swanctl {args[0]} failed (exit {proc.returncode})")
+
     def _run_swanctl(self, args: list[str]) -> None:
         swanctl = shutil.which("swanctl")
         if not swanctl:
@@ -871,44 +999,33 @@ class StrongSwanProvider(VpnProvider):
         config_dir = path.parent
         if not config_dir.is_dir():
             raise VpnError(f"strongSwan config directory does not exist: {config_dir}")
-        if path.is_symlink():
-            raise VpnError("refusing to write a symlinked Wyrm strongSwan config")
-        if path.exists():
+
+        secrets_path = self._secrets_path()
+        had_secrets, secrets_backup = False, None
+        if cfg.strongswan.eap_username:
+            # strongSwan needs the EAP password in its own config; read the
+            # operator's 0600 file and render it into a wyrm-managed 0600
+            # secrets conf (never into wyrm.conf itself).
             try:
-                first = path.read_text(encoding="utf-8").splitlines()[0]
-            except (OSError, IndexError):
-                first = ""
-            if first != self.marker:
+                password = Path(cfg.strongswan.eap_password_file).read_text(
+                    encoding="utf-8"
+                ).strip()
+            except OSError as exc:
                 raise VpnError(
-                    "refusing to overwrite a non-Wyrm strongSwan config file"
-                )
-        backup = Path(self.config.state_dir) / "strongswan-wyrm.conf.bak"
-        had_previous = path.exists()
-        if had_previous:
-            backup.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(path, backup)
-            os.chmod(backup, 0o600)
+                    f"cannot read EAP password file: {exc}"
+                ) from exc
+            had_secrets, secrets_backup = self._write_managed(
+                secrets_path, self.render_secrets(password)
+            )
 
         rendered = self.render_config()
-        fd, tmp_name = tempfile.mkstemp(
-            dir=str(config_dir), prefix=".wyrm.", suffix=".tmp"
-        )
-        tmp = Path(tmp_name)
+        had_previous, backup = self._write_managed(path, rendered)
         try:
-            os.fchmod(fd, 0o600)
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                fh.write(rendered)
-                fh.flush()
-                os.fsync(fh.fileno())
-            os.replace(tmp, path)
-            os.chmod(path, 0o600)
             self._run_swanctl(["--load-all", "--file", str(path)])
+            if had_secrets:
+                self._run_swanctl(["--load-all", "--file", str(secrets_path)])
         except Exception:
-            try:
-                tmp.unlink()
-            except OSError:
-                pass
-            if had_previous:
+            if backup is not None:
                 os.replace(backup, path)
                 os.chmod(path, 0o600)
             else:
@@ -916,11 +1033,20 @@ class StrongSwanProvider(VpnProvider):
                     path.unlink()
                 except OSError:
                     pass
+            if secrets_backup is not None:
+                os.replace(secrets_backup, secrets_path)
+                os.chmod(secrets_path, 0o600)
+            else:
+                try:
+                    secrets_path.unlink()
+                except OSError:
+                    pass
             raise
         return {
             "status": "applied",
             "provider": "strongswan",
             "connection": cfg.strongswan.connection,
+            "eap": cfg.strongswan.eap_username,
         }
 
     def down(self) -> dict:
@@ -944,6 +1070,17 @@ class StrongSwanProvider(VpnProvider):
             raise VpnError("refusing to remove a non-Wyrm strongSwan config file")
         self._run_swanctl(["--terminate", "--ike", cfg.strongswan.connection])
         path.unlink()
+        secrets_path = self._secrets_path()
+        if secrets_path.exists():
+            if secrets_path.is_symlink():
+                raise VpnError("refusing to remove a symlinked Wyrm secrets file")
+            try:
+                first = secrets_path.read_text(encoding="utf-8").splitlines()[0]
+            except (OSError, IndexError):
+                first = ""
+            if first != self.marker:
+                raise VpnError("refusing to remove a non-Wyrm secrets file")
+            secrets_path.unlink()
         return {
             "status": "down",
             "provider": "strongswan",

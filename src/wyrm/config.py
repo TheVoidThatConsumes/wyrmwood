@@ -233,6 +233,15 @@ class StrongSwanConfig:
     psk_file: str | None = None
     ike_proposal: str = "aes256-sha256-modp2048"
     esp_proposal: str = "aes256-sha256-modp2048"
+    # Road-warrior mode for phones WITHOUT an app: EAP-MSCHAPv2 with a
+    # username/password typed into the phone's built-in VPN settings.
+    # The server authenticates with certificate_file; the password lives in
+    # a 0600 file and is rendered into a wyrm-managed 0600 secrets conf.
+    eap_username: str | None = None
+    eap_password_file: str | None = None
+    # Virtual-IP pool handed to road-warrior clients (phone gets an address
+    # from this subnet when it connects).
+    eap_pool: str = "10.10.0.0/24"
 
 
 @dataclass
@@ -843,17 +852,44 @@ class Config:
                     )
             if vpn.enabled:
                 check(
-                    strong.remote_gateway is not None,
-                    "vpn.strongswan.remote_gateway is required when enabled",
+                    strong.remote_gateway is not None or strong.eap_username,
+                    "vpn.strongswan.remote_gateway is required when enabled "
+                    "(or use eap_username for road-warrior mode)",
                 )
-                check(
-                    bool(strong.local_ts) and bool(strong.remote_ts),
-                    "vpn.strongswan.local_ts and remote_ts are required when enabled",
-                )
-                check(
-                    bool(strong.private_key_file) ^ bool(strong.psk_file),
-                    "vpn.strongswan requires exactly one of private_key_file or psk_file",
-                )
+                if strong.eap_username:
+                    check(
+                        isinstance(strong.eap_username, str)
+                        and bool(re.fullmatch(r"[A-Za-z0-9_.@-]{1,64}", strong.eap_username)),
+                        "vpn.strongswan.eap_username is invalid",
+                    )
+                    check(
+                        strong.eap_password_file is not None,
+                        "vpn.strongswan.eap_password_file is required with eap_username",
+                    )
+                    check(
+                        strong.certificate_file is not None,
+                        "vpn.strongswan.certificate_file is required in EAP mode "
+                        "(the server authenticates with its certificate)",
+                    )
+                    try:
+                        ipaddress.ip_network(strong.eap_pool, strict=False)
+                    except (TypeError, ValueError):
+                        errors.append("vpn.strongswan.eap_pool must be a valid CIDR")
+                    if strong.eap_password_file:
+                        _check_secret_file(
+                            errors,
+                            "vpn.strongswan.eap_password_file",
+                            strong.eap_password_file,
+                        )
+                else:
+                    check(
+                        bool(strong.local_ts) and bool(strong.remote_ts),
+                        "vpn.strongswan.local_ts and remote_ts are required when enabled",
+                    )
+                    check(
+                        bool(strong.private_key_file) ^ bool(strong.psk_file),
+                        "vpn.strongswan requires exactly one of private_key_file or psk_file",
+                    )
                 if strong.private_key_file:
                     _check_secret_file(
                         errors,
