@@ -204,3 +204,9 @@ def test_collect_health_degrades_when_daemon_component_restarts(
     result = health.collect_health(cfg)
     assert result["status"] == "degraded"
     assert "daemon component restarting" in result["health"]["reasons"]
+
+
+def test_vpn_suricata_state_unconfigured():
+    from wyrm.health import _vpn_suricata_state
+
+    assert _vpn_suricata_state(Config()) == {"configured": False}

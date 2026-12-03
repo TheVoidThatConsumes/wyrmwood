@@ -265,3 +265,13 @@ def test_retention_caps_are_validated(tmp_path):
     cfg.retention.watcher_state_days = 0
     with pytest.raises(ValueError, match="watcher_state_days"):
         cfg.save(tmp_path / "config.json")
+
+
+def test_vpn_suricata_interface_validation():
+    cfg = Config.from_dict({"vpn": {"suricata_interface": "wg0"}})
+    assert cfg.vpn.suricata_interface == "wg0"
+    cfg.validate()
+
+    cfg = Config.from_dict({"vpn": {"suricata_interface": "bad iface!"}})
+    with pytest.raises(ValueError, match="suricata_interface"):
+        cfg.validate()

@@ -245,6 +245,10 @@ class VpnConfig:
     private_key_file: str = "/etc/wireguard/wg0.key"
     peer_dir: str = "/etc/wireguard/peers"
     public_endpoint: str | None = None
+    # WiFi-native full-L7 path: when set, this is the tunnel interface a
+    # Suricata instance watches (traffic lands decrypted on the concentrator);
+    # doctor and health verify the interface and Suricata attachment.
+    suricata_interface: str | None = None
     strongswan: StrongSwanConfig = field(default_factory=StrongSwanConfig)
 
 
@@ -775,6 +779,14 @@ class Config:
                 _is_host_port(vpn.public_endpoint),
                 "vpn.public_endpoint must be host:port",
             )
+        check(
+            vpn.suricata_interface is None
+            or (
+                isinstance(vpn.suricata_interface, str)
+                and bool(_IFACE_RE.fullmatch(vpn.suricata_interface))
+            ),
+            f"vpn.suricata_interface must match {_IFACE_RE.pattern} or be null",
+        )
 
         if vpn.provider == "strongswan":
             strong = vpn.strongswan

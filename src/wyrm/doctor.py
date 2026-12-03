@@ -1023,6 +1023,44 @@ def _check_time_sync() -> Check:
     return Check("time sync", "WARN", f"unknown ({value or 'empty'})", "")
 
 
+def _check_vpn_suricata(config: Config) -> Check:
+    """VPN-concentrator L7 attachment (WiFi-native full L7, general public)."""
+    cfg = config.vpn
+    iface = cfg.suricata_interface
+    if not iface:
+        return Check(
+            "vpn L7 suricata",
+            "PASS",
+            "not configured (vpn.suricata_interface unset)",
+        )
+    present = Path(f"/sys/class/net/{iface}").exists()
+    active = _service_state("suricata.service")[0] == "PASS"
+    if cfg.enabled and not present:
+        return Check(
+            "vpn L7 suricata",
+            "FAIL",
+            f"{iface} not present; apply the VPN first",
+            "sudo wyrm vpn apply",
+        )
+    if cfg.enabled and not active:
+        return Check(
+            "vpn L7 suricata",
+            "WARN",
+            f"{iface} present but suricata.service inactive",
+            f"point a Suricata instance at {iface} and start suricata.service",
+        )
+    if not cfg.enabled and present:
+        return Check(
+            "vpn L7 suricata",
+            "WARN",
+            f"vpn disabled but {iface} exists",
+            "sudo wyrm vpn down",
+        )
+    if cfg.enabled:
+        return Check("vpn L7 suricata", "PASS", f"{iface} up, suricata active")
+    return Check("vpn L7 suricata", "PASS", "disabled (vpn.enabled=false)")
+
+
 def run_doctor(config: Config, config_path: str) -> list[Check]:
     checks: list[Check] = [
         _check_config(config, config_path),
@@ -1038,6 +1076,7 @@ def run_doctor(config: Config, config_path: str) -> list[Check]:
     checks.append(_check_health_timer(config))
     checks.append(_check_ocelli_ca(config))
     checks.extend(_check_vpn(config))
+    checks.append(_check_vpn_suricata(config))
     checks.extend(_check_honeypot(config))
     checks.append(_check_capture(config))
     checks.append(_check_mirror(config))

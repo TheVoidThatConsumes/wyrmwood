@@ -140,6 +140,7 @@
       "psk_file": null,
       "remote_gateway": null,
       "remote_ts": []
-    }
+    },
+    "suricata_interface": null
   }
 }

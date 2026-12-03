@@ -337,3 +337,57 @@ def test_health_timer_active_under_wyrmd_warns(tmp_path, monkeypatch):
     check = doctor_module._check_health_timer(Config())
     assert check.status == "WARN"
     assert "duplicate heartbeats" in check.detail
+
+
+def test_vpn_suricata_check_unconfigured():
+    from wyrm import doctor as doctor_module
+
+    check = doctor_module._check_vpn_suricata(Config())
+    assert check.status == "PASS"
+    assert "unset" in check.detail
+
+
+def test_vpn_suricata_check_attached(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from wyrm import doctor as doctor_module
+
+    cfg = Config()
+    cfg.vpn.enabled = True
+    cfg.vpn.suricata_interface = "wg0"
+    monkeypatch.setattr(Path, "exists", lambda self: True)
+    monkeypatch.setattr(
+        doctor_module, "_service_state", lambda unit: ("PASS", "active")
+    )
+    check = doctor_module._check_vpn_suricata(cfg)
+    assert check.status == "PASS"
+    assert "suricata active" in check.detail
+
+
+def test_vpn_suricata_check_missing_suricata(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from wyrm import doctor as doctor_module
+
+    cfg = Config()
+    cfg.vpn.enabled = True
+    cfg.vpn.suricata_interface = "wg0"
+    monkeypatch.setattr(Path, "exists", lambda self: True)
+    monkeypatch.setattr(
+        doctor_module, "_service_state", lambda unit: ("FAIL", "inactive")
+    )
+    check = doctor_module._check_vpn_suricata(cfg)
+    assert check.status == "WARN"
+
+
+def test_vpn_suricata_check_missing_interface(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from wyrm import doctor as doctor_module
+
+    cfg = Config()
+    cfg.vpn.enabled = True
+    cfg.vpn.suricata_interface = "wg0"
+    monkeypatch.setattr(Path, "exists", lambda self: False)
+    check = doctor_module._check_vpn_suricata(cfg)
+    assert check.status == "FAIL"

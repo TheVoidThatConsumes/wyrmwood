@@ -151,6 +151,27 @@ def _device_stats(config: Config) -> int:
         return 0
 
 
+def _vpn_suricata_state(config: Config) -> dict:
+    """VPN-concentrator L7 attachment: the tunnel interface Suricata watches."""
+    iface = config.vpn.suricata_interface
+    if not iface:
+        return {"configured": False}
+    present = Path(f"/sys/class/net/{iface}").exists()
+    suricata_active = False
+    if which("systemctl"):
+        try:
+            proc = run(["systemctl", "is-active", "suricata.service"])
+            suricata_active = proc.stdout.strip() == "active"
+        except Exception:
+            pass
+    return {
+        "configured": True,
+        "interface": iface,
+        "present": present,
+        "suricata_active": suricata_active,
+    }
+
+
 def _uptime_s() -> int | None:
     try:
         with open("/proc/uptime", "r", encoding="utf-8") as fh:
@@ -189,6 +210,7 @@ def collect_health(config: Config) -> dict:
     done_stats = _done_stats(config)
     mirror_state = mirror_status(config)
     vpn_state = collect_vpn_health(config)
+    vpn_suricata = _vpn_suricata_state(config)
     honeypot_state = collect_honeypot_health(config)
 
     if config.outputs.ocelli_url:
@@ -238,6 +260,12 @@ def collect_health(config: Config) -> dict:
         status = "degraded" if status == "ok" else status
         severity = "warning" if severity == "info" else severity
         reasons.append("vpn down")
+    if vpn_suricata.get("configured") and (
+        not vpn_suricata.get("present") or not vpn_suricata.get("suricata_active")
+    ):
+        status = "degraded" if status == "ok" else status
+        severity = "warning" if severity == "info" else severity
+        reasons.append("vpn suricata not attached")
     if honeypot_state is not None and honeypot_state["state"] != "listening":
         status = "degraded" if status == "ok" else status
         severity = "warning" if severity == "info" else severity
@@ -290,6 +318,7 @@ def collect_health(config: Config) -> dict:
             "devices_tracked": _device_stats(config),
         },
         "vpn": vpn_state,
+        "vpn_suricata": vpn_suricata,
         "honeypot": honeypot_state,
         "mirror": mirror_state,
         "disk": {

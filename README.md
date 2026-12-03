@@ -475,6 +475,34 @@ sudo wyrm config set vpn.enabled false
 `vpn down` removes only the configured WireGuard interface; it refuses to
 delete a non-WireGuard interface.
 
+### WiFi-native full L7 (general public): VPN concentrator + Suricata
+
+On a WiFi-only network, the mirror/SPAN path needs cabling. The no-cable
+path for full L7 is to make this box the chokepoint: route device traffic
+through the opt-in VPN, where it lands **decrypted**, and point a Suricata
+instance at the tunnel:
+
+```bash
+sudo wyrm config set vpn.enabled true
+sudo wyrm config set vpn.suricata_interface wg0
+sudo wyrm vpn add-peer --name phone
+sudo wyrm vpn apply
+sudo systemctl enable --now wyrm-vpn.service wyrm-vpn-watch.service
+# Suricata: af-packet on wg0 (a separate instance from any endpoint wlan0 one)
+```
+
+Split-tunnel keeps the failure mode small: instead of full-tunnel
+(`AllowedIPs = 0.0.0.0/0`), give each peer only the subnets it needs — if
+the sensor goes down, VPN devices keep their normal internet path. Doctor
+and the health heartbeat verify the tunnel interface and Suricata attachment
+(`vpn L7 suricata` check, `data.health.vpn_suricata`), and `wyrm-vpn` auth
+events already correlate with Suricata flows in Ocelli.
+
+OpenWrt users get the same result with zero VPN by running Suricata **on the
+router** (the decrypt chokepoint) and shipping its eve.json to Ocelli —
+equivalent coverage, different box. The enterprise mirror/SPAN section below
+is the wired-core version of the same idea.
+
 ## Honeypot (opt-in)
 
 The passive honeypot is **off by default** (`honeypot.enabled=false`). It
