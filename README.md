@@ -193,6 +193,10 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
   },
   "honeypot": {
     "enabled": false,
+    "deployment_profile": "host",
+    "host_deployment_confirmed": false,
+    "allowed_bind_addresses": [],
+    "allowed_ports": [],
     "listeners": []
   },
   "outputs": {
@@ -354,7 +358,11 @@ discarded; only metadata is emitted.
 ```json
 {
   "honeypot": {
-    "enabled": true,
+    "enabled": false,
+    "deployment_profile": "host",
+    "host_deployment_confirmed": false,
+    "allowed_bind_addresses": ["127.0.0.1"],
+    "allowed_ports": [2222, 2323],
     "listeners": [
       {
         "name": "ssh",
@@ -375,9 +383,13 @@ discarded; only metadata is emitted.
 }
 ```
 
-`bind` must be a concrete unicast address; wildcard binds are rejected. There
-are no firewall, route, NAT, forwarding, default-interface, auto-block, or
-redirect changes. Events go through the existing outbox with source
+`bind` must be a concrete unicast address; wildcard binds are rejected. Every
+listener bind address and port must also appear in the explicit
+`allowed_bind_addresses` and `allowed_ports` allowlists. Host-profile startup
+requires `host_deployment_confirmed=true`, set only by
+`wyrm honeypot enable --confirm-host` after typing the confirmation phrase.
+There are no firewall, route, NAT, forwarding, default-interface, auto-block,
+or redirect changes. Events go through the existing outbox with source
 `wyrm-honeypot`; only metadata such as listener, service, port, protocol,
 outcome, peer, duration, and byte counts is sent. **Payloads, credentials,
 cookies, and private keys are never stored or transmitted.**
@@ -390,9 +402,11 @@ window with `throttled_count`. `wyrm-health` includes
 [`docs/honeypot.md`](docs/honeypot.md).
 
 ```bash
+sudo wyrm honeypot enable --confirm-host   # prompts for typed confirmation
 sudo systemctl enable --now wyrm-honeypot.service
 sudo wyrm honeypot status --json
 sudo systemctl disable --now wyrm-honeypot.service
+sudo wyrm honeypot disable
 ```
 
 ## Why not Suricata for this?

@@ -194,6 +194,10 @@ class HoneypotListenerConfig:
 @dataclass
 class HoneypotConfig:
     enabled: bool = False
+    deployment_profile: str = "host"
+    host_deployment_confirmed: bool = False
+    allowed_bind_addresses: list[str] = field(default_factory=list)
+    allowed_ports: list[int] = field(default_factory=list)
     listeners: list[HoneypotListenerConfig] = field(default_factory=list)
 
 
@@ -576,9 +580,71 @@ class Config:
 
         hp = self.honeypot
         check(isinstance(hp.enabled, bool), "honeypot.enabled must be boolean")
+        check(
+            isinstance(hp.deployment_profile, str)
+            and hp.deployment_profile in {"host", "netns"},
+            "honeypot.deployment_profile must be host or netns",
+        )
+        check(
+            isinstance(hp.host_deployment_confirmed, bool),
+            "honeypot.host_deployment_confirmed must be boolean",
+        )
+        check(
+            isinstance(hp.allowed_bind_addresses, list),
+            "honeypot.allowed_bind_addresses must be a list",
+        )
+        check(
+            isinstance(hp.allowed_ports, list),
+            "honeypot.allowed_ports must be a list",
+        )
+        allowed_addrs: set[str] = set()
+        if isinstance(hp.allowed_bind_addresses, list):
+            for index, value in enumerate(hp.allowed_bind_addresses):
+                label = f"honeypot.allowed_bind_addresses[{index}]"
+                if not isinstance(value, str):
+                    errors.append(f"{label} must be an IP address")
+                    continue
+                try:
+                    address = ipaddress.ip_address(value)
+                except ValueError:
+                    errors.append(f"{label} must be an IP address")
+                    continue
+                if address.is_unspecified or address.is_multicast:
+                    errors.append(f"{label} must be a concrete unicast address")
+                    continue
+                key = str(address)
+                if key in allowed_addrs:
+                    errors.append(f"{label} is duplicated")
+                else:
+                    allowed_addrs.add(key)
+        allowed_ports: set[int] = set()
+        if isinstance(hp.allowed_ports, list):
+            for index, value in enumerate(hp.allowed_ports):
+                label = f"honeypot.allowed_ports[{index}]"
+                if not _is_int(value) or not 1 <= value <= 65535:
+                    errors.append(f"{label} must be 1..65535")
+                elif value in allowed_ports:
+                    errors.append(f"{label} is duplicated")
+                else:
+                    allowed_ports.add(value)
         check(isinstance(hp.listeners, list), "honeypot.listeners must be a list")
         if hp.enabled:
             check(bool(hp.listeners), "honeypot.enabled requires at least one listener")
+            check(
+                bool(hp.allowed_bind_addresses),
+                "honeypot.enabled requires honeypot.allowed_bind_addresses",
+            )
+            check(
+                bool(hp.allowed_ports),
+                "honeypot.enabled requires honeypot.allowed_ports",
+            )
+            if hp.deployment_profile == "host":
+                check(
+                    hp.host_deployment_confirmed,
+                    "honeypot.enabled host profile requires "
+                    "honeypot.host_deployment_confirmed=true "
+                    "(use: wyrm honeypot enable --confirm-host)",
+                )
         names: set[str] = set()
         endpoints: set[tuple[str, int, str]] = set()
         for index, listener in enumerate(hp.listeners):
@@ -603,12 +669,23 @@ class Config:
             except (TypeError, ValueError):
                 errors.append(f"{label}.bind must be an explicit IP address")
                 address = None
-            if address is not None and (address.is_unspecified or address.is_multicast):
-                errors.append(f"{label}.bind must be a concrete unicast address")
+            if address is not None:
+                if address.is_unspecified or address.is_multicast:
+                    errors.append(f"{label}.bind must be a concrete unicast address")
+                elif allowed_addrs and str(address) not in allowed_addrs:
+                    errors.append(
+                        f"{label}.bind is not in honeypot.allowed_bind_addresses"
+                    )
             check(
                 _is_int(listener.port) and 1 <= listener.port <= 65535,
                 f"{label}.port must be 1..65535",
             )
+            if (
+                allowed_ports
+                and _is_int(listener.port)
+                and listener.port not in allowed_ports
+            ):
+                errors.append(f"{label}.port is not in honeypot.allowed_ports")
             check(
                 listener.protocol == "tcp",
                 f"{label}.protocol must be tcp in M5.1",

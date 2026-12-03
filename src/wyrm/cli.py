@@ -158,6 +158,13 @@ def build_parser() -> argparse.ArgumentParser:
     hstatus.add_argument("--json", action="store_true")
     hrun = hsub.add_parser("run")
     _add_config(hrun)
+    henable = hsub.add_parser(
+        "enable", help="enable the host profile after explicit confirmation"
+    )
+    _add_config(henable)
+    henable.add_argument("--confirm-host", action="store_true")
+    hdisable = hsub.add_parser("disable", help="disable honeypot listeners")
+    _add_config(hdisable)
 
     p = sub.add_parser("outbox", help="inspect or run the Ocelli delivery outbox")
     _add_config(p)
@@ -628,8 +635,57 @@ def cmd_vpn(args) -> int:
     return 2
 
 
+def _honeypot_enable(args) -> int:
+    config = _load(args)
+    hp = config.honeypot
+    if not args.confirm_host:
+        print(
+            "wyrm: host deployment requires: "
+            "wyrm honeypot enable --confirm-host",
+            file=sys.stderr,
+        )
+        return 2
+    if not hp.listeners or not hp.allowed_bind_addresses or not hp.allowed_ports:
+        print(
+            "wyrm: configure honeypot.listeners, "
+            "honeypot.allowed_bind_addresses, and honeypot.allowed_ports first",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        answer = input("Type 'enable honeypot' to confirm host deployment: ")
+    except EOFError:
+        answer = ""
+    if answer.strip() != "enable honeypot":
+        print("wyrm: confirmation did not match; honeypot remains disabled")
+        return 1
+    hp.deployment_profile = "host"
+    hp.host_deployment_confirmed = True
+    hp.enabled = True
+    config.save(args.config)
+    print(
+        "wyrm: honeypot host profile enabled; start it with "
+        "systemctl enable --now wyrm-honeypot.service"
+    )
+    return 0
+
+
+def _honeypot_disable(args) -> int:
+    config = _load(args)
+    config.honeypot.enabled = False
+    config.honeypot.host_deployment_confirmed = False
+    config.save(args.config)
+    print("wyrm: honeypot disabled; stop it with systemctl disable --now wyrm-honeypot.service")
+    return 0
+
+
 def cmd_honeypot(args) -> int:
     from .honeypot import collect_honeypot_health, run_honeypot
+
+    if args.action == "enable":
+        return _honeypot_enable(args)
+    if args.action == "disable":
+        return _honeypot_disable(args)
 
     config = _load(args)
     if args.action == "status":

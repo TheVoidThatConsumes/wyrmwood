@@ -10,6 +10,7 @@ import pytest
 from wyrm.config import Config, HoneypotListenerConfig
 from wyrm.contracts import honeypot_event
 from wyrm.honeypot import (
+    HoneypotError,
     HoneypotServer,
     RateLimiter,
     collect_honeypot_health,
@@ -34,12 +35,16 @@ def make_config(tmp_path, *, enabled=True) -> Config:
     )
     cfg.honeypot.enabled = enabled
     if enabled:
+        port = free_port()
+        cfg.honeypot.deployment_profile = "netns"
+        cfg.honeypot.allowed_bind_addresses = ["127.0.0.1"]
+        cfg.honeypot.allowed_ports = [port]
         cfg.honeypot.listeners = [
             HoneypotListenerConfig(
                 name="ssh-test",
                 service="ssh",
                 bind="127.0.0.1",
-                port=free_port(),
+                port=port,
                 protocol="tcp",
                 read_timeout_s=1,
                 max_connections=4,
@@ -177,3 +182,107 @@ def test_collect_honeypot_health(tmp_path):
     assert health["connections"] == 3
     assert health["events"] == 4
     assert health["throttled"] == 1
+
+
+def _configured_honeypot(tmp_path, *, profile="host", confirmed=False):
+    cfg = Config(
+        state_dir=str(tmp_path / "state"),
+        spool_dir=str(tmp_path / "spool"),
+    )
+    port = free_port()
+    cfg.honeypot.deployment_profile = profile
+    cfg.honeypot.host_deployment_confirmed = confirmed
+    cfg.honeypot.allowed_bind_addresses = ["127.0.0.1"]
+    cfg.honeypot.allowed_ports = [port]
+    cfg.honeypot.listeners = [
+        HoneypotListenerConfig(
+            name="ssh",
+            service="ssh",
+            bind="127.0.0.1",
+            port=port,
+            protocol="tcp",
+        )
+    ]
+    return cfg
+
+
+def test_honeypot_enable_requires_flag_and_typed_confirmation(tmp_path, monkeypatch, capsys):
+    from wyrm.cli import main
+
+    cfg = _configured_honeypot(tmp_path)
+    path = tmp_path / "config.json"
+    cfg.save(path)
+
+    assert main(["--config", str(path), "honeypot", "enable"]) == 2
+    assert "confirm-host" in capsys.readouterr().err
+    assert Config.load(path).honeypot.enabled is False
+
+    monkeypatch.setattr("builtins.input", lambda prompt: "no")
+    assert (
+        main(["--config", str(path), "honeypot", "enable", "--confirm-host"]) == 1
+    )
+    assert Config.load(path).honeypot.enabled is False
+
+    monkeypatch.setattr("builtins.input", lambda prompt: "enable honeypot")
+    assert (
+        main(["--config", str(path), "honeypot", "enable", "--confirm-host"]) == 0
+    )
+    loaded = Config.load(path)
+    assert loaded.honeypot.enabled is True
+    assert loaded.honeypot.host_deployment_confirmed is True
+    assert loaded.honeypot.deployment_profile == "host"
+
+
+def test_honeypot_disable_rolls_back_confirmation(tmp_path):
+    from wyrm.cli import main
+
+    cfg = _configured_honeypot(tmp_path, confirmed=True)
+    cfg.honeypot.enabled = True
+    path = tmp_path / "config.json"
+    cfg.save(path)
+
+    assert main(["--config", str(path), "honeypot", "disable"]) == 0
+    loaded = Config.load(path)
+    assert loaded.honeypot.enabled is False
+    assert loaded.honeypot.host_deployment_confirmed is False
+
+
+def test_honeypot_server_refuses_unconfirmed_host_start(tmp_path):
+    cfg = _configured_honeypot(tmp_path, profile="host", confirmed=False)
+    cfg.honeypot.enabled = True
+    server = HoneypotServer(
+        cfg,
+        event_sink=lambda event: None,
+        state_path=tmp_path / "state" / "honeypot-state.json",
+    )
+    with pytest.raises(HoneypotError, match="not confirmed"):
+        server.start()
+
+
+def test_honeypot_has_no_firewall_nat_or_redirect_commands():
+    from pathlib import Path
+
+    source = (
+        Path(__file__).resolve().parents[1] / "src" / "wyrm" / "honeypot.py"
+    ).read_text(encoding="utf-8").lower()
+    for token in (
+        "iptables",
+        "nft",
+        "sysctl",
+        "ip route",
+        "dnat",
+        "masquerade",
+        "redirect",
+    ):
+        assert token not in source
+
+
+def test_honeypot_server_refuses_disabled_start(tmp_path):
+    cfg = make_config(tmp_path, enabled=False)
+    server = HoneypotServer(
+        cfg,
+        event_sink=lambda event: None,
+        state_path=tmp_path / "state" / "honeypot-state.json",
+    )
+    with pytest.raises(HoneypotError, match="disabled"):
+        server.start()

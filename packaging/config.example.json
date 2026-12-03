@@ -37,6 +37,10 @@
   },
   "honeypot": {
     "enabled": false,
+    "deployment_profile": "host",
+    "host_deployment_confirmed": false,
+    "allowed_bind_addresses": [],
+    "allowed_ports": [],
     "listeners": []
   },
   "vpn": {

@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from wyrm.config import Config, DetectionConfig
+from wyrm.config import Config, DetectionConfig, HoneypotListenerConfig
 from wyrm.util import parse_duration
 
 
@@ -93,6 +93,9 @@ def test_honeypot_defaults_and_parsing():
         {
             "honeypot": {
                 "enabled": True,
+                "deployment_profile": "netns",
+                "allowed_bind_addresses": ["127.0.0.1", "::1"],
+                "allowed_ports": [2222, 2323],
                 "listeners": [
                     {
                         "name": "ssh-test",
@@ -113,12 +116,17 @@ def test_honeypot_defaults_and_parsing():
         }
     )
     assert cfg.honeypot.enabled is True
+    assert cfg.honeypot.deployment_profile == "netns"
     assert [item.name for item in cfg.honeypot.listeners] == ["ssh-test", "generic-test"]
+    cfg.validate()
 
 
 def test_honeypot_requires_explicit_safe_listeners():
     cfg = Config()
     cfg.honeypot.enabled = True
+    cfg.honeypot.deployment_profile = "netns"
+    cfg.honeypot.allowed_bind_addresses = ["127.0.0.1"]
+    cfg.honeypot.allowed_ports = [2222]
     with pytest.raises(ValueError, match="at least one listener"):
         cfg.validate()
 
@@ -126,6 +134,9 @@ def test_honeypot_requires_explicit_safe_listeners():
         {
             "honeypot": {
                 "enabled": True,
+                "deployment_profile": "netns",
+                "allowed_bind_addresses": ["127.0.0.1"],
+                "allowed_ports": [2222],
                 "listeners": [
                     {
                         "name": "bad",
@@ -145,6 +156,9 @@ def test_honeypot_requires_explicit_safe_listeners():
         {
             "honeypot": {
                 "enabled": True,
+                "deployment_profile": "netns",
+                "allowed_bind_addresses": ["127.0.0.1"],
+                "allowed_ports": [80],
                 "listeners": [
                     {
                         "name": "bad",
@@ -158,6 +172,51 @@ def test_honeypot_requires_explicit_safe_listeners():
         }
     )
     with pytest.raises(ValueError, match="service must be"):
+        cfg.validate()
+
+
+def test_honeypot_host_profile_requires_confirmation_and_allowlists():
+    cfg = Config()
+    cfg.honeypot.enabled = True
+    cfg.honeypot.deployment_profile = "host"
+    cfg.honeypot.allowed_bind_addresses = ["127.0.0.1"]
+    cfg.honeypot.allowed_ports = [2222]
+    cfg.honeypot.listeners = [
+        HoneypotListenerConfig(
+            name="ssh",
+            service="ssh",
+            bind="127.0.0.1",
+            port=2222,
+            protocol="tcp",
+        )
+    ]
+    with pytest.raises(ValueError, match="host_deployment_confirmed"):
+        cfg.validate()
+
+    cfg.honeypot.host_deployment_confirmed = True
+    cfg.honeypot.allowed_bind_addresses = []
+    with pytest.raises(ValueError, match="allowed_bind_addresses"):
+        cfg.validate()
+
+
+def test_honeypot_listener_must_stay_inside_allowlist():
+    cfg = Config()
+    cfg.honeypot.enabled = True
+    cfg.honeypot.deployment_profile = "netns"
+    cfg.honeypot.allowed_bind_addresses = ["127.0.0.1"]
+    cfg.honeypot.allowed_ports = [2222]
+    cfg.honeypot.listeners = [
+        HoneypotListenerConfig(
+            name="ssh",
+            service="ssh",
+            bind="127.0.0.2",
+            port=2323,
+            protocol="tcp",
+        )
+    ]
+    with pytest.raises(ValueError, match="allowed_bind_addresses"):
+        cfg.validate()
+    with pytest.raises(ValueError, match="allowed_ports"):
         cfg.validate()
 
 

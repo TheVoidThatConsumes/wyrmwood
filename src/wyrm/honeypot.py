@@ -6,6 +6,7 @@ capture payloads, credentials, or keys. Events go through the existing outbox.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import os
@@ -358,10 +359,42 @@ class HoneypotServer:
                 )
 
     def start(self) -> None:
-        if not self.config.honeypot.enabled:
+        hp = self.config.honeypot
+        if not hp.enabled:
             raise HoneypotError("honeypot is disabled")
-        if not self.config.honeypot.listeners:
+        if hp.deployment_profile == "host" and not hp.host_deployment_confirmed:
+            raise HoneypotError(
+                "host honeypot deployment is not confirmed; "
+                "run: wyrm honeypot enable --confirm-host"
+            )
+        if not hp.listeners:
             raise HoneypotError("honeypot.enabled requires listeners")
+        if not hp.allowed_bind_addresses or not hp.allowed_ports:
+            raise HoneypotError(
+                "honeypot requires allowed_bind_addresses and allowed_ports"
+            )
+        try:
+            allowed_addrs = {
+                str(ipaddress.ip_address(value)) for value in hp.allowed_bind_addresses
+            }
+        except ValueError as exc:
+            raise HoneypotError("invalid honeypot.allowed_bind_addresses") from exc
+        allowed_ports = set(hp.allowed_ports)
+        for listener in hp.listeners:
+            try:
+                listener_addr = str(ipaddress.ip_address(listener.bind))
+            except ValueError as exc:
+                raise HoneypotError(
+                    f"{listener.name}: invalid bind address"
+                ) from exc
+            if listener_addr not in allowed_addrs:
+                raise HoneypotError(
+                    f"{listener.name}: bind {listener.bind} is not in the allowlist"
+                )
+            if listener.port not in allowed_ports:
+                raise HoneypotError(
+                    f"{listener.name}: port {listener.port} is not in the allowlist"
+                )
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
         self._state["status"] = "starting"
         self._state["listeners"] = [
