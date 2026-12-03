@@ -8,7 +8,7 @@ ConditionPathExists=/etc/suricata/suricata-wg0.yaml
 [Service]
 Type=simple
 ExecStart=/usr/bin/suricata --af-packet -c /etc/suricata/suricata-wg0.yaml
-ExecStop=/usr/bin/suricatasc -c shutdown --unix-socket=/var/run/suricata/suricata-wg0.socket
+ExecStop=/usr/bin/suricatasc -c shutdown /var/run/suricata/suricata-wg0.socket
 Restart=on-failure
 RestartSec=5
 User=root

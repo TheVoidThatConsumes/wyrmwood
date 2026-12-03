@@ -134,6 +134,7 @@ def test_suricata_wg0_instance_uses_separate_socket_and_eve():
     unit = (PACKAGING / "suricata-wg0.service").read_text(encoding="utf-8")
     assert "NoNewPrivileges=yes" in unit
     assert "suricata-wg0.socket" in unit
+    assert "--unix-socket" not in unit
 
 
 def test_suricata_wg0_config_meets_ocelli_requirements():
