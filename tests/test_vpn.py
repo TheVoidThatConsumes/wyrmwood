@@ -481,3 +481,55 @@ def test_add_peer_rejects_invalid_public_key(tmp_path):
     store = WireGuardPeerStore(str(tmp_path / "peers"), "10.8.0.1/24")
     with pytest.raises(VpnError, match="public_key"):
         store.add_peer("phone", public_key="not-a-key")
+
+
+def test_build_peer_conf_and_lan_ip(monkeypatch, tmp_path):
+    import subprocess
+
+    from wyrm import vpn as vpn_module
+    from wyrm.vpn import Peer, WireGuardPeerStore, build_peer_conf, lan_ip
+
+    monkeypatch.setattr(
+        vpn_module.shutil, "which", lambda name: "/usr/bin/" + name
+    )
+    monkeypatch.setattr(
+        vpn_module.subprocess,
+        "run",
+        lambda *a, **k: subprocess.CompletedProcess(
+            a, 0, "1.1.1.1 via 192.168.1.1 dev wlan0 src 192.168.1.77 uid 1000\n", ""
+        ),
+    )
+    assert lan_ip() == "192.168.1.77"
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.vpn.peer_dir = str(tmp_path / "peers")
+    store = WireGuardPeerStore(cfg.vpn.peer_dir, cfg.vpn.address)
+    peer, _ = store.add_peer("phone")
+    conf = build_peer_conf(
+        cfg, peer, "SERVERKEY", endpoint="192.168.1.77:51820", full_tunnel=True
+    )
+    assert "[Interface]" in conf
+    assert "Address = 10.8.0.2/32" in conf
+    assert "PublicKey = SERVERKEY" in conf
+    assert "Endpoint = 192.168.1.77:51820" in conf
+    assert "AllowedIPs = 0.0.0.0/0" in conf
+
+    split = build_peer_conf(
+        cfg, peer, "SERVERKEY", endpoint="192.168.1.77:51820", full_tunnel=False
+    )
+    assert "AllowedIPs = 10.8.0.2/32" in split
+
+
+def test_build_peer_conf_none_for_client_key(monkeypatch, tmp_path):
+    from wyrm.vpn import WireGuardPeerStore, build_peer_conf
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.vpn.peer_dir = str(tmp_path / "peers")
+    store = WireGuardPeerStore(cfg.vpn.peer_dir, cfg.vpn.address)
+    peer, _ = store.add_peer(
+        "phone", public_key="nRzcXE5HQbgTQgLId5+vmTopr0S/ETwhdbJjwpffVnY="
+    )
+    conf = build_peer_conf(
+        cfg, peer, "SERVERKEY", endpoint="192.168.1.77:51820", full_tunnel=True
+    )
+    assert conf is None

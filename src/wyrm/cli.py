@@ -196,6 +196,14 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="EAP password file (a strong random one is generated if omitted)",
     )
+    vqr = vsub.add_parser(
+        "qr",
+        help="print a scannable WireGuard QR for a peer — the app configures itself",
+    )
+    _add_config(vqr)
+    vqr.add_argument("--peer", required=True)
+    vqr.add_argument("--full-tunnel", action="store_true")
+    vqr.add_argument("--endpoint", default=None, help="override host:port (default: LAN IP:51820)")
 
     p = sub.add_parser("honeypot", help="inspect or run passive honeypot listeners")
     _add_config(p)
@@ -531,6 +539,72 @@ def _report_event_failure(event: dict | None) -> None:
 
 def cmd_vpn(args) -> int:
     from .vpn import get_provider
+
+    if args.action == "qr":
+        from .vpn import (
+            Peer,
+            VpnError,
+            WireGuardPeerStore,
+            build_peer_conf,
+            lan_ip,
+            print_peer_qr,
+            server_public_key,
+        )
+
+        if not is_root():
+            print("wyrm: vpn qr requires root (wg show + peer key read)", file=sys.stderr)
+            return 2
+        config = _load(args)
+        if config.vpn.provider != "wireguard":
+            print("wyrm: vpn qr is WireGuard-only", file=sys.stderr)
+            return 2
+        store = WireGuardPeerStore(config.vpn.peer_dir, config.vpn.address)
+        try:
+            peer = store.get(args.peer)
+        except VpnError as exc:
+            print(f"wyrm: {exc}", file=sys.stderr)
+            return 2
+        if peer is None:
+            print(f"wyrm: no peer {args.peer}", file=sys.stderr)
+            return 1
+        if not peer.active:
+            print(f"wyrm: peer {args.peer} is revoked", file=sys.stderr)
+            return 1
+        pubkey = server_public_key(config)
+        if not pubkey:
+            print("wyrm: cannot read server public key (wg not installed?)", file=sys.stderr)
+            return 2
+        endpoint = args.endpoint or config.vpn.public_endpoint
+        if not endpoint:
+            ip = lan_ip()
+            if not ip:
+                print("wyrm: cannot determine LAN address; pass --endpoint", file=sys.stderr)
+                return 2
+            endpoint = f"{ip}:{config.vpn.listen_port}"
+        conf = build_peer_conf(
+            config, peer, pubkey, endpoint=endpoint, full_tunnel=args.full_tunnel
+        )
+        if conf is None:
+            print(
+                "wyrm: peer uses a client-generated key (nothing private is "
+                "stored here); create the tunnel in the app and use its "
+                f"public key:\n  peer public key: {pubkey}\n"
+                f"  endpoint: {endpoint}\n"
+                f"  allowed ips: {', '.join(peer.allowed_ips)}",
+                file=sys.stderr,
+            )
+            return 1
+        if not print_peer_qr(conf):
+            print(
+                "wyrm: qrcode package missing; here is the config text "
+                "(pip install qrcode for the QR):\n",
+                file=sys.stderr,
+            )
+            print(conf)
+            return 1
+        print(conf)
+        print("scan with the WireGuard app: + -> Scan from QR code")
+        return 0
 
     if args.action == "enable-ikev2":
         import secrets

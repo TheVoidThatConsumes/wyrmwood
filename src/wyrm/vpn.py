@@ -1224,3 +1224,92 @@ def get_provider(config: Config) -> VpnProvider:
     if config.vpn.provider == "wireguard":
         return WireGuardProvider(config)
     raise VpnError(f"unknown VPN provider: {config.vpn.provider}")
+
+
+def lan_ip() -> str | None:
+    """This host's LAN address (the endpoint phones should dial)."""
+    if not shutil.which("ip"):
+        return None
+    try:
+        proc = subprocess.run(
+            ["ip", "-4", "route", "get", "1.1.1.1"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    parts = proc.stdout.split()
+    try:
+        return parts[parts.index("src") + 1]
+    except (ValueError, IndexError):
+        return None
+
+
+def build_peer_conf(
+    config: Config,
+    peer: Peer,
+    server_public_key: str,
+    *,
+    endpoint: str,
+    full_tunnel: bool,
+) -> str | None:
+    """WireGuard client config for one peer (for QR/manual setup).
+
+    Returns None when the peer's private key was never stored on this host
+    (client-supplied key): the app must generate the key itself.
+    """
+    key_path = Path(config.vpn.peer_dir) / f"{peer.name}.key"
+    try:
+        private_key = key_path.read_text(encoding="ascii").strip()
+    except OSError:
+        return None
+    address = peer.allowed_ips[0] if peer.allowed_ips else "10.8.0.2/32"
+    allowed = (
+        "0.0.0.0/0"
+        if full_tunnel
+        else ", ".join(peer.allowed_ips) or "10.8.0.0/24"
+    )
+    lines = [
+        "[Interface]",
+        f"PrivateKey = {private_key}",
+        f"Address = {address}",
+        "",
+        "[Peer]",
+        f"PublicKey = {server_public_key}",
+        f"Endpoint = {endpoint}",
+        f"AllowedIPs = {allowed}",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def server_public_key(config: Config) -> str | None:
+    """This host's WireGuard server public key (requires wg)."""
+    wg = shutil.which("wg")
+    if not wg:
+        return None
+    try:
+        proc = subprocess.run(
+            [wg, "show", config.vpn.interface, "public-key"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return proc.stdout.strip() or None
+
+
+def print_peer_qr(conf: str) -> bool:
+    """Render a terminal QR for a peer config; False when qrcode is absent."""
+    try:
+        import qrcode  # type: ignore
+
+        qr = qrcode.QRCode(border=1)
+        qr.add_data(conf)
+        qr.make()
+        qr.print_ascii(invert=True)
+        return True
+    except ImportError:
+        return False

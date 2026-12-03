@@ -5,3 +5,4 @@ scapy==2.8.0
 cryptography==51.0.0
 cffi==2.1.1
 pycparser==3.12
+qrcode==8.2
