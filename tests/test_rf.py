@@ -179,15 +179,18 @@ def test_aggregate_radiotap_pcap(tmp_path):
     write_radiotap_pcap(
         path,
         [
-            (1000, 12, -50, -95, 6),
-            (1060, 5, -60, -80, 6),
+            (1020, 12, -50, -95, 6),
+            (1080, 5, -60, -80, 6),
+            (1140, 1, -50, -95, 6),
         ],
     )
     windows = aggregate_pcap(path, 60)
-    assert [window.channel for window in windows] == [6, 6]
-    assert [window.frames for window in windows] == [12, 5]
-    assert windows[0].noise_dbm == -95
-    assert windows[1].noise_dbm == -80
+    complete = [window for window in windows if window.complete]
+    assert [window.channel for window in complete] == [6, 6]
+    assert [window.frames for window in complete] == [12, 5]
+    assert complete[0].noise_dbm == -95
+    assert complete[1].noise_dbm == -80
+    assert windows[-1].complete is False
 
 
 def test_process_pcap_emits_and_persists_baseline(tmp_path):
@@ -225,7 +228,7 @@ def test_process_pcap_emits_and_persists_baseline(tmp_path):
         encoding="utf-8",
     )
     path = tmp_path / "rf.pcap"
-    write_radiotap_pcap(path, [(1000, 5, -60, -70, 6)])
+    write_radiotap_pcap(path, [(1020, 5, -60, -70, 6), (1140, 1, -50, -95, 6)])
 
     events = process_pcap(path, cfg, interface="wlan1")
     assert len(events) == 1
@@ -237,7 +240,7 @@ def test_process_pcap_emits_and_persists_baseline(tmp_path):
     assert state_path.stat().st_mode & 0o777 == 0o600
     state = json.loads(state_path.read_text())
     assert len(state["channels"]["wlan1:6"]) == 3
-    assert state["last_events"]["wlan1:6:jamming_suspected"] == 960
+    assert state["last_events"]["wlan1:6:jamming_suspected"] == 1020
 
     assert process_pcap(path, cfg, interface="wlan1") == []
 
@@ -245,7 +248,7 @@ def test_process_pcap_emits_and_persists_baseline(tmp_path):
 def test_process_pcap_is_noop_when_disabled(tmp_path):
     cfg = Config(state_dir=str(tmp_path / "state"))
     path = tmp_path / "rf.pcap"
-    write_radiotap_pcap(path, [(1000, 5, -60, -70, 6)])
+    write_radiotap_pcap(path, [(1020, 5, -60, -70, 6), (1140, 1, -50, -95, 6)])
     assert process_pcap(path, cfg, interface="wlan1") == []
     assert not (tmp_path / "state" / "rf-state.json").exists()
 
@@ -307,7 +310,7 @@ def test_watchdog_enqueues_rf_event_when_enabled(tmp_path):
         encoding="utf-8",
     )
     pcap = spool / "live-rf.pcap"
-    write_radiotap_pcap(pcap, [(1000, 5, -60, -70, 6)])
+    write_radiotap_pcap(pcap, [(1020, 5, -60, -70, 6), (1140, 1, -50, -95, 6)])
 
     processed, alerts = process_once(cfg, force=True)
     assert processed == 1

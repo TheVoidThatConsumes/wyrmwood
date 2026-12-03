@@ -34,6 +34,7 @@ class RFWindow:
     frames: int
     signal_dbm: int | None = None
     noise_dbm: int | None = None
+    complete: bool = True
 
     @property
     def start_iso(self) -> str:
@@ -100,12 +101,17 @@ def aggregate_pcap(
     from scapy.all import PcapReader
 
     buckets: dict[tuple[int, int], dict] = {}
+    min_time: float | None = None
+    max_time: float | None = None
     with PcapReader(str(path)) as reader:
         for packet in reader:
             channel, signal, noise = _radio_metrics(packet)
             if channel is None:
                 continue
-            start = int(float(packet.time) // window_seconds) * window_seconds
+            packet_time = float(packet.time)
+            min_time = packet_time if min_time is None else min(min_time, packet_time)
+            max_time = packet_time if max_time is None else max(max_time, packet_time)
+            start = int(packet_time // window_seconds) * window_seconds
             bucket = buckets.setdefault(
                 (channel, start),
                 {"frames": 0, "signals": [], "noises": []},
@@ -120,6 +126,12 @@ def aggregate_pcap(
     for (channel, start), bucket in sorted(
         buckets.items(), key=lambda item: (item[0][1], item[0][0])
     ):
+        complete = (
+            min_time is not None
+            and max_time is not None
+            and start >= min_time
+            and start + window_seconds <= max_time
+        )
         windows.append(
             RFWindow(
                 channel=channel,
@@ -135,6 +147,7 @@ def aggregate_pcap(
                     if bucket["noises"]
                     else None
                 ),
+                complete=complete,
             )
         )
     return windows
@@ -284,6 +297,8 @@ def process_pcap(
         key = f"{interface}:{channel}"
         baseline_rows = list(state["channels"].get(key, []))
         for window in channel_windows:
+            if not window.complete:
+                continue
             baseline = [
                 RFWindow(**row)
                 for row in baseline_rows

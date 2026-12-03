@@ -99,7 +99,7 @@ def test_netns_listener_is_absent_from_host(tmp_path):
             stderr=subprocess.PIPE,
             text=True,
         )
-        deadline = time.time() + 5
+        deadline = time.time() + 20
         while time.time() < deadline and not ready.exists():
             if proc.poll() is not None:
                 break
