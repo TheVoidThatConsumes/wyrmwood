@@ -120,6 +120,15 @@ echo "[5/6] migrating config (timestamped backup is automatic)"
 
 echo "[6/6] restarting wyrmd and verifying"
 systemctl restart wyrmd.service
+# Restart the standalone opt-in workers too: they run the same code and must
+# not keep an old version that rejects the upgraded config (seen in the wild:
+# the vpn watcher exited on new config keys it could not parse).
+systemctl try-restart wyrm-vpn-watch.service || true
+systemctl try-restart wyrm-honeypot.service || true
+systemctl try-restart wyrm-vpn.service || true
+if [ "$WITH_VPN_SURICATA" = "1" ]; then
+  systemctl try-restart suricata-wg0.service || true
+fi
 sleep 5
 echo "---- wyrmd ----"
 systemctl is-active wyrmd.service

@@ -143,7 +143,7 @@ def test_suricata_wg0_config_meets_ocelli_requirements():
     for record_type in ("- alert:", "- flow", "- dns", "- tls", "- http"):
         assert record_type in yaml
     assert "sensor_id" in yaml  # documented for the agent config, not emitted
-    assert "cluster-id: 99" in yaml
+    assert "cluster-id: 98" in yaml
 
 
 def test_release_script_signs_and_checks_tree():
@@ -172,3 +172,15 @@ def test_installer_supports_ikev2_flag():
     installer = (PACKAGING / "install.sh").read_text(encoding="utf-8")
     assert "--with-ikev2" in installer
     assert "strongswan" in installer
+
+
+def test_suricata_wg0_uses_real_rule_path():
+    yaml = (PACKAGING / "suricata-wg0.yaml").read_text(encoding="utf-8")
+    assert "default-rule-path: /var/lib/suricata/rules" in yaml
+
+
+def test_deploy_restarts_opt_in_workers():
+    deploy = (PACKAGING / ".." / "scripts" / "deploy-host.sh").read_text(encoding="utf-8")
+    assert "try-restart wyrm-vpn-watch.service" in deploy
+    assert "try-restart wyrm-honeypot.service" in deploy
+    assert "try-restart suricata-wg0.service" in deploy

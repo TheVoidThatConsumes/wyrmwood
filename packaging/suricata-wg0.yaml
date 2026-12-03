@@ -10,7 +10,7 @@ vars:
     HOME_NET: "[10.8.0.0/24]"
     EXTERNAL_NET: "!$HOME_NET"
 
-default-rule-path: /etc/suricata/rules
+default-rule-path: /var/lib/suricata/rules
 rule-files:
   - suricata.rules
 
@@ -23,7 +23,9 @@ pid-file: /var/run/suricata/suricata-wg0.pid
 
 af-packet:
   - interface: wg0
-    cluster-id: 99
+    # Distinct from the main instance's cluster-id (else fanout fails with
+    # "cluster-id already in use").
+    cluster-id: 98
     cluster-type: cluster_flow
     defrag: yes
     use-mmap: yes

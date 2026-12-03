@@ -340,14 +340,6 @@ def _enqueue(config: Config, events: list[dict]) -> int:
         outbox.close()
 
 
-def _reload_enabled(config_path: str) -> bool:
-    try:
-        return Config.load(config_path).vpn.enabled
-    except Exception as exc:
-        LOG.warning("vpn watch: cannot reload config: %s", exc)
-        return False
-
-
 def run_watch(
     config: Config,
     *,
@@ -411,15 +403,26 @@ def run_watch(
             "auth_failure": AUTH_FAILURE_LIMITATION,
         }
 
+    enabled = config.vpn.enabled
     while True:
         if config_path is not None:
-            if not _reload_enabled(config_path):
+            try:
+                enabled = Config.load(config_path).vpn.enabled
+            except Exception as exc:
+                # Never kill the watcher over an unreadable config (e.g.
+                # version-skew mid-deploy); keep the previous state.
+                LOG.warning(
+                    "vpn watch: cannot reload config (%s); keeping enabled=%s",
+                    exc,
+                    enabled,
+                )
+            if not enabled:
                 return {
                     "status": "stopped",
                     "reason": "vpn.enabled=false",
                     "auth_failure": AUTH_FAILURE_LIMITATION,
                 }
-        elif not config.vpn.enabled:
+        elif not enabled:
             return {
                 "status": "stopped",
                 "reason": "vpn.enabled=false",
