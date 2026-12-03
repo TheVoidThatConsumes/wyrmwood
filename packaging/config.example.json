@@ -24,7 +24,12 @@
     "beacon_threshold": 50,
     "emit_single": false,
     "require_pmf": false,
-    "rogue_ap_allowlist": []
+    "rogue_ap_allowlist": [],
+    "rogue_ssid_allowlist": [],
+    "detect_karma": false,
+    "detect_multichannel": false,
+    "detect_pmf_downgrade": false,
+    "detect_malformed_ie": false
   },
   "rf": {
     "enabled": false,

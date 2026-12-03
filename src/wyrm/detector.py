@@ -83,6 +83,58 @@ def _ssid(pkt) -> str | None:
     return None
 
 
+def _ssid_len(pkt) -> int | None:
+    """Length of the SSID element in octets, or None if absent."""
+    elt = pkt.getlayer(Dot11Elt)
+    while elt is not None:
+        if getattr(elt, "ID", None) == 0:
+            info = getattr(elt, "info", b"")
+            if isinstance(info, bytes):
+                return len(info)
+            return len(str(info).encode("utf-8"))
+        payload = getattr(elt, "payload", None)
+        nxt = payload.getlayer(Dot11Elt) if payload is not None else None
+        if nxt is elt:
+            break
+        elt = nxt
+    return None
+
+
+def _rsn_mfpc(pkt) -> bool | None:
+    """Parse the RSN element (ID 48) and return whether MFPC is set.
+
+    True = Management Frame Protection Capable, False = RSN present without
+    MFPC, None = no RSN element or unparseable.
+    """
+    elt = pkt.getlayer(Dot11Elt)
+    while elt is not None:
+        if getattr(elt, "ID", None) == 48:
+            info = getattr(elt, "info", b"")
+            if not isinstance(info, bytes):
+                return None
+            try:
+                if len(info) < 8:
+                    return None
+                pairwise = int.from_bytes(info[6:8], "little")
+                off = 8 + 4 * pairwise
+                if len(info) < off + 2:
+                    return None
+                akm = int.from_bytes(info[off : off + 2], "little")
+                off += 2 + 4 * akm
+                if len(info) < off + 2:
+                    return None
+                caps = int.from_bytes(info[off : off + 2], "little")
+            except (ValueError, IndexError):
+                return None
+            return bool(caps & 0x0080)
+        payload = getattr(elt, "payload", None)
+        nxt = payload.getlayer(Dot11Elt) if payload is not None else None
+        if nxt is elt:
+            break
+        elt = nxt
+    return None
+
+
 def _protected(d11) -> bool | None:
     """802.11 Protected Frame flag (used by 802.11w/PMF)."""
     try:
@@ -120,6 +172,10 @@ class Detector:
         # a single-source flood is left to the per-source detector (no dupes).
         self._bssid_windows: dict[tuple, deque] = defaultdict(deque)
         self._bssid_sources: dict[tuple, Counter] = defaultdict(Counter)
+        # M8 state layers for the opt-in detections.
+        self._ssid_allowlist = set(config.rogue_ssid_allowlist)
+        self._pmf_state: dict[tuple, dict] = {}
+        self._channels: dict[str, dict[int, float]] = defaultdict(dict)
 
     def _prune_state(self, ts: float) -> None:
         """Bound memory when randomized MACs create many short-lived keys."""
@@ -150,6 +206,15 @@ class Detector:
             if not dq:
                 del self._bssid_windows[key]
                 self._bssid_sources.pop(key, None)
+        for key, item in list(self._pmf_state.items()):
+            if item["ts"] < cutoff:
+                del self._pmf_state[key]
+        for bssid, seen in list(self._channels.items()):
+            for channel, seen_ts in list(seen.items()):
+                if seen_ts < cutoff:
+                    del seen[channel]
+            if not seen:
+                del self._channels[bssid]
         self._last_prune = ts
 
     def _make_alert(
@@ -344,6 +409,167 @@ class Detector:
             frame_end=frame_no,
         )
 
+    def _evil_twin_alert(
+        self, *, bssid: str, ssid: str, ts: float, frame_no: int, channel: int | None
+    ) -> Alert | None:
+        """Alert when an allowlisted SSID is advertised by a foreign BSSID."""
+        if not self._ssid_allowlist or ssid not in self._ssid_allowlist:
+            return None
+        if bssid in self._allowlist:
+            return None
+        key = ("EVIL_TWIN", ssid, bssid)
+        last = self._last_alert.get(key)
+        if last is not None and ts - last < self.config.window_seconds:
+            return None
+        self._last_alert[key] = ts
+        return self._make_alert(
+            type_="EVIL_TWIN",
+            severity="high",
+            src=bssid,
+            dst=None,
+            bssid=bssid,
+            ssid=ssid,
+            channel=channel,
+            count=1,
+            first_ts=ts,
+            last_ts=ts,
+            frame_start=frame_no,
+            frame_end=frame_no,
+        )
+
+    def _karma_alert(
+        self, *, src: str, ssid: str, ts: float, frame_no: int, channel: int | None
+    ) -> Alert | None:
+        """Alert when a probe response advertises an SSID the BSSID never beaconed.
+
+        Note: hidden-SSID networks legitimately respond to directed probes
+        without beaconing their SSID, which is why this is opt-in.
+        """
+        if not ssid:
+            return None
+        karma_memory = max(60.0, self.config.window_seconds * 6.0)
+        seen = self._beacons.get(src)
+        if seen is not None and seen.get(ssid, 0.0) >= ts - karma_memory:
+            return None
+        key = ("KARMA", src, ssid)
+        last = self._last_alert.get(key)
+        if last is not None and ts - last < self.config.window_seconds:
+            return None
+        self._last_alert[key] = ts
+        return self._make_alert(
+            type_="KARMA_ACTIVITY",
+            severity="medium",
+            src=src,
+            dst=None,
+            bssid=src,
+            ssid=ssid,
+            channel=channel,
+            count=1,
+            first_ts=ts,
+            last_ts=ts,
+            frame_start=frame_no,
+            frame_end=frame_no,
+        )
+
+    def _pmf_check(
+        self,
+        *,
+        bssid: str,
+        ssid: str | None,
+        mfpc: bool | None,
+        ts: float,
+        frame_no: int,
+        channel: int | None,
+    ) -> Alert | None:
+        """Track per-(BSSID, SSID) MFPC state and alert on downgrades.
+
+        Only RSN-present beacons are compared (MFPC=1 → MFPC=0). A downgrade
+        to an open network (RSN removed entirely) is not flagged, to avoid
+        transitional false positives.
+        """
+        if ssid is None or mfpc is None:
+            return None
+        key = (bssid, ssid)
+        previous = self._pmf_state.get(key)
+        alert = None
+        if previous is not None and previous["mfpc"] and not mfpc:
+            last_key = ("PMF_DOWNGRADE", bssid, ssid)
+            last = self._last_alert.get(last_key)
+            if last is None or ts - last >= self.config.window_seconds:
+                self._last_alert[last_key] = ts
+                alert = self._make_alert(
+                    type_="PMF_DOWNGRADE",
+                    severity="high",
+                    src=bssid,
+                    dst=None,
+                    bssid=bssid,
+                    ssid=ssid,
+                    channel=channel,
+                    count=1,
+                    first_ts=ts,
+                    last_ts=ts,
+                    frame_start=frame_no,
+                    frame_end=frame_no,
+                )
+        self._pmf_state[key] = {"mfpc": mfpc, "ts": ts}
+        return alert
+
+    def _malformed_ie_alert(
+        self, *, bssid: str, ssid: str | None, ts: float, frame_no: int, channel: int | None
+    ) -> Alert | None:
+        """Alert on SSID elements longer than the 802.11 limit (32 octets)."""
+        key = ("MALFORMED_IE", bssid)
+        last = self._last_alert.get(key)
+        if last is not None and ts - last < self.config.window_seconds:
+            return None
+        self._last_alert[key] = ts
+        return self._make_alert(
+            type_="MALFORMED_IE",
+            severity="medium",
+            src=bssid,
+            dst=None,
+            bssid=bssid,
+            ssid=ssid,
+            channel=channel,
+            count=1,
+            first_ts=ts,
+            last_ts=ts,
+            frame_start=frame_no,
+            frame_end=frame_no,
+        )
+
+    def _channel_check(
+        self, *, bssid: str, channel: int, ts: float, frame_no: int
+    ) -> Alert | None:
+        """Alert when one BSSID beacons on several channels inside a window.
+
+        Opt-in: sequential channel hopping can misattribute frames that arrive
+        mid-retune, so this is noisy on hopping captures.
+        """
+        seen = self._channels[bssid]
+        seen[channel] = ts
+        if len(seen) < 2:
+            return None
+        key = ("MULTICHANNEL", bssid)
+        last = self._last_alert.get(key)
+        if last is not None and ts - last < self.config.window_seconds:
+            return None
+        self._last_alert[key] = ts
+        return self._make_alert(
+            type_="MULTICHANNEL_BSSID",
+            severity="medium",
+            src=bssid,
+            dst=None,
+            bssid=bssid,
+            ssid=None,
+            channel=channel,
+            count=1,
+            first_ts=ts,
+            last_ts=ts,
+            frame_start=frame_no,
+            frame_end=frame_no,
+        )
+
     def feed(self, pkt, frame_no: int) -> list[Alert]:
         d11 = pkt.getlayer(Dot11)
         if d11 is None or int(getattr(d11, "type", -1)) != 0:
@@ -480,6 +706,51 @@ class Detector:
             )
             return [alert] if alert else []
 
+        if subtype == 5:  # probe response
+            if not (
+                self.config.detect_karma
+                or self.config.detect_malformed_ie
+                or self._ssid_allowlist
+                or self.config.detect_pmf_downgrade
+            ):
+                return []
+            ssid = _ssid(pkt)
+            if not ssid:
+                return []
+            if self.config.detect_karma and src is not None:
+                alert = self._karma_alert(
+                    src=src, ssid=ssid, ts=ts, frame_no=frame_no, channel=channel
+                )
+                if alert:
+                    alerts.append(alert)
+            if bssid is not None:
+                if self._ssid_allowlist:
+                    alert = self._evil_twin_alert(
+                        bssid=bssid, ssid=ssid, ts=ts, frame_no=frame_no, channel=channel
+                    )
+                    if alert:
+                        alerts.append(alert)
+                if self.config.detect_malformed_ie:
+                    length = _ssid_len(pkt)
+                    if length is not None and length > 32:
+                        alert = self._malformed_ie_alert(
+                            bssid=bssid, ssid=ssid, ts=ts, frame_no=frame_no, channel=channel
+                        )
+                        if alert:
+                            alerts.append(alert)
+                if self.config.detect_pmf_downgrade:
+                    alert = self._pmf_check(
+                        bssid=bssid,
+                        ssid=ssid,
+                        mfpc=_rsn_mfpc(pkt),
+                        ts=ts,
+                        frame_no=frame_no,
+                        channel=channel,
+                    )
+                    if alert:
+                        alerts.append(alert)
+            return alerts
+
         if subtype == 8:  # beacon
             ssid = _ssid(pkt)
             seen = self._beacons[src or "unknown"]
@@ -488,6 +759,39 @@ class Detector:
                 if old_ts < cutoff:
                     del seen[old_ssid]
             seen[ssid or ""] = ts
+
+            if bssid is not None:
+                if self._ssid_allowlist:
+                    alert = self._evil_twin_alert(
+                        bssid=bssid, ssid=ssid or "", ts=ts, frame_no=frame_no, channel=channel
+                    )
+                    if alert:
+                        alerts.append(alert)
+                if self.config.detect_malformed_ie:
+                    length = _ssid_len(pkt)
+                    if length is not None and length > 32:
+                        alert = self._malformed_ie_alert(
+                            bssid=bssid, ssid=ssid, ts=ts, frame_no=frame_no, channel=channel
+                        )
+                        if alert:
+                            alerts.append(alert)
+                if self.config.detect_pmf_downgrade:
+                    alert = self._pmf_check(
+                        bssid=bssid,
+                        ssid=ssid,
+                        mfpc=_rsn_mfpc(pkt),
+                        ts=ts,
+                        frame_no=frame_no,
+                        channel=channel,
+                    )
+                    if alert:
+                        alerts.append(alert)
+                if self.config.detect_multichannel and channel is not None:
+                    alert = self._channel_check(
+                        bssid=bssid, channel=channel, ts=ts, frame_no=frame_no
+                    )
+                    if alert:
+                        alerts.append(alert)
 
             if len(seen) >= self.config.beacon_threshold:
                 key = ("BEACON", src)

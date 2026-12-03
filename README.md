@@ -21,11 +21,26 @@ a pile of hand-edited systemd units.
 | `PROBE_FLOOD` | Many probe requests | 50 in 10s |
 | `BEACON_FLOOD` | Many unique SSIDs from one source | 50 in 10s |
 | `ROGUE_AP` | Beacon from a BSSID outside the allowlist | optional |
+| `EVIL_TWIN` | Your SSID from a BSSID outside the allowlist | optional (`rogue_ssid_allowlist`) |
+| `KARMA_ACTIVITY` | Probe response for an SSID the BSSID never beaconed | optional (`detect_karma`) |
+| `PMF_DOWNGRADE` | BSSID beaconed MFPC and later dropped it | optional (`detect_pmf_downgrade`) |
+| `MULTICHANNEL_BSSID` | Same BSSID on multiple channels in one window | optional (`detect_multichannel`) |
+| `MALFORMED_IE` | SSID element longer than 32 octets | optional (`detect_malformed_ie`) |
 | `DEAUTH_UNPROTECTED` / `DISASSOC_UNPROTECTED` | Unprotected management frame when PMF is required | optional (`require_pmf`) |
 | `DEAUTH` / `DISASSOC` | Single-frame visibility | optional (`emit_single`) |
 
 Deauth and disassoc management frames are unencrypted by design, so the sensor
 does **not** need your Wi-Fi password.
+
+The five opt-in detections (`EVIL_TWIN` via `rogue_ssid_allowlist`,
+`detect_karma`, `detect_multichannel`, `detect_pmf_downgrade`,
+`detect_malformed_ie`) are off by default. Caveats: KARMA can false-positive on
+hidden-SSID networks (they answer directed probes without beaconing);
+multichannel detection can false-positive on hopping captures when frames
+arrive mid-retune; PMF downgrade only compares RSN-present beacons (MFPC=1 →
+MFPC=0), not a drop to an open network. Flood detection keys on the BSSID in
+addition to the source, so floods with randomised or spoofed source MACs still
+alert.
 
 ## Quick start
 
@@ -180,7 +195,12 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "beacon_threshold": 50,
     "emit_single": false,
     "require_pmf": false,
-    "rogue_ap_allowlist": []
+    "rogue_ap_allowlist": [],
+    "rogue_ssid_allowlist": [],
+    "detect_karma": false,
+    "detect_multichannel": false,
+    "detect_pmf_downgrade": false,
+    "detect_malformed_ie": false
   },
   "rf": {
     "enabled": false,

@@ -1,6 +1,16 @@
 from __future__ import annotations
 
-from scapy.all import Dot11, Dot11Beacon, Dot11Deauth, Dot11Disas, Dot11Elt, Ether, IP, RadioTap
+from scapy.all import (
+    Dot11,
+    Dot11Beacon,
+    Dot11Deauth,
+    Dot11Disas,
+    Dot11Elt,
+    Dot11ProbeResp,
+    Ether,
+    IP,
+    RadioTap,
+)
 
 from wyrm.config import DetectionConfig
 from wyrm.detector import detect_packets
@@ -8,6 +18,7 @@ from wyrm.detector import detect_packets
 AP = "bb:bb:bb:bb:bb:bb"
 STA = "aa:aa:aa:aa:aa:aa"
 DST = "cc:cc:cc:cc:cc:cc"
+EVIL = "dd:dd:dd:dd:dd:dd"
 
 
 def deauth(src: str = STA, bssid: str = AP, dst: str = DST, ts: float = 1000.0):
@@ -210,3 +221,178 @@ def test_pmf_protected_deauth_is_quiet():
     cfg = DetectionConfig(window_seconds=10, require_pmf=True)
     alerts = detect_packets([mgmt(12, ts=1000, protected=True)], cfg)
     assert not any(a.type == "DEAUTH_UNPROTECTED" for a in alerts)
+
+
+def _rsn_info(mfpc: bool = True) -> bytes:
+    return (
+        bytes([1, 0])  # version
+        + bytes([0, 0x0F, 0xAC, 4])  # group cipher: CCMP
+        + bytes([1, 0])  # pairwise count
+        + bytes([0, 0x0F, 0xAC, 4])  # pairwise cipher: CCMP
+        + bytes([1, 0])  # AKM count
+        + bytes([0, 0x0F, 0xAC, 2])  # AKM: PSK
+        + bytes([0x80 if mfpc else 0x00, 0])  # RSN capabilities
+    )
+
+
+def beacon_ext(
+    ssid,
+    *,
+    src=AP,
+    bssid=None,
+    ts=1000.0,
+    rsn=None,
+    freq=None,
+):
+    bssid = bssid or src
+    layers = [
+        Dot11(type=0, subtype=8, addr1="ff:ff:ff:ff:ff:ff", addr2=src, addr3=bssid),
+        Dot11Beacon(),
+        Dot11Elt(ID=0, info=ssid.encode()),
+    ]
+    if rsn is not None:
+        layers.append(Dot11Elt(ID=48, info=rsn))
+    pkt = RadioTap(present="Channel") if freq else RadioTap()
+    for layer in layers:
+        pkt = pkt / layer
+    if freq is not None:
+        pkt[RadioTap].ChannelFrequency = freq
+    pkt.time = ts
+    return pkt
+
+
+def probe_response(ssid, *, src=AP, bssid=None, ts=1000.0):
+    bssid = bssid or src
+    pkt = (
+        RadioTap()
+        / Dot11(
+            type=0, subtype=5, addr1=STA, addr2=src, addr3=bssid
+        )
+        / Dot11ProbeResp()
+        / Dot11Elt(ID=0, info=ssid.encode())
+    )
+    pkt.time = ts
+    return pkt
+
+
+def test_evil_twin_detected():
+    cfg = DetectionConfig(
+        rogue_ap_allowlist=[AP], rogue_ssid_allowlist=["HomeNet"]
+    )
+    alerts = detect_packets(
+        [beacon_ext("HomeNet", src=EVIL, ts=1000)], cfg
+    )
+    evil = [a for a in alerts if a.type == "EVIL_TWIN"]
+    assert len(evil) == 1
+    assert evil[0].ssid == "HomeNet"
+    assert evil[0].bssid == EVIL
+    assert evil[0].severity == "high"
+
+
+def test_evil_twin_quiet_for_allowed_bssid():
+    cfg = DetectionConfig(
+        rogue_ap_allowlist=[AP], rogue_ssid_allowlist=["HomeNet"]
+    )
+    alerts = detect_packets([beacon_ext("HomeNet", src=AP, ts=1000)], cfg)
+    assert not any(a.type == "EVIL_TWIN" for a in alerts)
+
+
+def test_evil_twin_inactive_without_ssid_allowlist():
+    cfg = DetectionConfig()
+    alerts = detect_packets([beacon_ext("HomeNet", src=EVIL, ts=1000)], cfg)
+    assert not any(a.type == "EVIL_TWIN" for a in alerts)
+
+
+def test_pmf_downgrade():
+    cfg = DetectionConfig(detect_pmf_downgrade=True)
+    packets = [
+        beacon_ext("HomeNet", rsn=_rsn_info(True), ts=1000),
+        beacon_ext("HomeNet", rsn=_rsn_info(False), ts=1001),
+    ]
+    alerts = detect_packets(packets, cfg)
+    downgrades = [a for a in alerts if a.type == "PMF_DOWNGRADE"]
+    assert len(downgrades) == 1
+    assert downgrades[0].bssid == AP
+    assert downgrades[0].ssid == "HomeNet"
+
+
+def test_pmf_consistent_is_quiet():
+    cfg = DetectionConfig(detect_pmf_downgrade=True)
+    packets = [
+        beacon_ext("HomeNet", rsn=_rsn_info(True), ts=1000 + i) for i in range(2)
+    ]
+    alerts = detect_packets(packets, cfg)
+    assert not any(a.type == "PMF_DOWNGRADE" for a in alerts)
+
+
+def test_pmf_downgrade_inactive_by_default():
+    cfg = DetectionConfig()
+    packets = [
+        beacon_ext("HomeNet", rsn=_rsn_info(True), ts=1000),
+        beacon_ext("HomeNet", rsn=_rsn_info(False), ts=1001),
+    ]
+    alerts = detect_packets(packets, cfg)
+    assert not any(a.type == "PMF_DOWNGRADE" for a in alerts)
+
+
+def test_karma_probe_response_for_unbeaconed_ssid():
+    cfg = DetectionConfig(detect_karma=True)
+    alerts = detect_packets([probe_response("FreeWifi", ts=1000)], cfg)
+    karma = [a for a in alerts if a.type == "KARMA_ACTIVITY"]
+    assert len(karma) == 1
+    assert karma[0].ssid == "FreeWifi"
+
+
+def test_karma_quiet_after_beacon():
+    cfg = DetectionConfig(detect_karma=True)
+    packets = [
+        beacon_ext("FreeWifi", src=AP, ts=1000),
+        probe_response("FreeWifi", src=AP, ts=1001),
+    ]
+    alerts = detect_packets(packets, cfg)
+    assert not any(a.type == "KARMA_ACTIVITY" for a in alerts)
+
+
+def test_karma_inactive_by_default():
+    cfg = DetectionConfig()
+    alerts = detect_packets([probe_response("FreeWifi", ts=1000)], cfg)
+    assert not any(a.type == "KARMA_ACTIVITY" for a in alerts)
+
+
+def test_malformed_long_ssid():
+    cfg = DetectionConfig(detect_malformed_ie=True)
+    alerts = detect_packets([beacon_ext("x" * 33, ts=1000)], cfg)
+    malformed = [a for a in alerts if a.type == "MALFORMED_IE"]
+    assert len(malformed) == 1
+    assert malformed[0].bssid == AP
+
+
+def test_multichannel_bssid():
+    cfg = DetectionConfig(detect_multichannel=True)
+    packets = [
+        beacon_ext("HomeNet", freq=2412, ts=1000),  # channel 1
+        beacon_ext("HomeNet", freq=2437, ts=1001),  # channel 6
+    ]
+    alerts = detect_packets(packets, cfg)
+    multi = [a for a in alerts if a.type == "MULTICHANNEL_BSSID"]
+    assert len(multi) == 1
+    assert multi[0].bssid == AP
+
+
+def test_multichannel_quiet_on_single_channel():
+    cfg = DetectionConfig(detect_multichannel=True)
+    packets = [
+        beacon_ext("HomeNet", freq=2412, ts=1000 + i) for i in range(2)
+    ]
+    alerts = detect_packets(packets, cfg)
+    assert not any(a.type == "MULTICHANNEL_BSSID" for a in alerts)
+
+
+def test_multichannel_inactive_by_default():
+    cfg = DetectionConfig()
+    packets = [
+        beacon_ext("HomeNet", freq=2412, ts=1000),
+        beacon_ext("HomeNet", freq=2437, ts=1001),
+    ]
+    alerts = detect_packets(packets, cfg)
+    assert not any(a.type == "MULTICHANNEL_BSSID" for a in alerts)

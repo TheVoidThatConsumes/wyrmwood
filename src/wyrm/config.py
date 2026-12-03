@@ -112,6 +112,13 @@ class DetectionConfig:
     emit_single: bool = False
     require_pmf: bool = False
     rogue_ap_allowlist: list[str] = field(default_factory=list)
+    # Opt-in detections (M8): all off by default except the SSID allowlist
+    # gate, which is inert while the list is empty.
+    rogue_ssid_allowlist: list[str] = field(default_factory=list)
+    detect_karma: bool = False
+    detect_multichannel: bool = False
+    detect_pmf_downgrade: bool = False
+    detect_malformed_ie: bool = False
 
 
 @dataclass
@@ -397,6 +404,21 @@ class Config:
             and all(isinstance(m, str) for m in det.rogue_ap_allowlist),
             "detection.rogue_ap_allowlist must be a list of MAC strings",
         )
+        check(
+            isinstance(det.rogue_ssid_allowlist, list)
+            and all(isinstance(s, str) and s for s in det.rogue_ssid_allowlist),
+            "detection.rogue_ssid_allowlist must be a list of non-empty SSID strings",
+        )
+        for name in (
+            "detect_karma",
+            "detect_multichannel",
+            "detect_pmf_downgrade",
+            "detect_malformed_ie",
+        ):
+            check(
+                isinstance(getattr(det, name), bool),
+                f"detection.{name} must be boolean",
+            )
 
         rf = self.rf
         check(isinstance(rf.enabled, bool), "rf.enabled must be boolean")
