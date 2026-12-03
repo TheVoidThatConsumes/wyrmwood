@@ -183,6 +183,62 @@ def _has_wps_ie(pkt) -> bool:
     return False
 
 
+def _beacon_fingerprint(pkt) -> str:
+    """Hash of the beacon's IE structure and values (SSID excluded).
+
+    Kismet-style fingerprinting: the IE list plus a prefix of each element's
+    payload identifies a specific AP firmware/configuration. The SSID is
+    excluded so a rename does not read as a fingerprint change.
+    """
+    import hashlib
+
+    digest = hashlib.sha256()
+    elt = pkt.getlayer(Dot11Elt)
+    while elt is not None:
+        ie_id = getattr(elt, "ID", None)
+        if isinstance(ie_id, int) and ie_id != 0:
+            info = getattr(elt, "info", b"")
+            if isinstance(info, bytes):
+                digest.update(bytes([ie_id]))
+                digest.update(info[:32])
+        payload = getattr(elt, "payload", None)
+        nxt = payload.getlayer(Dot11Elt) if payload is not None else None
+        if nxt is elt:
+            break
+        elt = nxt
+    return digest.hexdigest()
+
+
+def _rsn_digest(pkt) -> str | None:
+    """SHA-256 of the RSN element payload, or None when absent."""
+    import hashlib
+
+    elt = pkt.getlayer(Dot11Elt)
+    while elt is not None:
+        if getattr(elt, "ID", None) == 48:
+            info = getattr(elt, "info", b"")
+            if isinstance(info, bytes):
+                return hashlib.sha256(info).hexdigest()
+            return None
+        payload = getattr(elt, "payload", None)
+        nxt = payload.getlayer(Dot11Elt) if payload is not None else None
+        if nxt is elt:
+            break
+        elt = nxt
+    return None
+
+
+def _signal_dbm(pkt) -> int | None:
+    try:
+        rt = pkt.getlayer(RadioTap)
+        if rt is None:
+            return None
+        value = getattr(rt, "dBm_AntSignal", None)
+        return int(value) if isinstance(value, (int, float)) else None
+    except Exception:
+        return None
+
+
 def _protected(d11) -> bool | None:
     """802.11 Protected Frame flag (used by 802.11w/PMF)."""
     try:
@@ -204,6 +260,7 @@ class Detector:
         *,
         default_channel: int | None = None,
         evidence: str | None = None,
+        known_devices: dict | None = None,
     ) -> None:
         self.config = config
         self.default_channel = default_channel
@@ -225,6 +282,23 @@ class Detector:
         self._pmf_state: dict[tuple, dict] = {}
         self._channels: dict[str, dict[int, float]] = defaultdict(dict)
         self._probe_fingerprints: dict[tuple, dict[str, float]] = defaultdict(dict)
+        # M8 layer-4 state, seeded from the persistent device store so
+        # detections work across pcaps and restarts.
+        self._fingerprints: dict[str, str] = {}
+        self._rsn_digests: dict[str, str | None] = {}
+        self._signals: dict[str, deque] = defaultdict(
+            lambda: deque(maxlen=20)
+        )
+        for mac, entry in (known_devices or {}).items():
+            if not isinstance(mac, str) or not isinstance(entry, dict):
+                continue
+            if entry.get("beacon_fingerprint"):
+                self._fingerprints[mac] = str(entry["beacon_fingerprint"])
+            if "rsn_digest" in entry:
+                self._rsn_digests[mac] = entry.get("rsn_digest")
+            signal = entry.get("signal_mean_dbm")
+            if isinstance(signal, (int, float)):
+                self._signals[mac].append(int(signal))
 
     def _prune_state(self, ts: float) -> None:
         """Bound memory when randomized MACs create many short-lived keys."""
@@ -705,6 +779,97 @@ class Detector:
             frame_end=frame_no,
         )
 
+    def _fingerprint_alert(
+        self, *, bssid: str, fingerprint: str, ts: float, frame_no: int, channel: int | None
+    ) -> Alert | None:
+        previous = self._fingerprints.get(bssid)
+        self._fingerprints[bssid] = fingerprint
+        if not previous or previous == fingerprint:
+            return None
+        key = ("FINGERPRINT", bssid)
+        last = self._last_alert.get(key)
+        if last is not None and ts - last < self.config.window_seconds:
+            return None
+        self._last_alert[key] = ts
+        return self._make_alert(
+            type_="FINGERPRINT_CHANGE",
+            severity="high",
+            src=bssid,
+            dst=None,
+            bssid=bssid,
+            ssid=None,
+            channel=channel,
+            count=1,
+            first_ts=ts,
+            last_ts=ts,
+            frame_start=frame_no,
+            frame_end=frame_no,
+        )
+
+    def _security_alert(
+        self, *, bssid: str, digest: str | None, ts: float, frame_no: int, channel: int | None
+    ) -> Alert | None:
+        """Alert when a BSSID that advertised RSN later beacons without it."""
+        previous = self._rsn_digests.get(bssid)
+        self._rsn_digests[bssid] = digest
+        if previous is None or digest is not None:
+            return None
+        key = ("SECURITY", bssid)
+        last = self._last_alert.get(key)
+        if last is not None and ts - last < self.config.window_seconds:
+            return None
+        self._last_alert[key] = ts
+        return self._make_alert(
+            type_="SECURITY_DOWNGRADE",
+            severity="high",
+            src=bssid,
+            dst=None,
+            bssid=bssid,
+            ssid=None,
+            channel=channel,
+            count=1,
+            first_ts=ts,
+            last_ts=ts,
+            frame_start=frame_no,
+            frame_end=frame_no,
+        )
+
+    def _signal_alert(
+        self, *, bssid: str, signal: int, ts: float, frame_no: int, channel: int | None
+    ) -> Alert | None:
+        """Alert when beacon power deviates sharply from the BSSID baseline.
+
+        The baseline is a rolling mean seeded from the device store, so it
+        works across pcaps. Opt-in: hopping captures can misattribute frames
+        mid-retune, which also shifts reported power.
+        """
+        samples = self._signals[bssid]
+        samples.append(signal)
+        if len(samples) < 3:
+            return None
+        baseline = sum(samples) / len(samples)
+        if abs(signal - baseline) <= self.config.signal_deviation_db:
+            return None
+        key = ("SIGNAL", bssid)
+        last = self._last_alert.get(key)
+        if last is not None and ts - last < self.config.window_seconds:
+            return None
+        self._last_alert[key] = ts
+        return self._make_alert(
+            type_="SIGNAL_DEVIATION",
+            severity="medium",
+            src=bssid,
+            dst=None,
+            bssid=bssid,
+            ssid=None,
+            channel=channel,
+            count=int(round(abs(signal - baseline))),
+            first_ts=ts,
+            last_ts=ts,
+            frame_start=frame_no,
+            frame_end=frame_no,
+        )
+
     def device_summary(self) -> dict[str, dict]:
         """Layer-4 state export for the device-timeline store.
 
@@ -732,6 +897,22 @@ class Detector:
             if ssid:
                 entry["ssids"].add(ssid)
             entry["pmf"] = bool(state["mfpc"])
+        for bssid, fingerprint in self._fingerprints.items():
+            entry = summary.setdefault(
+                bssid, {"ssids": set(), "channels": set(), "pmf": None, "kind": "ap"}
+            )
+            entry["beacon_fingerprint"] = fingerprint
+        for bssid, digest in self._rsn_digests.items():
+            entry = summary.setdefault(
+                bssid, {"ssids": set(), "channels": set(), "pmf": None, "kind": "ap"}
+            )
+            entry["rsn_digest"] = digest
+        for bssid, samples in self._signals.items():
+            if samples:
+                entry = summary.setdefault(
+                    bssid, {"ssids": set(), "channels": set(), "pmf": None, "kind": "ap"}
+                )
+                entry["signal_mean_dbm"] = int(round(sum(samples) / len(samples)))
         return summary
 
     def feed(self, pkt, frame_no: int) -> list[Alert]:
@@ -1009,6 +1190,38 @@ class Detector:
                     )
                     if alert:
                         alerts.append(alert)
+                if self.config.detect_fingerprint_change:
+                    alert = self._fingerprint_alert(
+                        bssid=bssid,
+                        fingerprint=_beacon_fingerprint(pkt),
+                        ts=ts,
+                        frame_no=frame_no,
+                        channel=channel,
+                    )
+                    if alert:
+                        alerts.append(alert)
+                if self.config.detect_security_downgrade:
+                    alert = self._security_alert(
+                        bssid=bssid,
+                        digest=_rsn_digest(pkt),
+                        ts=ts,
+                        frame_no=frame_no,
+                        channel=channel,
+                    )
+                    if alert:
+                        alerts.append(alert)
+                if self.config.detect_signal_deviation:
+                    signal = _signal_dbm(pkt)
+                    if signal is not None:
+                        alert = self._signal_alert(
+                            bssid=bssid,
+                            signal=signal,
+                            ts=ts,
+                            frame_no=frame_no,
+                            channel=channel,
+                        )
+                        if alert:
+                            alerts.append(alert)
 
             if len(seen) >= self.config.beacon_threshold:
                 key = ("BEACON", src)
@@ -1104,12 +1317,23 @@ def process_pcap_full(
     config: DetectionConfig,
     *,
     default_channel: int | None = None,
+    known_devices: dict | None = None,
 ) -> dict:
-    """Parse one pcap and return alerts, frame count, and device observations."""
+    """Parse one pcap and return alerts, frame count, and device observations.
+
+    ``known_devices`` seeds the layer-4 state (fingerprints, RSN digests,
+    signal baselines) from the persistent device store so detections work
+    across pcaps.
+    """
     reader = PcapReader(str(path))
     try:
         alerts: list[Alert] = []
-        detector = Detector(config, default_channel=default_channel, evidence=str(path))
+        detector = Detector(
+            config,
+            default_channel=default_channel,
+            evidence=str(path),
+            known_devices=known_devices,
+        )
         frames = 0
         for frame_no, pkt in enumerate(reader, 1):
             alerts.extend(detector.feed(pkt, frame_no))

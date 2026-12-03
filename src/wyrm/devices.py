@@ -51,6 +51,9 @@ class DeviceStore:
                 "kind": entry.get("kind") or "ap",
                 "first_seen": entry.get("first_seen"),
                 "last_seen": entry.get("last_seen"),
+                "beacon_fingerprint": entry.get("beacon_fingerprint"),
+                "rsn_digest": entry.get("rsn_digest"),
+                "signal_mean_dbm": entry.get("signal_mean_dbm"),
             }
 
     def merge(self, observations: dict[str, dict], now: str) -> bool:
@@ -73,13 +76,24 @@ class DeviceStore:
                 changed = True
             before_ssids = set(entry["ssids"])
             before_channels = set(entry["channels"])
+            before_fields = {
+                field: entry.get(field)
+                for field in ("beacon_fingerprint", "rsn_digest", "signal_mean_dbm")
+            }
             entry["ssids"].update(str(s) for s in (obs.get("ssids") or []) if s)
             entry["channels"].update(int(c) for c in (obs.get("channels") or []))
+            for field in ("beacon_fingerprint", "rsn_digest", "signal_mean_dbm"):
+                if field in obs:
+                    entry[field] = obs[field]
             if obs.get("pmf") is not None:
                 entry["pmf"] = bool(obs["pmf"])
             entry["kind"] = obs.get("kind") or entry["kind"]
             entry["last_seen"] = now
-            if entry["ssids"] != before_ssids or entry["channels"] != before_channels:
+            if (
+                entry["ssids"] != before_ssids
+                or entry["channels"] != before_channels
+                or any(entry.get(f) != before_fields[f] for f in before_fields)
+            ):
                 changed = True
         return changed
 
@@ -118,6 +132,9 @@ class DeviceStore:
                     "kind": entry["kind"],
                     "first_seen": entry["first_seen"],
                     "last_seen": entry["last_seen"],
+                    "beacon_fingerprint": entry.get("beacon_fingerprint"),
+                    "rsn_digest": entry.get("rsn_digest"),
+                    "signal_mean_dbm": entry.get("signal_mean_dbm"),
                 }
                 for mac, entry in sorted(self.devices.items())
             },

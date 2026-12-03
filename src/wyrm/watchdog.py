@@ -61,10 +61,18 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
                 continue
 
         try:
+            store = DeviceStore(device_store_path(config))
+            known_devices = store.devices
+        except Exception as exc:
+            LOG.warning("device store unavailable: %s", exc)
+            store = None
+            known_devices = {}
+        try:
             result = process_pcap_full(
                 str(pcap),
                 config.detection,
                 default_channel=config.channel,
+                known_devices=known_devices,
             )
             alerts = result["alerts"]
             frames = result["frames"]
@@ -95,13 +103,12 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
         throttle = TypeThrottle()
         alerts = throttle.filter(alerts)
         devices_seen = len(result["devices"])
-        try:
-            store = DeviceStore(device_store_path(config))
-            if store.merge(result["devices"], now_iso()):
-                store.save()
-        except Exception:
-            LOG.exception("device store update failed for %s", pcap.name)
-            devices_seen = len(result["devices"])
+        if store is not None:
+            try:
+                if store.merge(result["devices"], now_iso()):
+                    store.save()
+            except Exception:
+                LOG.exception("device store update failed for %s", pcap.name)
 
         written = append_alerts(alerts, config.alert_file)
         sink_results = emit(alerts, config)

@@ -61,3 +61,50 @@ def test_prune_device_store_never_creates(tmp_path):
     result = prune_device_store(cfg, max_age_days=30, max_devices=1000)
     assert result["removed"] == 0
     assert not device_store_path(cfg).exists()
+
+
+def test_device_store_roundtrips_layer4_fields(tmp_path):
+    path = tmp_path / "state" / "devices.json"
+    store = DeviceStore(path)
+    store.merge(
+        {
+            "bb:bb:bb:bb:bb:bb": {
+                "ssids": {"HomeNet"},
+                "channels": {6},
+                "pmf": True,
+                "kind": "ap",
+                "beacon_fingerprint": "fp-a",
+                "rsn_digest": "rsn-a",
+                "signal_mean_dbm": -42,
+            }
+        },
+        "2026-12-03T14:00:00Z",
+    )
+    store.save()
+    reloaded = DeviceStore(path)
+    entry = reloaded.devices["bb:bb:bb:bb:bb:bb"]
+    assert entry["beacon_fingerprint"] == "fp-a"
+    assert entry["rsn_digest"] == "rsn-a"
+    assert entry["signal_mean_dbm"] == -42
+
+
+def test_device_store_merge_replaces_layer4_fields(tmp_path):
+    path = tmp_path / "state" / "devices.json"
+    store = DeviceStore(path)
+    store.merge(
+        {"aa:aa:aa:aa:aa:aa": {"ssids": {"A"}, "channels": {1}, "pmf": None, "kind": "ap", "beacon_fingerprint": "fp-1"}},
+        "2026-12-03T14:00:00Z",
+    )
+    changed = store.merge(
+        {"aa:aa:aa:aa:aa:aa": {"ssids": {"A"}, "channels": {1}, "pmf": None, "kind": "ap", "beacon_fingerprint": "fp-2"}},
+        "2026-12-03T14:01:00Z",
+    )
+    assert changed
+    assert store.devices["aa:aa:aa:aa:aa:aa"]["beacon_fingerprint"] == "fp-2"
+    # rsn_digest=None is a meaningful value (RSN absent), not "unset".
+    store.merge(
+        {"aa:aa:aa:aa:aa:aa": {"ssids": {"A"}, "channels": {1}, "pmf": None, "kind": "ap", "rsn_digest": None}},
+        "2026-12-03T14:02:00Z",
+    )
+    assert "rsn_digest" in store.devices["aa:aa:aa:aa:aa:aa"]
+    assert store.devices["aa:aa:aa:aa:aa:aa"]["rsn_digest"] is None

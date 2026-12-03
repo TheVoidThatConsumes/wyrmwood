@@ -518,3 +518,98 @@ def test_mac_rotation_inactive_by_default():
     ]
     alerts = detect_packets(packets, cfg)
     assert not any(a.type == "MAC_ROTATION" for a in alerts)
+
+
+def beacon_sig(ssid="HomeNet", src=AP, ts=1000.0, signal=None, rsn=None):
+    layers = [
+        Dot11(type=0, subtype=8, addr1="ff:ff:ff:ff:ff:ff", addr2=src, addr3=src),
+        Dot11Beacon(),
+        Dot11Elt(ID=0, info=ssid.encode()),
+    ]
+    if rsn is not None:
+        layers.append(Dot11Elt(ID=48, info=rsn))
+    pkt = RadioTap(present="dBm_AntSignal") if signal is not None else RadioTap()
+    for layer in layers:
+        pkt = pkt / layer
+    if signal is not None:
+        pkt[RadioTap].dBm_AntSignal = signal
+    pkt.time = ts
+    return pkt
+
+
+def _feed(cfg, packets, known=None):
+    from wyrm.detector import Detector
+
+    detector = Detector(cfg, known_devices=known)
+    alerts = []
+    for frame_no, pkt in enumerate(packets, 1):
+        alerts.extend(detector.feed(pkt, frame_no))
+    return alerts
+
+
+def test_fingerprint_change_with_known_device():
+    cfg = DetectionConfig(detect_fingerprint_change=True)
+    known = {AP: {"beacon_fingerprint": "previous-fingerprint"}}
+    alerts = _feed(cfg, [beacon_sig(rsn=_rsn_info(True), ts=1000)], known=known)
+    changes = [a for a in alerts if a.type == "FINGERPRINT_CHANGE"]
+    assert len(changes) == 1
+    assert changes[0].bssid == AP
+
+
+def test_fingerprint_unchanged_is_quiet():
+    from wyrm.detector import _beacon_fingerprint
+
+    cfg = DetectionConfig(detect_fingerprint_change=True)
+    pkt = beacon_sig(rsn=_rsn_info(True), ts=1000)
+    known = {AP: {"beacon_fingerprint": _beacon_fingerprint(pkt)}}
+    alerts = _feed(cfg, [pkt], known=known)
+    assert not any(a.type == "FINGERPRINT_CHANGE" for a in alerts)
+
+
+def test_security_downgrade_rsn_to_open():
+    cfg = DetectionConfig(detect_security_downgrade=True)
+    known = {AP: {"rsn_digest": "previous-rsn-digest"}}
+    alerts = _feed(cfg, [beacon_sig(ts=1000)], known=known)  # no RSN IE
+    downgrades = [a for a in alerts if a.type == "SECURITY_DOWNGRADE"]
+    assert len(downgrades) == 1
+    assert downgrades[0].bssid == AP
+
+
+def test_security_rsn_present_is_quiet():
+    cfg = DetectionConfig(detect_security_downgrade=True)
+    known = {AP: {"rsn_digest": "previous-rsn-digest"}}
+    alerts = _feed(cfg, [beacon_sig(rsn=_rsn_info(True), ts=1000)], known=known)
+    assert not any(a.type == "SECURITY_DOWNGRADE" for a in alerts)
+
+
+def test_signal_deviation_alert():
+    cfg = DetectionConfig(
+        detect_signal_deviation=True, signal_deviation_db=20
+    )
+    packets = [
+        beacon_sig(signal=-40, ts=1000 + i) for i in range(3)
+    ] + [beacon_sig(signal=-85, ts=1003)]
+    alerts = _feed(cfg, packets)
+    deviations = [a for a in alerts if a.type == "SIGNAL_DEVIATION"]
+    assert len(deviations) == 1
+    assert deviations[0].bssid == AP
+
+
+def test_signal_stable_is_quiet():
+    cfg = DetectionConfig(
+        detect_signal_deviation=True, signal_deviation_db=20
+    )
+    packets = [beacon_sig(signal=-40, ts=1000 + i) for i in range(4)]
+    alerts = _feed(cfg, packets)
+    assert not any(a.type == "SIGNAL_DEVIATION" for a in alerts)
+
+
+def test_layer4_detections_inactive_by_default():
+    cfg = DetectionConfig()
+    known = {AP: {"beacon_fingerprint": "x", "rsn_digest": "y"}}
+    packets = [beacon_sig(signal=-85, ts=1000)]
+    alerts = _feed(cfg, packets, known=known)
+    assert not any(
+        a.type in {"FINGERPRINT_CHANGE", "SIGNAL_DEVIATION", "SECURITY_DOWNGRADE"}
+        for a in alerts
+    )

@@ -29,6 +29,9 @@ a pile of hand-edited systemd units.
 | `WPS_BRUTE` | WPS-IE association/probe storm from one source | optional (`detect_wps`, `wps_threshold`) |
 | `CHANNEL_SWITCH_ANNOUNCEMENT` | Beacon carries a CSA element | optional (`detect_csa`) |
 | `MAC_ROTATION` | Many MACs share one multi-SSID probe fingerprint | optional (`detect_mac_rotation`, `mac_rotation_threshold`) |
+| `FINGERPRINT_CHANGE` | BSSID's beacon IE fingerprint changed | optional (`detect_fingerprint_change`) |
+| `SIGNAL_DEVIATION` | Beacon power deviates sharply from the BSSID baseline | optional (`detect_signal_deviation`, `signal_deviation_db`) |
+| `SECURITY_DOWNGRADE` | BSSID dropped its RSN element (WPA→open) | optional (`detect_security_downgrade`) |
 | `DEAUTH_UNPROTECTED` / `DISASSOC_UNPROTECTED` | Unprotected management frame when PMF is required | optional (`require_pmf`) |
 | `DEAUTH` / `DISASSOC` | Single-frame visibility | optional (`emit_single`) |
 
@@ -46,9 +49,15 @@ MFPC=0), not a drop to an open network. The M8 roadmap detections
 default: CSA is noisy on DFS channels (radar-driven channel switches are
 legitimate), and MAC rotation groups sources by *multi-SSID* probe
 fingerprints (two or more SSIDs in one probe request is itself anomalous) to
-avoid flagging everyone who probes the same popular SSID. Flood detection
-keys on the BSSID in addition to the source, so floods with randomised or
-spoofed source MACs still alert.
+avoid flagging everyone who probes the same popular SSID. The layer-4
+detections (`detect_fingerprint_change`, `detect_signal_deviation`,
+`detect_security_downgrade`) compare against the persistent device store:
+a fingerprint change usually means AP replacement or an evil twin, a signal
+deviation means a same-BSSID beacon from a different location/power (hopping
+captures can misattribute mid-retune frames), and a security downgrade means
+a WPA BSSID started beaconing open. Flood detection keys on the BSSID in
+addition to the source, so floods with randomised or spoofed source MACs
+still alert.
 
 Per-alert-type throttle buckets (Kismet-style rate/burst limits, e.g.
 `DEAUTH_FLOOD` 5/min burst 2) cap the production pipeline; `wyrm detect`
@@ -223,7 +232,11 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "wps_threshold": 10,
     "detect_csa": false,
     "detect_mac_rotation": false,
-    "mac_rotation_threshold": 8
+    "mac_rotation_threshold": 8,
+    "detect_fingerprint_change": false,
+    "detect_signal_deviation": false,
+    "signal_deviation_db": 20,
+    "detect_security_downgrade": false
   },
   "rf": {
     "enabled": false,

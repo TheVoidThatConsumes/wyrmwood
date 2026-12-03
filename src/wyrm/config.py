@@ -134,6 +134,11 @@ class DetectionConfig:
     detect_csa: bool = False
     detect_mac_rotation: bool = False
     mac_rotation_threshold: int = 8
+    # M8 layer-4 detections (device timelines, audit §2.2 layer 4).
+    detect_fingerprint_change: bool = False
+    detect_signal_deviation: bool = False
+    signal_deviation_db: int = 20
+    detect_security_downgrade: bool = False
 
 
 @dataclass
@@ -502,11 +507,18 @@ class Config:
             "detect_wps",
             "detect_csa",
             "detect_mac_rotation",
+            "detect_fingerprint_change",
+            "detect_signal_deviation",
+            "detect_security_downgrade",
         ):
             check(
                 isinstance(getattr(det, name), bool),
                 f"detection.{name} must be boolean",
             )
+        check(
+            _is_int(det.signal_deviation_db) and 1 <= det.signal_deviation_db <= 80,
+            "detection.signal_deviation_db must be 1..80",
+        )
         check(
             _is_int(det.wps_threshold) and 1 <= det.wps_threshold <= 1_000_000,
             "detection.wps_threshold must be 1..1000000",
