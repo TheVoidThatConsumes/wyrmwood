@@ -12,7 +12,8 @@
     "settle_seconds": 8,
     "interfaces": [],
     "hop_channels": [],
-    "hop_seconds": 5
+    "hop_seconds": 5,
+    "channel_plans": {}
   },
   "detection": {
     "window_seconds": 10,

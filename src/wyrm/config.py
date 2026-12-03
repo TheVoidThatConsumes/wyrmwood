@@ -98,6 +98,10 @@ class CaptureConfig:
     # Optional channel hopping. Empty = stay on Config.channel.
     hop_channels: list[int] = field(default_factory=list)
     hop_seconds: int = 5
+    # Per-interface hop plans. An interface listed here with an empty list is a
+    # fixed-channel sentinel (stays on Config.channel); a non-empty list is its
+    # own hop plan. Interfaces not listed use hop_channels.
+    channel_plans: dict[str, list[int]] = field(default_factory=dict)
 
 
 @dataclass
@@ -378,6 +382,22 @@ class Config:
             and all(_is_int(c) and 1 <= c <= 233 for c in cap.hop_channels),
             "capture.hop_channels must be a list of channels 1..233",
         )
+        check(
+            isinstance(cap.channel_plans, dict),
+            "capture.channel_plans must be an object",
+        )
+        if isinstance(cap.channel_plans, dict):
+            for iface, plan in cap.channel_plans.items():
+                label = f"capture.channel_plans[{iface!r}]"
+                check(
+                    isinstance(iface, str) and bool(_IFACE_RE.fullmatch(iface)),
+                    f"{label} interface must match {_IFACE_RE.pattern}",
+                )
+                check(
+                    isinstance(plan, list)
+                    and all(_is_int(c) and 1 <= c <= 233 for c in plan),
+                    f"{label} must be a list of channels 1..233",
+                )
 
         det = self.detection
         check(

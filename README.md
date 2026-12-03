@@ -183,7 +183,8 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "settle_seconds": 8,
     "interfaces": [],
     "hop_channels": [],
-    "hop_seconds": 5
+    "hop_seconds": 5,
+    "channel_plans": {}
   },
   "detection": {
     "window_seconds": 10,
@@ -243,7 +244,17 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
 
 Set `capture.interfaces` to e.g. `["wlan1", "wlan2"]` for multiple adapters.
 Set `capture.hop_channels` to e.g. `[1, 6, 11]` to hop. Leave both empty for a
-single adapter on one channel. See `docs/integrations.md` for all sinks.
+single adapter on one channel. Per-adapter plans in `capture.channel_plans`
+override the global list; an interface with an explicit empty plan is a
+**fixed-channel sentinel** that stays on `channel` while others hop, e.g.
+`"channel_plans": {"wlan1": [], "wlan2": [1, 6, 11]}`. See
+`docs/integrations.md` for all sinks.
+
+Capture-loss telemetry: every capture run's libpcap counters (packets
+captured, dropped by kernel, dropped by interface, restarts) are appended to
+`/var/lib/wyrm/state/capture-stats.json` (0600) and surfaced in
+`wyrm health status` under `data.health.capture`. The watchdog sidecars also
+record per-pcap frame counts, exposed as `frames_processed_1h`.
 
 After editing, restart:
 

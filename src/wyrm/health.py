@@ -6,6 +6,7 @@ owned by the outbox worker, same as alerts.
 """
 from __future__ import annotations
 
+import json
 import shutil
 import socket
 import time
@@ -76,6 +77,64 @@ def _spool_state(config: Config) -> dict:
     }
 
 
+def _capture_stats(config: Config) -> dict:
+    """Aggregated libpcap counters recorded by the capture supervisor."""
+    path = Path(config.state_dir) / "capture-stats.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    totals = {
+        "drops_kernel_total": 0,
+        "drops_interface_total": 0,
+        "received_total": 0,
+        "restarts": 0,
+        "last_exit_code": None,
+        "last_exit_at": None,
+    }
+    for entry in data.values():
+        if not isinstance(entry, dict):
+            continue
+        for key in (
+            "drops_kernel_total",
+            "drops_interface_total",
+            "received_total",
+            "restarts",
+        ):
+            try:
+                totals[key] += int(entry.get(key, 0) or 0)
+            except (TypeError, ValueError):
+                continue
+        if entry.get("last_exit_at"):
+            if totals["last_exit_at"] is None or str(entry["last_exit_at"]) > str(
+                totals["last_exit_at"]
+            ):
+                totals["last_exit_at"] = entry.get("last_exit_at")
+                totals["last_exit_code"] = entry.get("last_exit_code")
+    return totals
+
+
+def _done_stats(config: Config) -> dict:
+    """Frames processed in the last hour, read from watchdog sidecars."""
+    spool = Path(config.spool_dir)
+    if not spool.exists():
+        return {"frames_processed_1h": 0, "pcap_files_processed_1h": 0}
+    cutoff = time.time() - 3600
+    frames = files = 0
+    for path in spool.glob("*.done"):
+        try:
+            if path.stat().st_mtime < cutoff:
+                continue
+            data = json.loads(path.read_text(encoding="utf-8"))
+            frames += int(data.get("frames", 0) or 0)
+            files += 1
+        except (OSError, ValueError):
+            continue
+    return {"frames_processed_1h": frames, "pcap_files_processed_1h": files}
+
+
 def _uptime_s() -> int | None:
     try:
         with open("/proc/uptime", "r", encoding="utf-8") as fh:
@@ -108,6 +167,8 @@ def collect_health(config: Config) -> dict:
     )
     monitor, channel = _monitor_state(config)
     spool = _spool_state(config)
+    capture_stats = _capture_stats(config)
+    done_stats = _done_stats(config)
     vpn_state = collect_vpn_health(config)
     honeypot_state = collect_honeypot_health(config)
 
@@ -178,11 +239,19 @@ def collect_health(config: Config) -> dict:
             "channel": channel,
             "last_pcap_age_s": spool["pcap_age_s"],
             "fresh": fresh,
+            "drops_kernel_total": capture_stats.get("drops_kernel_total", 0),
+            "drops_interface_total": capture_stats.get("drops_interface_total", 0),
+            "received_total": capture_stats.get("received_total", 0),
+            "restarts": capture_stats.get("restarts", 0),
+            "last_exit_code": capture_stats.get("last_exit_code"),
+            "last_exit_at": capture_stats.get("last_exit_at"),
         },
         "detector": {
             "state": detector_state,
             "last_processed_age_s": spool["last_processed_age_s"],
             "backlog_pcaps": spool["backlog_pcaps"],
+            "frames_processed_1h": done_stats["frames_processed_1h"],
+            "pcap_files_processed_1h": done_stats["pcap_files_processed_1h"],
         },
         "vpn": vpn_state,
         "honeypot": honeypot_state,

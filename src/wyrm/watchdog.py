@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .alerts import append_alerts
 from .config import Config
-from .detector import process_pcap
+from .detector import process_pcap_counting
 from .outbox import Outbox
 from .rf import process_pcap as process_rf_pcap
 from .sinks import emit
@@ -55,7 +55,7 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
                 continue
 
         try:
-            alerts = process_pcap(
+            alerts, frames = process_pcap_counting(
                 str(pcap),
                 config.detection,
                 default_channel=config.channel,
@@ -92,6 +92,7 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
                 {
                     "processed_at": now_iso(),
                     "alerts": written,
+                    "frames": frames,
                     "outbox_queued": queued,
                     "rf_events": len(rf_events),
                     "rf_queued": rf_queued,

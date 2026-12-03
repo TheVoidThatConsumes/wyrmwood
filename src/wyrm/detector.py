@@ -867,14 +867,29 @@ def process_pcap(
     *,
     default_channel: int | None = None,
 ) -> list[Alert]:
+    alerts, _frames = process_pcap_counting(
+        path, config, default_channel=default_channel
+    )
+    return alerts
+
+
+def process_pcap_counting(
+    path: str,
+    config: DetectionConfig,
+    *,
+    default_channel: int | None = None,
+) -> tuple[list[Alert], int]:
+    """Like process_pcap but also returns the number of frames parsed."""
     reader = PcapReader(str(path))
     try:
         alerts: list[Alert] = []
         detector = Detector(config, default_channel=default_channel, evidence=str(path))
+        frames = 0
         for frame_no, pkt in enumerate(reader, 1):
             alerts.extend(detector.feed(pkt, frame_no))
+            frames = frame_no
         alerts.extend(detector.finish())
-        return alerts
+        return alerts, frames
     finally:
         reader.close()
 

@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import subprocess
+import tempfile
 import threading
 import time
 from dataclasses import replace
@@ -12,7 +14,7 @@ from pathlib import Path
 
 from .config import Config
 from .outbox import Outbox
-from .util import has_cap_net_admin, human_age, parse_link_flags, run, which
+from .util import has_cap_net_admin, human_age, now_iso, parse_link_flags, run, which
 
 
 def _iw_info(interface: str) -> str:
@@ -110,10 +112,7 @@ def capture_cmd(config: Config, interface: str) -> list[str]:
     ]
 
 
-def _hop_loop(config: Config, interface: str, stop: threading.Event) -> None:
-    channels = [c for c in config.capture.hop_channels if c]
-    if not channels:
-        return
+def _hop_loop(config: Config, interface: str, stop: threading.Event, channels: list[int]) -> None:
     interval = max(1, int(config.capture.hop_seconds))
     while not stop.is_set():
         for channel in channels:
@@ -125,6 +124,105 @@ def _hop_loop(config: Config, interface: str, stop: threading.Event) -> None:
             stop.wait(interval)
 
 
+def hop_plan_for(config: Config, interface: str) -> list[int]:
+    """Channel plan for one adapter.
+
+    An explicit per-interface plan wins. An explicit *empty* plan makes the
+    adapter a fixed-channel sentinel (stays on Config.channel); otherwise the
+    global hop_channels list applies.
+    """
+    if interface in config.capture.channel_plans:
+        return [c for c in config.capture.channel_plans[interface] if c]
+    return [c for c in config.capture.hop_channels if c]
+
+
+_DROP_RE = re.compile(r"(\d+)\s+packets dropped by (kernel|interface)")
+_RECV_RE = re.compile(r"(\d+)\s+packets captured")
+
+
+def _parse_tcpdump_stats(text: str) -> dict:
+    """Extract libpcap counters from tcpdump's exit statistics block."""
+    kernel = interface = received = None
+    for match in _DROP_RE.finditer(text):
+        value = int(match.group(1))
+        if match.group(2) == "kernel":
+            kernel = max(kernel, value) if kernel is not None else value
+        else:
+            interface = max(interface, value) if interface is not None else value
+    for match in _RECV_RE.finditer(text):
+        value = int(match.group(1))
+        received = max(received, value) if received is not None else value
+    return {"received": received, "drops_kernel": kernel, "drops_interface": interface}
+
+
+def _capture_stats_path(config: Config) -> Path:
+    return Path(config.state_dir) / "capture-stats.json"
+
+
+def _record_capture_stats(
+    config: Config,
+    interface: str,
+    exit_code: int | None,
+    parsed: dict,
+    *,
+    restarted: bool,
+) -> None:
+    """Append one capture run's libpcap counters to capture-stats.json."""
+    path = _capture_stats_path(config)
+    data: dict = {}
+    try:
+        if path.exists():
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data = loaded
+    except (OSError, ValueError):
+        data = {}
+    entry = data.get(interface)
+    if not isinstance(entry, dict):
+        entry = {}
+    if restarted:
+        entry["restarts"] = int(entry.get("restarts", 0)) + 1
+    entry["last_exit_code"] = exit_code
+    entry["last_exit_at"] = now_iso()
+    for key in ("received", "drops_kernel", "drops_interface"):
+        value = parsed.get(key)
+        if value is not None:
+            entry[f"last_{key}"] = int(value)
+            entry[f"{key}_total"] = int(entry.get(f"{key}_total", 0)) + int(value)
+    data[interface] = entry
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(path.parent), prefix=".capture-stats.", suffix=".tmp"
+    )
+    tmp = Path(tmp_name)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2, sort_keys=True)
+            fh.write("\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+        os.chmod(path, 0o600)
+    except Exception:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def _tail(path: Path, limit: int = 65536) -> str:
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as fh:
+            fh.seek(0, 2)
+            size = fh.tell()
+            fh.seek(max(0, size - limit))
+            return fh.read()
+    except OSError:
+        return ""
+
+
 def _capture_loop(config: Config, interface: str, stop: threading.Event) -> None:
     while not stop.is_set():
         iface_config = replace(config, interface=interface)
@@ -133,26 +231,42 @@ def _capture_loop(config: Config, interface: str, stop: threading.Event) -> None
             continue
         cmd = capture_cmd(config, interface)
         print(f"wyrm: capture on {interface}: {' '.join(cmd)}", flush=True)
-        proc = subprocess.Popen(cmd)
-        hop = None
-        if config.capture.hop_channels:
-            hop = threading.Thread(
-                target=_hop_loop,
-                args=(config, interface, stop),
-                name=f"wyrm-hop-{interface}",
-                daemon=True,
-            )
-            hop.start()
-        while proc.poll() is None and not stop.is_set():
-            stop.wait(1)
-        if stop.is_set() and proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-        if hop:
-            hop.join(timeout=2)
+        stderr_path = Path(config.state_dir) / f"capture-{interface}.stderr"
+        stderr_path.parent.mkdir(parents=True, exist_ok=True)
+        with stderr_path.open("wb") as errfh:
+            proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=errfh)
+            hop = None
+            plan = hop_plan_for(config, interface)
+            if plan:
+                hop = threading.Thread(
+                    target=_hop_loop,
+                    args=(config, interface, stop, plan),
+                    name=f"wyrm-hop-{interface}",
+                    daemon=True,
+                )
+                hop.start()
+            while proc.poll() is None and not stop.is_set():
+                stop.wait(1)
+            if stop.is_set() and proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        pass
+            if hop:
+                hop.join(timeout=2)
+        parsed = _parse_tcpdump_stats(_tail(stderr_path))
+        _record_capture_stats(
+            config,
+            interface,
+            proc.returncode,
+            parsed,
+            restarted=not stop.is_set(),
+        )
         if not stop.is_set():
             stop.wait(5)
 

@@ -42,7 +42,10 @@ def test_process_once_writes_alerts_and_marker(tmp_path):
     processed, alerts = process_once(cfg, force=True)
     assert processed == 1
     assert alerts == 1
-    assert (spool / "live-1.pcap.done").exists()
+    done_path = spool / "live-1.pcap.done"
+    assert done_path.exists()
+    done = json.loads(done_path.read_text())
+    assert done["frames"] == 3
 
     rows = [
         json.loads(line)

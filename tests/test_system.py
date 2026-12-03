@@ -1,7 +1,15 @@
 from __future__ import annotations
 
+import stat
+
 from wyrm.config import Config
-from wyrm.system import capture_cmd, capture_interfaces
+from wyrm.system import (
+    _parse_tcpdump_stats,
+    _record_capture_stats,
+    capture_cmd,
+    capture_interfaces,
+    hop_plan_for,
+)
 
 
 def test_capture_interfaces_defaults_to_primary():
@@ -23,3 +31,76 @@ def test_capture_cmd_contains_radiotap_and_rotation():
     assert "IEEE802_11_RADIO" in text
     assert "-G 300" in text
     assert "wlan2-live-%Y%m%d-%H%M%S.pcap" in text
+
+
+def test_hop_plan_for_global_plan():
+    cfg = Config(interface="wlan1")
+    cfg.capture.hop_channels = [1, 6, 11]
+    assert hop_plan_for(cfg, "wlan1") == [1, 6, 11]
+
+
+def test_hop_plan_for_per_interface_override():
+    cfg = Config(interface="wlan1")
+    cfg.capture.hop_channels = [1, 6, 11]
+    cfg.capture.channel_plans = {"wlan1": [1, 11], "wlan2": [6]}
+    assert hop_plan_for(cfg, "wlan1") == [1, 11]
+    assert hop_plan_for(cfg, "wlan2") == [6]
+    assert hop_plan_for(cfg, "wlan3") == [1, 6, 11]
+
+
+def test_hop_plan_for_sentinel_empty_plan():
+    """An explicit empty plan is a fixed-channel sentinel."""
+    cfg = Config(interface="wlan1")
+    cfg.capture.hop_channels = [1, 6, 11]
+    cfg.capture.channel_plans = {"wlan1": []}
+    assert hop_plan_for(cfg, "wlan1") == []
+
+
+def test_parse_tcpdump_stats():
+    text = (
+        "listening on wlan1, link-type IEEE802_11_RADIO (802.11 plus radiotap header)\n"
+        "1000 packets captured\n"
+        "1200 packets received by filter\n"
+        "5 packets dropped by kernel\n"
+        "3 packets dropped by interface\n"
+    )
+    parsed = _parse_tcpdump_stats(text)
+    assert parsed["received"] == 1000
+    assert parsed["drops_kernel"] == 5
+    assert parsed["drops_interface"] == 3
+
+
+def test_parse_tcpdump_stats_empty():
+    assert _parse_tcpdump_stats("") == {
+        "received": None,
+        "drops_kernel": None,
+        "drops_interface": None,
+    }
+
+
+def test_record_capture_stats_accumulates_and_is_private(tmp_path):
+    cfg = Config(state_dir=str(tmp_path))
+    _record_capture_stats(
+        cfg, "wlan1", 0, {"received": 10, "drops_kernel": 2, "drops_interface": 1},
+        restarted=False,
+    )
+    _record_capture_stats(
+        cfg, "wlan1", -15, {"received": 20, "drops_kernel": 3, "drops_interface": 0},
+        restarted=True,
+    )
+    _record_capture_stats(
+        cfg, "wlan2", 0, {"received": 5, "drops_kernel": 0, "drops_interface": 0},
+        restarted=True,
+    )
+    import json
+
+    data = json.loads((tmp_path / "capture-stats.json").read_text())
+    wlan1 = data["wlan1"]
+    assert wlan1["received_total"] == 30
+    assert wlan1["drops_kernel_total"] == 5
+    assert wlan1["drops_interface_total"] == 1
+    assert wlan1["restarts"] == 1
+    assert wlan1["last_exit_code"] == -15
+    assert data["wlan2"]["restarts"] == 1
+    mode = stat.S_IMODE((tmp_path / "capture-stats.json").stat().st_mode)
+    assert mode & 0o077 == 0
