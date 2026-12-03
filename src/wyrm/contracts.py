@@ -280,6 +280,7 @@ def health_event(
     heartbeat_interval_s: int = HEALTH_INTERVAL_SECONDS,
     stale_after_seconds: int = HEALTH_STALE_AFTER_SECONDS,
     sensor_id: str | None = None,
+    capture_role: str | None = None,
 ) -> dict[str, Any]:
     """Heartbeat envelope. Ocelli requires data.status; details live in data.health."""
     if not isinstance(status, str) or not status:
@@ -303,7 +304,7 @@ def health_event(
         "sensor_id": sensor_id,
         "severity": severity,
         "entities": {field: None for field in ENTITY_FIELDS},
-        "data": {"status": status, "health": health},
+        "data": {"status": status, "capture_role": capture_role, "health": health},
     }
 
 

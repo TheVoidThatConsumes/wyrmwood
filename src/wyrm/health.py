@@ -359,13 +359,123 @@ def build_health_event(config: Config, now: datetime | None = None) -> dict:
     )
 
 
+def _role_view(health: dict, role: str, config: Config) -> tuple[str, str, list[str]]:
+    """Derive one capture role's status from the full health snapshot."""
+    reasons: list[str] = []
+    status, severity = "ok", "info"
+
+    def degrade(extra: str) -> None:
+        nonlocal status, severity
+        if status == "ok":
+            status = "degraded"
+        if severity == "info":
+            severity = "warning"
+        reasons.append(extra)
+
+    def critical(extra: str) -> None:
+        nonlocal status, severity
+        status, severity = "critical", "critical"
+        reasons.append(extra)
+
+    if role == "wifi":
+        capture = health.get("capture") or {}
+        detector = health.get("detector") or {}
+        if capture.get("state") in {"inactive", "failed"} or detector.get("state") in {
+            "inactive",
+            "failed",
+        }:
+            critical("capture/detector inactive")
+        elif capture.get("monitor") is False:
+            critical("interface not in monitor mode")
+        elif (health.get("disk") or {}).get("free_pct", 100) < 5:
+            critical("disk below 5%")
+        elif capture.get("state") == "activating" or detector.get("state") == "activating":
+            degrade("daemon component restarting")
+        elif not capture.get("fresh", True):
+            degrade("pcap stale")
+        elif int(detector.get("backlog_pcaps") or 0) > 10:
+            degrade("pcap backlog")
+        sink = health.get("sink") or {}
+        if sink.get("blocked"):
+            critical("outbox blocked")
+        elif sink.get("dead") or (sink.get("oldest_pending_age_s") or 0) > 300:
+            degrade("outbox backlog/dead")
+    elif role == "mirror":
+        mirror = health.get("mirror") or {}
+        if not mirror.get("present"):
+            critical(f"mirror interface {mirror.get('interface')} missing")
+        elif not mirror.get("promisc"):
+            degrade("mirror interface not promiscuous")
+        elif mirror.get("newest_age_s") is None or mirror.get("newest_age_s", 0) > max(
+            config.mirror.rotate_seconds * 2, 120
+        ):
+            degrade("mirror capture stale")
+    elif role == "vpn":
+        vpn = health.get("vpn") or {}
+        suricata = health.get("vpn_suricata") or {}
+        if vpn.get("state") == "down":
+            degrade("vpn down")
+        if suricata.get("configured") and (
+            not suricata.get("present") or not suricata.get("suricata_active")
+        ):
+            degrade("vpn suricata not attached")
+    return status, severity, reasons
+
+
+def build_health_events(config: Config, now: datetime | None = None) -> list[dict]:
+    """Per-role heartbeat events (Ocelli requirement).
+
+    One wyrm-health event per active capture role (wifi, mirror, vpn), each
+    with its own sensor_id (`<base>-<role>`, never an IP), capture_role and
+    independently derived status — so Ocelli can stale a dead mirror role
+    while the radio stays healthy. The sink/outbox section rides along in
+    every event. At most 3 events per minute per box.
+    """
+    current = now or datetime.now(timezone.utc)
+    interval = current.replace(second=0, microsecond=0)
+    result = collect_health(config)
+    health = result["health"]
+    host = config.outputs.ocelli_host or socket.gethostname()
+    base = config.outputs.sensor_id or host
+
+    roles = ["wifi"]
+    if config.mirror.enabled:
+        roles.append("mirror")
+    if config.vpn.enabled:
+        roles.append("vpn")
+
+    events: list[dict] = []
+    for role in roles:
+        status, severity, reasons = _role_view(health, role, config)
+        events.append(
+            health_event(
+                host=host,
+                timestamp=current.isoformat().replace("+00:00", "Z"),
+                interval_start=interval.isoformat().replace("+00:00", "Z"),
+                status=status,
+                severity=severity,
+                health={**health, "reasons": reasons},
+                heartbeat_interval_s=HEALTH_INTERVAL_SECONDS,
+                stale_after_seconds=HEALTH_STALE_AFTER_SECONDS,
+                sensor_id=f"{base}-{role}",
+                capture_role=role,
+            )
+        )
+    return events
+
+
 def emit_health(config: Config) -> dict:
     if not config.outputs.ocelli_url:
         return {"status": "disabled", "reason": "no Ocelli URL"}
-    event = build_health_event(config)
+    events = build_health_events(config)
     outbox = Outbox.from_config(config)
     try:
-        queued = outbox.enqueue_events([event], config)
+        queued = outbox.enqueue_events(events, config)
     finally:
         outbox.close()
-    return {"status": "queued", "id": event["id"], "queued": queued}
+    return {
+        "status": "queued",
+        "events": len(events),
+        "queued": queued,
+        "ids": [event["id"] for event in events],
+    }

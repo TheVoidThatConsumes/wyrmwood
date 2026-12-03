@@ -61,19 +61,19 @@ echo "[1/7] installing system packages"
 if command -v apt-get >/dev/null 2>&1; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -y
-  apt-get install -y python3 python3-venv python3-pip tcpdump iw wireless-regdb libpcap0.8
+  apt-get install -y python3 python3-venv python3-pip tcpdump iw wireless-regdb libpcap0.8 wireguard-tools
   apt-get install -y tshark || echo "  (tshark optional; continuing)"
   if [ "$WITH_LIVE_TEST" = "1" ]; then
     apt-get install -y aircrack-ng || echo "  (aircrack-ng optional; live test needs it)"
   fi
 elif command -v dnf >/dev/null 2>&1; then
-  dnf install -y python3 python3-pip tcpdump iw wireless-regdb libpcap
+  dnf install -y python3 python3-pip tcpdump iw wireless-regdb libpcap wireguard-tools
   dnf install -y wireshark-cli || echo "  (tshark optional; continuing)"
   if [ "$WITH_LIVE_TEST" = "1" ]; then
     dnf install -y aircrack-ng || echo "  (aircrack-ng optional; live test needs it)"
   fi
 elif command -v pacman >/dev/null 2>&1; then
-  pacman -Sy --noconfirm python python-pip tcpdump iw wireless-regdb libpcap
+  pacman -Sy --noconfirm python python-pip tcpdump iw wireless-regdb libpcap wireguard-tools
   pacman -S --noconfirm wireshark-cli || echo "  (tshark optional; continuing)"
   if [ "$WITH_LIVE_TEST" = "1" ]; then
     pacman -S --noconfirm aircrack-ng || echo "  (aircrack-ng optional; live test needs it)"

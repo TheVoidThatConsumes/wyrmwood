@@ -210,3 +210,85 @@ def test_vpn_suricata_state_unconfigured():
     from wyrm.health import _vpn_suricata_state
 
     assert _vpn_suricata_state(Config()) == {"configured": False}
+
+
+def _full_health():
+    return {
+        "capture": {"state": "active", "monitor": True, "fresh": True},
+        "detector": {"state": "active", "backlog_pcaps": 0},
+        "disk": {"free_pct": 50},
+        "sink": {"blocked": 0, "dead": 0, "oldest_pending_age_s": 10},
+        "mirror": {
+            "enabled": True,
+            "interface": "eth1",
+            "present": True,
+            "promisc": True,
+            "newest_age_s": 30,
+        },
+        "vpn": {"state": "up"},
+        "vpn_suricata": {"configured": True, "present": True, "suricata_active": True},
+        "honeypot": None,
+    }
+
+
+def test_build_health_events_wifi_only_by_default(monkeypatch, tmp_path):
+    import wyrm.health as health
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.outputs.ocelli_host = "sensor-1"
+    monkeypatch.setattr(
+        health,
+        "collect_health",
+        lambda config: {"status": "ok", "severity": "info", "health": _full_health()},
+    )
+    events = health.build_health_events(cfg)
+    assert len(events) == 1
+    event = events[0]
+    assert event["data"]["capture_role"] == "wifi"
+    assert event["sensor_id"] == "sensor-1-wifi"
+    assert event["data"]["status"] == "ok"
+    assert event["data"]["health"]["sink"]["blocked"] == 0
+
+
+def test_build_health_events_per_role_with_suffixes(monkeypatch, tmp_path):
+    import wyrm.health as health
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.outputs.ocelli_host = "sensor-1"
+    cfg.mirror.enabled = True
+    cfg.mirror.interface = "eth1"
+    cfg.vpn.enabled = True
+    monkeypatch.setattr(
+        health,
+        "collect_health",
+        lambda config: {"status": "ok", "severity": "info", "health": _full_health()},
+    )
+    events = health.build_health_events(cfg)
+    assert [e["data"]["capture_role"] for e in events] == ["wifi", "mirror", "vpn"]
+    assert [e["sensor_id"] for e in events] == [
+        "sensor-1-wifi",
+        "sensor-1-mirror",
+        "sensor-1-vpn",
+    ]
+    assert len({e["id"] for e in events}) == 3
+
+
+def test_mirror_role_stale_status(monkeypatch, tmp_path):
+    import wyrm.health as health
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.outputs.ocelli_host = "sensor-1"
+    cfg.mirror.enabled = True
+    cfg.mirror.interface = "eth1"
+    snapshot = _full_health()
+    snapshot["mirror"]["promisc"] = False
+    monkeypatch.setattr(
+        health,
+        "collect_health",
+        lambda config: {"status": "degraded", "severity": "warning", "health": snapshot},
+    )
+    events = health.build_health_events(cfg)
+    by_role = {e["data"]["capture_role"]: e for e in events}
+    assert by_role["wifi"]["data"]["status"] == "ok"
+    assert by_role["mirror"]["data"]["status"] == "degraded"
+    assert "not promiscuous" in by_role["mirror"]["data"]["health"]["reasons"][0]
