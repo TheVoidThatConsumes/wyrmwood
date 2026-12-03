@@ -151,6 +151,13 @@ def build_parser() -> argparse.ArgumentParser:
     vwatch.add_argument("--interval", type=float, default=15.0)
     vwatch.add_argument("--once", action="store_true")
     vwatch.add_argument("--json", action="store_true")
+    vl7 = vsub.add_parser(
+        "enable-l7", help="one-shot: enable the VPN-concentrator L7 path"
+    )
+    _add_config(vl7)
+    vl7.add_argument("--interface", default="wg0")
+    vd7 = vsub.add_parser("disable-l7", help="disable the VPN-concentrator L7 path")
+    _add_config(vd7)
 
     p = sub.add_parser("honeypot", help="inspect or run passive honeypot listeners")
     _add_config(p)
@@ -237,6 +244,11 @@ def build_parser() -> argparse.ArgumentParser:
     mcheck = msub.add_parser("check", help="verify the mirror feed")
     _add_config(mcheck)
     mcheck.add_argument("--json", action="store_true")
+    menable = msub.add_parser("enable", help="one-shot: enable mirror capture")
+    _add_config(menable)
+    menable.add_argument("--interface", required=True)
+    mdisable = msub.add_parser("disable", help="disable mirror capture")
+    _add_config(mdisable)
 
     p = sub.add_parser("upgrade", help="migrate config to the current schema")
     _add_config(p)
@@ -481,6 +493,28 @@ def _report_event_failure(event: dict | None) -> None:
 
 def cmd_vpn(args) -> int:
     from .vpn import get_provider
+
+    if args.action == "enable-l7":
+        config = _load(args)
+        config.vpn.enabled = True
+        config.vpn.suricata_interface = args.interface
+        config.save(args.config)
+        print(
+            f"wyrm: VPN concentrator L7 path enabled (tunnel {args.interface}); next:\n"
+            "  sudo wyrm vpn add-peer --name <device>\n"
+            "  sudo wyrm vpn apply\n"
+            "  sudo systemctl enable --now wyrm-vpn.service wyrm-vpn-watch.service"
+        )
+        return 0
+    if args.action == "disable-l7":
+        config = _load(args)
+        config.vpn.suricata_interface = None
+        config.save(args.config)
+        print(
+            "wyrm: VPN concentrator L7 path disabled (vpn.enabled unchanged); "
+            "remove the tunnel with: sudo wyrm vpn down"
+        )
+        return 0
 
     config = _load(args)
     provider = get_provider(config)
@@ -972,6 +1006,26 @@ def cmd_devices(args) -> int:
 
 def cmd_mirror(args) -> int:
     from .system import mirror_capture_exec, mirror_status
+
+    if args.action == "enable":
+        config = _load(args)
+        config.mirror.enabled = True
+        config.mirror.interface = args.interface
+        config.save(args.config)
+        print(
+            f"wyrm: mirror capture enabled on {args.interface}; "
+            "restart the supervisor: sudo systemctl restart wyrmd.service"
+        )
+        return 0
+    if args.action == "disable":
+        config = _load(args)
+        config.mirror.enabled = False
+        config.save(args.config)
+        print(
+            "wyrm: mirror capture disabled; "
+            "restart the supervisor: sudo systemctl restart wyrmd.service"
+        )
+        return 0
 
     config = _load(args)
     if args.action == "capture":

@@ -206,6 +206,14 @@ def _check_dirs(config: Config) -> list[Check]:
         ),
         ("state dir", Path(config.state_dir), "check state directory ownership"),
         ("log dir", Path(config.log_dir), "check log directory ownership"),
+        # The wyrmd unit's ReadWritePaths references the mirror spool even when
+        # mirror capture is disabled; a missing directory makes systemd fail
+        # namespace setup (status=226) and crash-loops the supervisor.
+        (
+            "mirror dir",
+            Path(config.mirror.spool_dir),
+            f"sudo install -d -m 0750 -o wyrm -g wyrm {Path(config.mirror.spool_dir)}",
+        ),
     ]
     for name, path, fix in targets:
         try:

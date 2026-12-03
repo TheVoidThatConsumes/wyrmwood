@@ -13,6 +13,12 @@ WITH_LIVE_TEST="${WYRM_LIVE_TEST:-0}"
 # The supervisor (wyrmd) is the default service model; --legacy-units opts
 # into the old split capture/detector/outbox model instead.
 LEGACY_UNITS=0
+# Optional one-shot wiring: Ocelli sink and sensor identity can be provided
+# here so a fresh install needs no post-install config commands.
+OCELLI_URL="${WYRM_OCELLI_URL:-}"
+OCELLI_TOKEN="${WYRM_OCELLI_TOKEN:-}"
+OCELLI_HOST="${WYRM_OCELLI_HOST:-}"
+SENSOR_ID="${WYRM_SENSOR_ID:-}"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -21,8 +27,12 @@ while [ "$#" -gt 0 ]; do
     --allow-default-interface) ALLOW_DEFAULT=1; shift ;;
     --with-live-test) WITH_LIVE_TEST=1; shift ;;
     --legacy-units) LEGACY_UNITS=1; shift ;;
+    --ocelli-url) OCELLI_URL="${2:?missing value}"; shift 2 ;;
+    --ocelli-token) OCELLI_TOKEN="${2:?missing value}"; shift 2 ;;
+    --ocelli-host) OCELLI_HOST="${2:?missing value}"; shift 2 ;;
+    --sensor-id) SENSOR_ID="${2:?missing value}"; shift 2 ;;
     -h|--help)
-      echo "usage: sudo $0 [--interface wlan1] [--channel 6] [--allow-default-interface] [--with-live-test] [--legacy-units]"
+      echo "usage: sudo $0 [--interface wlan1] [--channel 6] [--allow-default-interface] [--with-live-test] [--legacy-units] [--ocelli-url URL] [--ocelli-token TOKEN] [--ocelli-host HOST] [--sensor-id NAME]"
       exit 0
       ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -91,6 +101,7 @@ install -d -m 0755 /opt/wyrm
 install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm
 install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/spool
 install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/alerts
+install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/mirror
 # setgid so root-run CLI replays create outbox/WAL files group-writable by wyrm
 install -d -m 2770 -o wyrm -g wyrm /var/lib/wyrm/state
 if [ -f /var/lib/wyrm/state/outbox.db ]; then
@@ -139,6 +150,19 @@ chmod 0640 "$CONFIG"
 # Normalize old configs in place; upgrade keeps a timestamped backup and
 # preserves the existing mode/owner.
 "$VENV/bin/wyrm" upgrade --config "$CONFIG" >/tmp/wyrm-upgrade.json
+# Optional one-shot wiring: Ocelli sink + stable sensor identity.
+if [ -n "$OCELLI_URL" ] && [ -n "$OCELLI_TOKEN" ]; then
+  OCELLI_ARGS=(--url "$OCELLI_URL" --token "$OCELLI_TOKEN")
+  if [ -n "$OCELLI_HOST" ]; then
+    OCELLI_ARGS+=(--host "$OCELLI_HOST")
+  fi
+  "$VENV/bin/wyrm" --config "$CONFIG" config ocelli "${OCELLI_ARGS[@]}" >/dev/null
+  echo "  wired Ocelli sink: $OCELLI_URL"
+fi
+if [ -n "$SENSOR_ID" ]; then
+  "$VENV/bin/wyrm" --config "$CONFIG" config set outputs.sensor_id "$SENSOR_ID" >/dev/null
+  echo "  sensor identity: $SENSOR_ID"
+fi
 
 echo "[5/7] installing systemd units"
 # The supervisor (wyrmd) is the default service model; the legacy

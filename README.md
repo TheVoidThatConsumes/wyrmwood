@@ -80,7 +80,12 @@ Requirements:
 ```bash
 git clone <your-repo-url> wyrm
 cd wyrm
-sudo bash packaging/install.sh --interface wlan1 --channel 6
+# One command: installs, wires the Ocelli sink and sensor identity, starts the
+# supervisor. Omit the --ocelli-* flags to wire Ocelli later with
+# `wyrm config ocelli`.
+sudo bash packaging/install.sh --interface wlan1 --channel 6 \
+  --ocelli-url https://ocelli.example:8443 --ocelli-token <token> \
+  --sensor-id sensor-wifi-01
 ```
 
 If `sudo` says `command not found`, your checkout lost the executable bit;
@@ -483,8 +488,7 @@ through the opt-in VPN, where it lands **decrypted**, and point a Suricata
 instance at the tunnel:
 
 ```bash
-sudo wyrm config set vpn.enabled true
-sudo wyrm config set vpn.suricata_interface wg0
+sudo wyrm vpn enable-l7 --interface wg0   # one command: vpn.enabled + suricata_interface
 sudo wyrm vpn add-peer --name phone
 sudo wyrm vpn apply
 sudo systemctl enable --now wyrm-vpn.service wyrm-vpn-watch.service
@@ -614,11 +618,9 @@ detector never parses:
 ```
 
 ```bash
-sudo wyrm config set mirror.enabled true
-sudo wyrm config set mirror.interface eth1
-sudo systemctl restart wyrmd.service   # supervises mirror capture as a child
-wyrm mirror check                      # verify the feed end to end
-wyrm mirror status --json
+sudo wyrm mirror enable --interface eth1   # one command instead of two config sets
+sudo systemctl restart wyrmd.service       # supervises mirror capture as a child
+wyrm mirror check                          # verify the feed end to end
 ```
 
 The mirror NIC must have **no IP, no default route, no DHCP/IPv6 RA, no

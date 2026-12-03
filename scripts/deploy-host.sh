@@ -52,6 +52,10 @@ echo "[3/6] installing code into $VENV"
 
 echo "[4/6] installing systemd units and reloading"
 install -m 0644 "$STAGE"/packaging/*.service "$STAGE"/packaging/*.timer /etc/systemd/system/
+# ReadWritePaths in the units must exist or systemd fails namespace setup
+# (status=226). The mirror spool is the one directory that may be missing on
+# hosts deployed before the mirror feature existed.
+install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/mirror
 systemctl daemon-reload
 
 echo "[5/6] migrating config (timestamped backup is automatic)"

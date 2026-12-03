@@ -81,3 +81,47 @@ def test_health_subcommands_accept_config_flag():
     )
     assert args.config == "/tmp/config.json"
     assert args.action == "emit"
+
+
+def test_mirror_enable_disable(tmp_path):
+    from types import SimpleNamespace
+
+    from wyrm.cli import cmd_mirror
+
+    path = tmp_path / "config.json"
+    Config().save(path)
+
+    rc = cmd_mirror(
+        SimpleNamespace(action="enable", config=str(path), interface="eth1")
+    )
+    assert rc == 0
+    cfg = Config.load(path)
+    assert cfg.mirror.enabled is True
+    assert cfg.mirror.interface == "eth1"
+
+    rc = cmd_mirror(SimpleNamespace(action="disable", config=str(path)))
+    assert rc == 0
+    assert Config.load(path).mirror.enabled is False
+
+
+def test_vpn_enable_l7_and_disable(tmp_path):
+    from types import SimpleNamespace
+
+    from wyrm.cli import cmd_vpn
+
+    path = tmp_path / "config.json"
+    Config().save(path)
+
+    rc = cmd_vpn(
+        SimpleNamespace(action="enable-l7", config=str(path), interface="wg0")
+    )
+    assert rc == 0
+    cfg = Config.load(path)
+    assert cfg.vpn.enabled is True
+    assert cfg.vpn.suricata_interface == "wg0"
+
+    rc = cmd_vpn(SimpleNamespace(action="disable-l7", config=str(path)))
+    assert rc == 0
+    cfg = Config.load(path)
+    assert cfg.vpn.suricata_interface is None
+    assert cfg.vpn.enabled is True  # disable-l7 leaves the VPN itself alone

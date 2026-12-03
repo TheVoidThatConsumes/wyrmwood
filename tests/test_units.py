@@ -103,3 +103,17 @@ def test_uninstaller_covers_vpn_and_keeps_data_by_default():
     assert "wyrm-honeypot.service" in uninstaller
     assert "kept /etc/wyrm" in uninstaller
     assert "kept /etc/wireguard" in uninstaller
+
+
+def test_installer_creates_mirror_dir_and_supports_one_shot_wiring():
+    installer = (PACKAGING / "install.sh").read_text(encoding="utf-8")
+    assert "install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/mirror" in installer
+    assert "--ocelli-url" in installer
+    assert "--ocelli-token" in installer
+    assert "--sensor-id" in installer
+    assert "config ocelli" in installer
+
+
+def test_deploy_script_creates_mirror_dir_before_reload():
+    deploy = (PACKAGING / ".." / "scripts" / "deploy-host.sh").read_text(encoding="utf-8")
+    assert "install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/mirror" in deploy
