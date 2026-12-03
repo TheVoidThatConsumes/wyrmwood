@@ -488,6 +488,18 @@ sudo wyrm vpn up --l7 --peer phone       # enable + peer + apply + units, all in
 sudo bash scripts/deploy-host.sh --with-vpn-suricata   # install + start the wg0 Suricata instance
 ```
 
+Client setup without typing anything:
+
+```bash
+sudo wyrm vpn qr --peer phone            # prints a QR of the full client config
+# phone/tablet: WireGuard app -> + -> Scan from QR code  (no certs, no fields)
+```
+
+(`vpn qr` embeds the 0600 peer key, the server public key, the detected LAN
+endpoint and the allowed IPs; `--full-tunnel` switches to `0.0.0.0/0`. For
+client-supplied keys it prints the summary fields instead — nothing private
+is stored to embed.)
+
 The wg0 instance writes its own `/var/log/suricata/wg0-eve.json`
 (never the main instance's eve.json) with community-id, event-time
 timestamps, and alert/flow/dns/tls/http records. The Ocelli agent
