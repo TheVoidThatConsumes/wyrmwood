@@ -1,0 +1,32 @@
+[Unit]
+Description=wyrm: supervised capture, detector, outbox, and health
+After=network.target
+ConditionPathExists=/etc/wyrm/config.json
+
+[Service]
+Type=simple
+User=wyrm
+Group=wyrm
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
+UMask=0077
+NoNewPrivileges=yes
+Environment=PYTHONDONTWRITEBYTECODE=1
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_PACKET
+ReadWritePaths=/var/lib/wyrm/spool /var/lib/wyrm/alerts /var/lib/wyrm/state
+ExecStart=/opt/wyrm/venv/bin/wyrmd --config /etc/wyrm/config.json run
+Restart=always
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

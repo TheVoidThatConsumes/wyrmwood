@@ -127,6 +127,9 @@ chmod 0640 "$CONFIG"
 "$VENV/bin/wyrm" upgrade --config "$CONFIG" >/tmp/wyrm-upgrade.json
 
 echo "[5/7] installing systemd units"
+# M7.0 supervisor unit is installed but deliberately not enabled yet; the
+# existing capture/detector/outbox units remain the active baseline.
+install -m 0644 "$SCRIPT_DIR"/packaging/wyrmd.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-capture.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-detector.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-outbox.service /etc/systemd/system/

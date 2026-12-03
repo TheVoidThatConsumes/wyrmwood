@@ -1,9 +1,32 @@
 from __future__ import annotations
 
+import json
+import os
 from datetime import datetime, timezone
 
 from wyrm import health
 from wyrm.config import Config
+
+
+def _daemon_status(tmp_path, components: dict) -> None:
+    state = tmp_path / "state"
+    state.mkdir(parents=True, exist_ok=True)
+    (state / "wyrmd.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "pid": os.getpid(),
+                "updated_at": datetime.now(timezone.utc)
+                .isoformat()
+                .replace("+00:00", "Z"),
+                "components": {
+                    name: {"state": state_name}
+                    for name, state_name in components.items()
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
 
 
 def test_build_health_event_shape(monkeypatch, tmp_path):
@@ -133,3 +156,51 @@ def test_emit_health_queues_with_ocelli(monkeypatch, tmp_path):
     result = health.emit_health(cfg)
     assert result["status"] == "queued"
     assert result["queued"] == 1
+
+
+def test_collect_health_prefers_fresh_daemon_status(monkeypatch, tmp_path):
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    cfg = Config(state_dir=str(tmp_path / "state"), spool_dir=str(spool))
+    _daemon_status(tmp_path, {"capture": "running", "detector": "running"})
+
+    monkeypatch.setattr(health, "_service_state", lambda unit: "inactive")
+    monkeypatch.setattr(health, "_monitor_state", lambda config: (True, 6))
+    monkeypatch.setattr(
+        health,
+        "_spool_state",
+        lambda config: {
+            "pcap_age_s": 0,
+            "backlog_pcaps": 0,
+            "last_processed_age_s": 0,
+            "spool_bytes": 0,
+        },
+    )
+    result = health.collect_health(cfg)
+    assert result["status"] == "ok"
+    assert "capture/detector inactive" not in result["health"]["reasons"]
+
+
+def test_collect_health_degrades_when_daemon_component_restarts(
+    monkeypatch, tmp_path
+):
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    cfg = Config(state_dir=str(tmp_path / "state"), spool_dir=str(spool))
+    _daemon_status(tmp_path, {"capture": "restarting", "detector": "running"})
+
+    monkeypatch.setattr(health, "_service_state", lambda unit: "active")
+    monkeypatch.setattr(health, "_monitor_state", lambda config: (True, 6))
+    monkeypatch.setattr(
+        health,
+        "_spool_state",
+        lambda config: {
+            "pcap_age_s": 0,
+            "backlog_pcaps": 0,
+            "last_processed_age_s": 0,
+            "spool_bytes": 0,
+        },
+    )
+    result = health.collect_health(cfg)
+    assert result["status"] == "degraded"
+    assert "daemon component restarting" in result["health"]["reasons"]

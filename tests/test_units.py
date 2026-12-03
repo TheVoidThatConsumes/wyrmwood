@@ -7,6 +7,7 @@ import pytest
 PACKAGING = Path(__file__).resolve().parents[1] / "packaging"
 
 SERVICES = [
+    "wyrmd.service",
     "wyrm-capture.service",
     "wyrm-detector.service",
     "wyrm-outbox.service",
@@ -42,6 +43,10 @@ def test_writable_paths_are_limited():
     assert "ReadWritePaths=/var/lib/wyrm/state" in unit_text("wyrm-outbox.service")
     assert "ReadWritePaths=/var/lib/wyrm/state" in unit_text("wyrm-health.service")
 
+    daemon = unit_text("wyrmd.service")
+    for path in ("/var/lib/wyrm/spool", "/var/lib/wyrm/alerts", "/var/lib/wyrm/state"):
+        assert path in daemon
+
     detector = unit_text("wyrm-detector.service")
     for path in ("/var/lib/wyrm/spool", "/var/lib/wyrm/alerts", "/var/lib/wyrm/state"):
         assert path in detector
@@ -64,6 +69,21 @@ def test_installer_does_not_enable_vpn_or_honeypot_units():
     assert "systemctl enable --now wyrm-honeypot" not in installer
 
 
+def test_wyrmd_unit_is_supervised_but_not_enabled_by_installer():
+    text = unit_text("wyrmd.service")
+    assert "ExecStart=/opt/wyrm/venv/bin/wyrmd --config /etc/wyrm/config.json run" in text
+    assert "Restart=always" in text
+    assert "KillMode=mixed" in text
+    assert "TimeoutStopSec=30" in text
+    assert "ConditionPathExists=/etc/wyrm/config.json" in text
+    assert "CAP_SYS_ADMIN" not in text
+
+    installer = (PACKAGING / "install.sh").read_text(encoding="utf-8")
+    assert "packaging/wyrmd.service /etc/systemd/system/" in installer
+    assert "systemctl enable wyrmd" not in installer
+    assert "systemctl enable --now wyrmd" not in installer
+
+
 def test_logrotate_policy_is_bounded():
     text = (PACKAGING / "wyrm.logrotate").read_text(encoding="utf-8")
     assert "/var/log/wyrm/*.log" in text
@@ -74,6 +94,7 @@ def test_logrotate_policy_is_bounded():
 
 def test_uninstaller_covers_vpn_and_keeps_data_by_default():
     uninstaller = (PACKAGING / "uninstall.sh").read_text(encoding="utf-8")
+    assert "wyrmd.service" in uninstaller
     assert "wyrm-vpn.service" in uninstaller
     assert "wyrm-vpn-watch.service" in uninstaller
     assert "wyrm-honeypot.service" in uninstaller

@@ -23,6 +23,7 @@ from .honeypot import collect_honeypot_health
 from .outbox import Outbox
 from .util import run, which
 from .vpn import collect_vpn_health
+from .wyrmd import component_states as daemon_component_states
 
 
 def _service_state(unit: str) -> str:
@@ -98,8 +99,13 @@ def _empty_sink() -> dict:
 
 def collect_health(config: Config) -> dict:
     """Return {'status', 'severity', 'health'} for one heartbeat."""
-    capture_state = _service_state("wyrm-capture.service")
-    detector_state = _service_state("wyrm-detector.service")
+    daemon_states = daemon_component_states(config)
+    capture_state = daemon_states.get("capture") or _service_state(
+        "wyrm-capture.service"
+    )
+    detector_state = daemon_states.get("detector") or _service_state(
+        "wyrm-detector.service"
+    )
     monitor, channel = _monitor_state(config)
     spool = _spool_state(config)
     vpn_state = collect_vpn_health(config)
@@ -139,6 +145,9 @@ def collect_health(config: Config) -> dict:
     elif free_pct < 5:
         status, severity = "critical", "critical"
         reasons.append("disk below 5%")
+    elif capture_state == "activating" or detector_state == "activating":
+        status, severity = "degraded", "warning"
+        reasons.append("daemon component restarting")
     elif not fresh:
         status, severity = "degraded", "warning"
         reasons.append("pcap stale")

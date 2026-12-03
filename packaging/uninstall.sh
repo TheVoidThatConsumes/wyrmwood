@@ -13,6 +13,7 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 UNITS=(
+  wyrmd.service
   wyrm-capture.service
   wyrm-detector.service
   wyrm-outbox.service
