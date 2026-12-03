@@ -31,9 +31,19 @@ af-packet:
     buffer-size: 65535
     checksum-checks: no
 
+# Ocelli correlation requires community-id. Use the SAME seed across every
+# Suricata instance and every Wyrmwood sensor in the fleet so cross-source
+# correlation is consistent.
+community-id: yes
+community-id-seed: 0
+
 outputs:
-  # Separate from the main instance's eve.json: the Ocelli agent currently
-  # tails one path (multi-path collector is on Ocelli's roadmap).
+  # Separate from the main instance's eve.json. The Ocelli agent (>= 05c0428)
+  # tails multiple paths; assign the sensor identity in the agent config:
+  #   "suricata_eve": [
+  #     "/var/log/suricata/eve.json",
+  #     {"path": "/var/log/suricata/wg0-eve.json", "sensor_id": "sensor-wg0"}
+  #   ]
   - eve-log:
       enabled: yes
       filetype: regular
@@ -44,6 +54,9 @@ outputs:
             payload-buffer-size: 4kb
             metadata: no
         - flow
+        - dns
+        - tls
+        - http
         - stats:
             totals: yes
   - fast:

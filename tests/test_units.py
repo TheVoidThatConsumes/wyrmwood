@@ -134,3 +134,13 @@ def test_suricata_wg0_instance_uses_separate_socket_and_eve():
     unit = (PACKAGING / "suricata-wg0.service").read_text(encoding="utf-8")
     assert "NoNewPrivileges=yes" in unit
     assert "suricata-wg0.socket" in unit
+
+
+def test_suricata_wg0_config_meets_ocelli_requirements():
+    yaml = (PACKAGING / "suricata-wg0.yaml").read_text(encoding="utf-8")
+    assert "community-id: yes" in yaml
+    assert "community-id-seed" in yaml
+    for record_type in ("- alert:", "- flow", "- dns", "- tls", "- http"):
+        assert record_type in yaml
+    assert "sensor_id" in yaml  # documented for the agent config, not emitted
+    assert "cluster-id: 99" in yaml

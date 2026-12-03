@@ -393,7 +393,7 @@ def test_vpn_suricata_check_missing_interface(tmp_path, monkeypatch):
     assert check.status == "FAIL"
 
 
-def test_vpn_exposure_warns_on_wildcard_bind(tmp_path, monkeypatch):
+def test_vpn_exposure_warns_without_firewall_rule(tmp_path, monkeypatch):
     import subprocess
 
     from wyrm import doctor as doctor_module
@@ -401,22 +401,47 @@ def test_vpn_exposure_warns_on_wildcard_bind(tmp_path, monkeypatch):
     cfg = Config()
     cfg.vpn.enabled = True
     monkeypatch.setattr(doctor_module, "which", lambda name: f"/usr/bin/{name}")
-    monkeypatch.setattr(
-        doctor_module,
-        "run",
-        lambda *a, **k: subprocess.CompletedProcess(
-            a,
-            0,
-            "udp UNCONN 0 0 0.0.0.0:51820 0.0.0.0:*\nudp UNCONN 0 0 [::]:51820 [::]:*\n",
-            "",
-        ),
-    )
+    ss_out = "udp UNCONN 0 0 0.0.0.0:51820 0.0.0.0:*\nudp UNCONN 0 0 [::]:51820 [::]:*\n"
+
+    def fake_run(cmd, *a, **k):
+        joined = " ".join(cmd)
+        if "ss " in joined or joined.endswith("ss"):
+            return subprocess.CompletedProcess(cmd, 0, ss_out, "")
+        return subprocess.CompletedProcess(cmd, 0, "", "")  # nft/ufw: no rule
+
+    monkeypatch.setattr(doctor_module, "run", fake_run)
     check = doctor_module._check_vpn_exposure(cfg)
     assert check.status == "WARN"
     assert "0.0.0.0:51820" in check.detail
+    assert "firewall" in check.detail
 
 
-def test_vpn_exposure_passes_when_constrained(tmp_path, monkeypatch):
+def test_vpn_exposure_passes_with_drop_rule(tmp_path, monkeypatch):
+    import subprocess
+
+    from wyrm import doctor as doctor_module
+
+    cfg = Config()
+    cfg.vpn.enabled = True
+    monkeypatch.setattr(doctor_module, "which", lambda name: f"/usr/bin/{name}")
+    ss_out = "udp UNCONN 0 0 0.0.0.0:51820 0.0.0.0:*\n"
+    nft_out = "table inet filter {\n  chain input {\n    udp dport 51820 ip saddr 192.168.1.0/24 accept\n    udp dport 51820 drop\n  }\n}\n"
+
+    def fake_run(cmd, *a, **k):
+        joined = " ".join(cmd)
+        if "ss " in joined or joined.endswith("ss"):
+            return subprocess.CompletedProcess(cmd, 0, ss_out, "")
+        if "nft" in joined:
+            return subprocess.CompletedProcess(cmd, 0, nft_out, "")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(doctor_module, "run", fake_run)
+    check = doctor_module._check_vpn_exposure(cfg)
+    assert check.status == "PASS"
+    assert "firewall rule" in check.detail
+
+
+def test_vpn_exposure_passes_when_bound_specifically(tmp_path, monkeypatch):
     import subprocess
 
     from wyrm import doctor as doctor_module

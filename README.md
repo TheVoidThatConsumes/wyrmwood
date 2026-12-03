@@ -489,9 +489,17 @@ sudo bash scripts/deploy-host.sh --with-vpn-suricata   # install + start the wg0
 ```
 
 The wg0 instance writes its own `/var/log/suricata/wg0-eve.json`
-(never the main instance's eve.json); the Ocelli agent currently tails one
-path, so until its multi-path collector lands, wg0 alerts are visible in
-`wg0-fast.log`/`wg0-eve.json` and via the SIEM once Ocelli supports it.
+(never the main instance's eve.json) with community-id, event-time
+timestamps, and alert/flow/dns/tls/http records. The Ocelli agent
+(>= `05c0428`) tails multiple paths — add the second path with its sensor
+identity in the agent config:
+
+```json
+"suricata_eve": [
+  "/var/log/suricata/eve.json",
+  {"path": "/var/log/suricata/wg0-eve.json", "sensor_id": "sensor-wg0"}
+]
+```
 
 Split-tunnel keeps the failure mode small: instead of full-tunnel
 (`AllowedIPs = 0.0.0.0/0`), give each peer only the subnets it needs — if

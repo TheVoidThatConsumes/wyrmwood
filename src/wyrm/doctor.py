@@ -1070,7 +1070,13 @@ def _check_vpn_suricata(config: Config) -> Check:
 
 
 def _check_vpn_exposure(config: Config) -> Check:
-    """The WireGuard listener must not be bound to all interfaces."""
+    """The WireGuard listener must not be reachable from outside the LAN.
+
+    The kernel binds WireGuard to all interfaces regardless of the firewall,
+    so this check reads the bind from `ss` AND looks for an explicit
+    firewall rule covering the port — a wildcard bind with a drop rule is
+    the normal, correct state.
+    """
     cfg = config.vpn
     if not cfg.enabled:
         return Check("vpn exposure", "PASS", "disabled (vpn.enabled=false)")
@@ -1091,15 +1097,64 @@ def _check_vpn_exposure(config: Config) -> Check:
         if len(parts) >= 5 and parts[4].endswith(f":{cfg.listen_port}"):
             if parts[4].startswith("0.0.0.0:") or parts[4].startswith("[::]:"):
                 wildcard.append(parts[4])
-    if wildcard:
+    if not wildcard:
+        return Check("vpn exposure", "PASS", "not bound to wildcard addresses")
+
+    port_rule = _firewall_covers_port(cfg.listen_port)
+    if port_rule == "drop":
+        return Check(
+            "vpn exposure",
+            "PASS",
+            "wildcard bind but an explicit firewall rule covers "
+            f"port {cfg.listen_port}",
+        )
+    if port_rule == "allow-only":
         return Check(
             "vpn exposure",
             "WARN",
-            f"listening on {', '.join(sorted(wildcard))} (all interfaces); "
-            "constrain with a firewall",
-            f"sudo ufw allow from <LAN-subnet> to any port {cfg.listen_port} proto udp",
+            f"firewall rule allows port {cfg.listen_port} but no drop/reject "
+            "rule for other sources",
+            f"sudo ufw deny {cfg.listen_port}/udp",
         )
-    return Check("vpn exposure", "PASS", "not bound to wildcard addresses")
+    return Check(
+        "vpn exposure",
+        "WARN",
+        f"listening on {', '.join(sorted(wildcard))} with no firewall rule "
+        f"covering port {cfg.listen_port}",
+        "sudo ufw allow from 192.168.1.0/24 to any port "
+        f"{cfg.listen_port} proto udp && sudo ufw deny {cfg.listen_port}/udp",
+    )
+
+
+def _firewall_covers_port(port: int) -> str | None:
+    """Inspect nftables/ufw for rules mentioning the VPN port.
+
+    Returns 'drop' when a drop/reject rule exists, 'allow-only' when only
+    accept rules exist, None when the firewall cannot be read or has no
+    matching rule.
+    """
+    if which("nft"):
+        try:
+            proc = run(["nft", "list", "ruleset"])
+        except Exception:
+            proc = None
+        if proc is not None and str(port) in proc.stdout:
+            lowered = proc.stdout.lower()
+            has_drop = f"dport {port} drop" in lowered or f"dport {port} reject" in lowered
+            return "drop" if has_drop else "allow-only"
+    if which("ufw"):
+        try:
+            proc = run(["ufw", "status"])
+        except Exception:
+            proc = None
+        if proc is not None and str(port) in proc.stdout:
+            lowered = proc.stdout.lower()
+            has_drop = any(
+                marker in lowered
+                for marker in (f"{port} deny", f"{port} reject", f"{port}/udp deny")
+            )
+            return "drop" if has_drop else "allow-only"
+    return None
 
 
 def run_doctor(config: Config, config_path: str) -> list[Check]:
