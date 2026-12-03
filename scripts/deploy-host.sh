@@ -66,7 +66,7 @@ systemctl is-active wyrmd.service
 echo "---- doctor ----"
 "$VENV/bin/wyrm" doctor --config "$CONFIG" || true
 echo "---- health ----"
-"$VENV/bin/wyrm" health status --config "$CONFIG" | head -40 || true
+"$VENV/bin/wyrm" --config "$CONFIG" health status | head -40 || true
 echo "---- outbox ----"
 "$VENV/bin/wyrm" outbox status --config "$CONFIG" || true
 echo "---- honeypot listeners (expect 2222/2323 on 127.0.0.1) ----"

@@ -289,3 +289,51 @@ def test_services_under_supervisor_without_status_file(tmp_path, monkeypatch):
     monkeypatch.setattr(wyrmd_module, "component_states", lambda config, **kw: {})
     checks = {c.name: c.status for c in doctor_module._check_services(Config())}
     assert checks["wyrmd children"] == "FAIL"
+
+
+def test_health_timer_supervised_by_wyrmd(tmp_path, monkeypatch):
+    """Under wyrmd the health timer must be inactive and doctor must say PASS."""
+    from wyrm import doctor as doctor_module
+    import wyrm.wyrmd as wyrmd_module
+
+    monkeypatch.setattr(
+        doctor_module,
+        "_service_state",
+        lambda unit: ("PASS", "active")
+        if unit == "wyrmd.service"
+        else ("FAIL", "inactive"),
+    )
+    monkeypatch.setattr(
+        doctor_module,
+        "_unit_enabled",
+        lambda unit: "enabled" if unit == "wyrmd.service" else "disabled",
+    )
+    monkeypatch.setattr(
+        wyrmd_module,
+        "component_states",
+        lambda config, **kw: {
+            "capture": "active",
+            "detector": "active",
+            "outbox": "active",
+        },
+    )
+    check = doctor_module._check_health_timer(Config())
+    assert check.status == "PASS"
+
+
+def test_health_timer_active_under_wyrmd_warns(tmp_path, monkeypatch):
+    from wyrm import doctor as doctor_module
+
+    monkeypatch.setattr(
+        doctor_module,
+        "_service_state",
+        lambda unit: ("PASS", "active"),
+    )
+    monkeypatch.setattr(
+        doctor_module,
+        "_unit_enabled",
+        lambda unit: "enabled",
+    )
+    check = doctor_module._check_health_timer(Config())
+    assert check.status == "WARN"
+    assert "duplicate heartbeats" in check.detail

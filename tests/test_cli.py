@@ -64,3 +64,20 @@ def test_replay_writes_alerts(tmp_path):
     ]
     assert rows
     assert rows[0]["type"] == "DEAUTH_FLOOD"
+
+
+def test_health_subcommands_accept_config_flag():
+    from wyrm.cli import build_parser
+
+    parser = build_parser()
+    args = parser.parse_args(
+        ["health", "status", "--config", "/tmp/config.json"]
+    )
+    assert args.config == "/tmp/config.json"
+    assert args.action == "status"
+
+    args = parser.parse_args(
+        ["--config", "/tmp/config.json", "health", "emit", "--json"]
+    )
+    assert args.config == "/tmp/config.json"
+    assert args.action == "emit"

@@ -360,8 +360,28 @@ def _unit_enabled(unit: str) -> str:
         return f"error: {exc}"
 
 
-def _check_health_timer() -> Check:
+def _check_health_timer(config: Config) -> Check:
+    from .wyrmd import component_states
+
+    supervisor = _service_state("wyrmd.service")[0] == "PASS" or (
+        _unit_enabled("wyrmd.service") == "enabled"
+    )
     status, detail = _service_state("wyrm-health.timer")
+    if supervisor:
+        # wyrmd emits the heartbeat itself; the timer must stay inactive or
+        # every minute produces duplicate heartbeats.
+        if status == "PASS":
+            return Check(
+                "health timer",
+                "WARN",
+                "active while wyrmd supervises health (duplicate heartbeats)",
+                "sudo systemctl disable --now wyrm-health.timer",
+            )
+        return Check(
+            "health timer",
+            "PASS",
+            "inactive; heartbeat supervised by wyrmd",
+        )
     if status == "PASS":
         return Check("health timer", "PASS", detail)
     return Check(
@@ -943,7 +963,7 @@ def run_doctor(config: Config, config_path: str) -> list[Check]:
     checks.extend(_check_tools())
     checks.extend(_check_dirs(config))
     checks.extend(_check_services(config))
-    checks.append(_check_health_timer())
+    checks.append(_check_health_timer(config))
     checks.append(_check_ocelli_ca(config))
     checks.extend(_check_vpn(config))
     checks.extend(_check_honeypot(config))

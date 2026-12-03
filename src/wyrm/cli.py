@@ -111,8 +111,10 @@ def build_parser() -> argparse.ArgumentParser:
     _add_config(p)
     hsub = p.add_subparsers(dest="action", required=True)
     hstatus = hsub.add_parser("status")
+    _add_config(hstatus)
     hstatus.add_argument("--json", action="store_true")
     hemit = hsub.add_parser("emit")
+    _add_config(hemit)
     hemit.add_argument("--json", action="store_true")
 
     p = sub.add_parser("vpn", help="manage the optional WireGuard VPN (disabled by default)")
