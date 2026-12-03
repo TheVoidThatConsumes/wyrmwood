@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Wyrmwood host deployment — update-only.
+#
+# Reinstalls the code into /opt/wyrm/venv, refreshes systemd units, migrates
+# the config schema, restarts wyrmd, and verifies. It does NOT:
+#   - install apt packages (use packaging/install.sh for first-time installs)
+#   - change the service model (wyrmd stays the supervisor; legacy units
+#     remain installed but disabled, matching WYRMD-HOST-ACTIVATION.md)
+#   - touch Suricata, Ocelli, wlan0, NetworkManager, routes, NAT, firewall,
+#     or the honeypot configuration values
+#
+# Usage (as root):
+#   sudo bash scripts/deploy-host.sh [GIT-REF]
+#
+# GIT-REF pins the exact tested commit to deploy; default is HEAD. Never
+# deploy an in-progress working tree: the script exports the ref with
+# git archive, so uncommitted work is never included.
+set -euo pipefail
+
+REF="${1:-HEAD}"
+SRC_REPO="${WYRM_SRC_REPO:-/home/harbinger/Documents/GitHub/wyrm}"
+STAGE="$(mktemp -d /tmp/wyrm-deploy.XXXXXX)"
+VENV="/opt/wyrm/venv"
+CONFIG="/etc/wyrm/config.json"
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "wyrm: run as root: sudo bash $0 [ref]" >&2
+  exit 1
+fi
+if ! git -C "$SRC_REPO" rev-parse --verify "$REF" >/dev/null 2>&1; then
+  echo "wyrm: unknown ref: $REF" >&2
+  exit 2
+fi
+if [ ! -x "$VENV/bin/wyrm" ]; then
+  echo "wyrm: $VENV not found; run packaging/install.sh first" >&2
+  exit 2
+fi
+
+trap 'rm -rf "$STAGE"' EXIT
+
+echo "[1/6] exporting ref $REF (uncommitted work is excluded)"
+git -C "$SRC_REPO" archive --format=tar "$REF" | tar -x -C "$STAGE"
+
+echo "[2/6] recording current version for rollback"
+"$VENV/bin/pip" show wyrm 2>/dev/null | sed -n 's/^Version: /previous-version: /p' \
+  | tee /tmp/wyrm-previous-version.txt || true
+"$VENV/bin/pip" freeze > /tmp/wyrm-previous-freeze.txt || true
+"$VENV/bin/wyrm" upgrade --check --config "$CONFIG" >/tmp/wyrm-upgrade-check.json || true
+
+echo "[3/6] installing code into $VENV"
+"$VENV/bin/pip" install --no-cache-dir --upgrade "$STAGE" | tail -3
+
+echo "[4/6] installing systemd units and reloading"
+install -m 0644 "$STAGE"/packaging/*.service "$STAGE"/packaging/*.timer /etc/systemd/system/
+systemctl daemon-reload
+
+echo "[5/6] migrating config (timestamped backup is automatic)"
+"$VENV/bin/wyrm" upgrade --config "$CONFIG"
+
+echo "[6/6] restarting wyrmd and verifying"
+systemctl restart wyrmd.service
+sleep 5
+echo "---- wyrmd ----"
+systemctl is-active wyrmd.service
+"$VENV/bin/wyrmd" --config "$CONFIG" status
+echo "---- doctor ----"
+"$VENV/bin/wyrm" doctor --config "$CONFIG" || true
+echo "---- health ----"
+"$VENV/bin/wyrm" health status --config "$CONFIG" | head -40 || true
+echo "---- outbox ----"
+"$VENV/bin/wyrm" outbox status --config "$CONFIG" || true
+echo "---- honeypot listeners (expect 2222/2323 on 127.0.0.1) ----"
+ss -ltn | grep -E ':(2222|2323)\b' || echo "no honeypot listeners; check wyrm-honeypot.service"
+echo "---- Suricata (must be active/untouched) ----"
+systemctl is-active suricata.service || true
+
+cat <<EOF
+
+Deploy complete (ref: $REF).
+Rollback: restore the config backup from /etc/wyrm/ and reinstall the
+previous wheel with:
+    sudo bash scripts/deploy-host.sh <previous-commit>
+EOF
