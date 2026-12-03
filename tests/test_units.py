@@ -69,7 +69,7 @@ def test_installer_does_not_enable_vpn_or_honeypot_units():
     assert "systemctl enable --now wyrm-honeypot" not in installer
 
 
-def test_wyrmd_unit_is_supervised_but_not_enabled_by_installer():
+def test_installer_enables_supervisor_model_by_default():
     text = unit_text("wyrmd.service")
     assert "ExecStart=/opt/wyrm/venv/bin/wyrmd --config /etc/wyrm/config.json run" in text
     assert "Restart=always" in text
@@ -80,8 +80,11 @@ def test_wyrmd_unit_is_supervised_but_not_enabled_by_installer():
 
     installer = (PACKAGING / "install.sh").read_text(encoding="utf-8")
     assert "packaging/wyrmd.service /etc/systemd/system/" in installer
-    assert "systemctl enable wyrmd" not in installer
-    assert "systemctl enable --now wyrmd" not in installer
+    # Supervisor model is the default; legacy units only with --legacy-units.
+    assert "systemctl enable --now wyrmd.service" in installer
+    assert '"$LEGACY_UNITS" = "1"' in installer
+    assert "supervisor model" in installer
+    assert "legacy unit model" in installer
 
 
 def test_logrotate_policy_is_bounded():

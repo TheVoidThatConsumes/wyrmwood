@@ -329,19 +329,24 @@ def service_action(action: str) -> int:
     if not which("systemctl"):
         print("wyrm: systemctl not found")
         return 1
-    if action in {"start", "restart"}:
-        # Under the wyrmd model the legacy units must stay inactive; starting
-        # them would double capture and double alerts (audit W-2/W-11).
+    # The supervisor (wyrmd) is the default service model; when it is enabled
+    # or active, start/stop/restart act on it instead of the legacy units.
+    wyrmd_model = False
+    for query in ("is-enabled", "is-active"):
         try:
-            proc = run(["systemctl", "is-active", "wyrmd.service"])
+            proc = run(["systemctl", query, "wyrmd.service"])
+            if proc.stdout.strip() in {"enabled", "active"}:
+                wyrmd_model = True
+                break
         except Exception:
-            proc = None
-        if proc is not None and proc.stdout.strip() == "active":
-            print(
-                "wyrm: wyrmd.service is supervising capture/detector/outbox; "
-                "use: systemctl start|stop|restart wyrmd.service"
-            )
-            return 1
+            continue
+    if wyrmd_model:
+        proc = run(["systemctl", action, "wyrmd.service"], timeout=30)
+        if proc.stdout.strip():
+            print(proc.stdout.strip())
+        if proc.stderr.strip():
+            print(proc.stderr.strip())
+        return proc.returncode
     units = ["wyrm-capture.service", "wyrm-detector.service"]
     proc = run(["systemctl", action, *units], timeout=30)
     if proc.stdout.strip():

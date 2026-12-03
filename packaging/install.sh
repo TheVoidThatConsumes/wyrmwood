@@ -10,6 +10,9 @@ ALLOW_DEFAULT=0
 # Offensive tooling (aireplay-ng) is only installed when the operator asks
 # for the live own-AP test: defensive defaults, audit W-9.
 WITH_LIVE_TEST="${WYRM_LIVE_TEST:-0}"
+# The supervisor (wyrmd) is the default service model; --legacy-units opts
+# into the old split capture/detector/outbox model instead.
+LEGACY_UNITS=0
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -17,8 +20,9 @@ while [ "$#" -gt 0 ]; do
     --channel)   CHANNEL="${2:?missing value}"; shift 2 ;;
     --allow-default-interface) ALLOW_DEFAULT=1; shift ;;
     --with-live-test) WITH_LIVE_TEST=1; shift ;;
+    --legacy-units) LEGACY_UNITS=1; shift ;;
     -h|--help)
-      echo "usage: sudo $0 [--interface wlan1] [--channel 6] [--allow-default-interface] [--with-live-test]"
+      echo "usage: sudo $0 [--interface wlan1] [--channel 6] [--allow-default-interface] [--with-live-test] [--legacy-units]"
       exit 0
       ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -137,8 +141,9 @@ chmod 0640 "$CONFIG"
 "$VENV/bin/wyrm" upgrade --config "$CONFIG" >/tmp/wyrm-upgrade.json
 
 echo "[5/7] installing systemd units"
-# M7.0 supervisor unit is installed but deliberately not enabled yet; the
-# existing capture/detector/outbox units remain the active baseline.
+# The supervisor (wyrmd) is the default service model; the legacy
+# capture/detector/outbox units are installed but only enabled with
+# --legacy-units.
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrmd.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-capture.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-detector.service /etc/systemd/system/
@@ -162,16 +167,23 @@ systemctl daemon-reload
 echo "[6/7] starting services"
 systemctl enable --now wyrm-monitor.timer
 systemctl start wyrm-monitor.service || true
-systemctl enable wyrm-detector.service
-systemctl start wyrm-detector.service || true
-systemctl enable wyrm-outbox.service
-systemctl start wyrm-outbox.service || true
-# Enable the heartbeat timer but do not start it until Ocelli accepts health.
-systemctl enable wyrm-health.timer
-systemctl enable wyrm-capture.service
-systemctl start wyrm-capture.service || \
-  echo "  warning: capture did not start; check: sudo wyrm doctor"
 systemctl enable --now wyrm-retention.timer
+if [ "$LEGACY_UNITS" = "1" ]; then
+  echo "  starting legacy unit model (capture/detector/outbox/health)"
+  systemctl enable wyrm-detector.service
+  systemctl start wyrm-detector.service || true
+  systemctl enable wyrm-outbox.service
+  systemctl start wyrm-outbox.service || true
+  # Enable the heartbeat timer but do not start it until Ocelli accepts health.
+  systemctl enable wyrm-health.timer
+  systemctl enable wyrm-capture.service
+  systemctl start wyrm-capture.service || \
+    echo "  warning: capture did not start; check: sudo wyrm doctor"
+else
+  echo "  starting supervisor model (wyrmd supervises capture/detector/outbox/health)"
+  systemctl enable --now wyrmd.service || \
+    echo "  warning: wyrmd did not start; check: sudo wyrm doctor"
+fi
 
 echo "[7/7] checking the sensor"
 /usr/local/bin/wyrm doctor --config "$CONFIG" || true

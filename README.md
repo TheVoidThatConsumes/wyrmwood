@@ -91,8 +91,11 @@ monitor mode will disconnect it. Use a second adapter, or pass
 `--allow-default-interface` if you accept the disconnect.
 
 The installer creates a `wyrm` service user, installs dependencies into
-`/opt/wyrm/venv`, writes `/etc/wyrm/config.json`, installs systemd
-units, and starts capture + detection.
+`/opt/wyrm/venv`, writes `/etc/wyrm/config.json`, installs systemd units, and
+starts the **wyrmd supervisor** (capture, detector, outbox and health as one
+supervised service). Pass `--legacy-units` to get the old split
+capture/detector/outbox model instead. Pass `--with-live-test` to also
+install aircrack-ng for the own-AP live test.
 
 Check it:
 
@@ -313,7 +316,7 @@ record per-pcap frame counts, exposed as `frames_processed_1h`.
 After editing, restart:
 
 ```bash
-sudo systemctl restart wyrm-capture.service wyrm-detector.service
+sudo systemctl restart wyrmd.service   # supervisor model (default)
 sudo wyrm doctor
 ```
 
