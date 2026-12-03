@@ -657,6 +657,9 @@ class WireGuardProvider(VpnProvider):
                     pass
             raise
 
+        if cfg.nat:
+            apply_nat(config)
+
         return {
             "status": "applied",
             "engine": self.engine,
@@ -858,6 +861,7 @@ class StrongSwanProvider(VpnProvider):
             "        unique = replace",
             "        mobike = yes",
             "        dpd_delay = 30s",
+            "        pools = wyrm-road-warriors",
             "        local {",
             "            auth = pubkey",
             f"            certs = {strong.certificate_file}",
@@ -902,6 +906,7 @@ class StrongSwanProvider(VpnProvider):
             "        unique = replace",
             "        mobike = yes",
             "        dpd_delay = 30s",
+            "        pools = wyrm-road-warriors",
             "        local {",
             f"            id = {strong.connection}",
             "            auth = psk",
@@ -951,11 +956,12 @@ class StrongSwanProvider(VpnProvider):
                 "}\n"
             )
         escaped = password.replace("\\", "\\\\").replace('"', '\\"')
+        # Canonical wildcard PSK: an ike-… section with NO id matches any
+        # client identity (Android's identifier field can be anything).
         return (
             f"{self.marker}\n"
             "secrets {\n"
             "    ike-wyrm {\n"
-            "        id = %any\n"
             f'        secret = "{escaped}"\n'
             "    }\n"
             "}\n"
@@ -1000,25 +1006,6 @@ class StrongSwanProvider(VpnProvider):
                 pass
             raise
         return had_previous, backup
-        swanctl = shutil.which("swanctl")
-        if not swanctl:
-            raise VpnError(
-                "strongSwan swanctl is not installed; install strongSwan-tools "
-                "or keep vpn.enabled=false"
-            )
-        try:
-            proc = subprocess.run(
-                [swanctl, *args],
-                capture_output=True,
-                text=True,
-                timeout=30,
-            )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise VpnError(f"swanctl invocation failed: {type(exc).__name__}") from exc
-        if proc.returncode != 0:
-            # Deliberately omit stdout/stderr: strongSwan may echo secret paths
-            # or credential details in diagnostics.
-            raise VpnError(f"swanctl {args[0]} failed (exit {proc.returncode})")
 
     def _run_swanctl(self, args: list[str]) -> None:
         swanctl = shutil.which("swanctl")
@@ -1037,9 +1024,29 @@ class StrongSwanProvider(VpnProvider):
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise VpnError(f"swanctl invocation failed: {type(exc).__name__}") from exc
         if proc.returncode != 0:
-            # Deliberately omit stdout/stderr: strongSwan may echo secret paths
-            # or credential details in diagnostics.
-            raise VpnError(f"swanctl {args[0]} failed (exit {proc.returncode})")
+            # strongSwan diagnostics can echo secret values or secret file
+            # paths, so redact them before surfacing the parse error.
+            detail = (proc.stderr or "").strip() or f"(no stderr; exit {proc.returncode})"
+            secret_paths = {
+                str(path)
+                for path in (
+                    self.config.vpn.strongswan.psk_file,
+                    self.config.vpn.strongswan.eap_password_file,
+                    self.config.vpn.strongswan.private_key_file,
+                )
+                if path
+            }
+            redacted: list[str] = []
+            for line in detail.splitlines():
+                if "secret" in line.lower():
+                    continue
+                for path in secret_paths:
+                    line = line.replace(path, "<secret-file>")
+                redacted.append(line)
+            raise VpnError(
+                f"swanctl {args[0]} failed (exit {proc.returncode}): "
+                + "\n".join(redacted)[:2000]
+            )
 
     def apply(self) -> dict:
         cfg = self.config.vpn
@@ -1103,11 +1110,14 @@ class StrongSwanProvider(VpnProvider):
                 except OSError:
                     pass
             raise
+        if cfg.nat:
+            apply_nat(self.config)
         return {
             "status": "applied",
             "provider": "strongswan",
             "connection": cfg.strongswan.connection,
             "eap": cfg.strongswan.eap_username,
+            "psk": bool(cfg.strongswan.psk_file),
         }
 
     def down(self) -> dict:
@@ -1374,3 +1384,57 @@ def print_peer_qr(conf: str) -> bool:
         return True
     except ImportError:
         return False
+
+
+def _run_nft(cmd_args: list[str]) -> None:
+    nft = shutil.which("nft")
+    if not nft:
+        raise VpnError("nft is not installed (required for vpn.nat)")
+    proc = subprocess.run(
+        [nft, *cmd_args], capture_output=True, text=True, timeout=20
+    )
+    if proc.returncode != 0:
+        raise VpnError(
+            f"nft {' '.join(cmd_args[:2])} failed: "
+            + (proc.stderr or "").strip()[:500]
+        )
+
+
+def _tunnel_subnets(config: Config) -> list[str]:
+    subnets: list[str] = []
+    for value in (config.vpn.address, config.vpn.strongswan.eap_pool):
+        try:
+            subnets.append(str(ipaddress.ip_network(value, strict=False)))
+        except (TypeError, ValueError):
+            continue
+    return sorted(set(subnets))
+
+
+def apply_nat(config: Config) -> dict:
+    """Opt-in (vpn.nat): enable IPv4 forwarding and masquerade the tunnel
+    subnets so VPN clients can reach the internet through this host."""
+    subnets = _tunnel_subnets(config)
+    if not subnets:
+        raise VpnError("vpn.nat requires a vpn.address subnet")
+    try:
+        Path("/proc/sys/net/ipv4/ip_forward").write_text("1\n", encoding="ascii")
+    except OSError as exc:
+        raise VpnError(f"cannot enable ip_forward: {exc}") from exc
+    table = "inet wyrmnat"
+    chain = f"{table} postrouting"
+    for args in (
+        ["add", "table", table],
+        [
+            "add", "chain", chain,
+            "{ type nat hook postrouting priority srcnat; policy accept; }",
+        ],
+    ):
+        try:
+            _run_nft(args)
+        except VpnError:
+            pass  # table/chain already exist
+    for subnet in subnets:
+        _run_nft(
+            ["add", "rule", chain, "ip", "saddr", subnet, "masquerade"]
+        )
+    return {"ip_forward": True, "masqueraded_subnets": subnets}

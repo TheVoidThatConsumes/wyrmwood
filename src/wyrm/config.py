@@ -258,6 +258,11 @@ class VpnConfig:
     # Suricata instance watches (traffic lands decrypted on the concentrator);
     # doctor and health verify the interface and Suricata attachment.
     suricata_interface: str | None = None
+    # Opt-in routing for tunnel clients: enables ip_forward and masquerades
+    # the VPN subnets (WireGuard network + IKEv2 pool) so phones reach the
+    # internet through the concentrator. Off by default: never touches
+    # forwarding/NAT unless explicitly requested.
+    nat: bool = False
     strongswan: StrongSwanConfig = field(default_factory=StrongSwanConfig)
 
 
@@ -796,6 +801,7 @@ class Config:
             ),
             f"vpn.suricata_interface must match {_IFACE_RE.pattern} or be null",
         )
+        check(isinstance(vpn.nat, bool), "vpn.nat must be boolean")
 
         if vpn.provider == "strongswan":
             strong = vpn.strongswan

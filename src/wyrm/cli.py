@@ -187,7 +187,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="one-shot: built-in phone VPN (IKEv2/EAP) — no app on the phone",
     )
     _add_config(veap)
-    veap.add_argument("--username", required=True, help="the phone's login name")
+    veap.add_argument(
+        "--username", default=None, help="the phone's login name (EAP mode)"
+    )
     veap.add_argument(
         "--cert", default=None, help="server certificate (self-signed generated if omitted)"
     )
@@ -628,6 +630,12 @@ def cmd_vpn(args) -> int:
         x509_dir = swan_dir.parent / "x509"
 
         if args.psk:
+            if args.username:
+                print(
+                    "wyrm: --psk cannot be combined with --username (EAP mode)",
+                    file=sys.stderr,
+                )
+                return 2
             if args.cert or args.password_file:
                 print("wyrm: --psk cannot be combined with --cert/--password-file", file=sys.stderr)
                 return 2
@@ -666,6 +674,12 @@ def cmd_vpn(args) -> int:
             password_file = Path(args.password_file)
             generated_password = None
         else:
+            if not args.username:
+                print(
+                    "wyrm: --username is required in EAP mode (or use --psk)",
+                    file=sys.stderr,
+                )
+                return 2
             private_dir.mkdir(parents=True, exist_ok=True)
             os.chmod(private_dir, 0o700)
             password_file = private_dir / "eap-pass"

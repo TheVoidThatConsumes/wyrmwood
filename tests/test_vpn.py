@@ -533,3 +533,63 @@ def test_build_peer_conf_none_for_client_key(monkeypatch, tmp_path):
         cfg, peer, "SERVERKEY", endpoint="192.168.1.77:51820", full_tunnel=True
     )
     assert conf is None
+
+
+def test_apply_nat_sets_forwarding_and_masquerade(monkeypatch, tmp_path):
+    import subprocess
+
+    from wyrm import vpn as vpn_module
+    from wyrm.vpn import apply_nat
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.vpn.nat = True
+    calls = []
+    monkeypatch.setattr(vpn_module.shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(
+        vpn_module.subprocess,
+        "run",
+        lambda cmd, *a, **k: calls.append(list(cmd))
+        or subprocess.CompletedProcess(cmd, 0, "", ""),
+    )
+    writes = []
+    monkeypatch.setattr(
+        vpn_module.Path,
+        "write_text",
+        lambda self, text, encoding=None: writes.append((str(self), text)),
+    )
+    result = apply_nat(cfg)
+    assert result["ip_forward"] is True
+    assert any("ip_forward" in path for path, _ in writes)
+    assert any("masquerade" in " ".join(c) for c in calls)
+    assert any("10.8.0.0/24" in " ".join(c) for c in calls)
+
+
+def test_swanctl_errors_are_redacted(monkeypatch, tmp_path):
+    import subprocess
+
+    from wyrm import vpn as vpn_module
+    from wyrm.vpn import StrongSwanProvider, VpnError
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.vpn.provider = "strongswan"
+    cfg.vpn.strongswan.psk_file = "/etc/swanctl/private/TOP-SECRET.psk"
+    monkeypatch.setattr(vpn_module.shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(
+        vpn_module.subprocess,
+        "run",
+        lambda *a, **k: subprocess.CompletedProcess(
+            a,
+            2,
+            "",
+            "parse error in /etc/swanctl/private/TOP-SECRET.psk\n"
+            "  secret = hunter2\n"
+            "valid parse error line\n",
+        ),
+    )
+    provider = StrongSwanProvider(cfg)
+    with pytest.raises(VpnError) as excinfo:
+        provider._run_swanctl(["--load-all"])
+    message = str(excinfo.value)
+    assert "TOP-SECRET" not in message
+    assert "hunter2" not in message
+    assert "valid parse error line" in message

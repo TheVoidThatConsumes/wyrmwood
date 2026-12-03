@@ -528,26 +528,38 @@ is the wired-core version of the same idea.
 ### Phone VPN with NO app: built-in IKEv2 (strongSwan)
 
 Phones already speak IPsec: both iOS and Android have an IKEv2 client in
-Settings → VPN. To use it instead of the WireGuard app:
+Settings → VPN. The smoothest zero-app mode is **PSK — no certificates at
+all**. To use it instead of the WireGuard app:
 
 ```bash
-# One command: generates a strong password + self-signed server cert,
-# sets the whole EAP configuration. (--with-ikev2 on the installer installs
-# strongSwan; the command prints the one-time password.)
-sudo wyrm vpn enable-ikev2 --username phone
+# PSK mode (recommended): no certificates, no app, one command.
+sudo wyrm vpn enable-ikev2 --psk          # prints a strong random PSK
+sudo wyrm config set vpn.nat true         # route clients' traffic through this PC
 sudo wyrm vpn apply
 ```
 
-Supply `--cert`/`--password-file` to use your own CA-signed certificate and
-password file instead of the generated self-signed pair.
+Android (Settings → VPN → + → **IKEv2/IPsec PSK**): Server = this PC's
+address, **IPsec identifier = anything (e.g. `android-client` — required or
+Save stays greyed)**, PSK = the printed value. iOS (Settings → VPN → Add
+Configuration → IKEv2): Server, **Remote ID = `wyrm`**, User Authentication
+= None, Shared Secret = the PSK. No apps, no certs.
 
-On the phone: Settings → VPN → IKEv2 → server = this PC's address, username
-`phone`, password from the file. The server authenticates by certificate;
-Wyrmwood renders the EAP secret into a wyrm-managed `0600`
-`wyrm-secrets.conf` (never into `wyrm.conf`) and removes it on `vpn down`.
-Peers connect from anywhere (mobike), get a virtual IP from
+EAP mode (`sudo wyrm vpn enable-ikev2 --username phone`) gives per-user
+passwords instead: it generates a self-signed server cert + password; the
+client must install the cert as a user CA (Android: Settings → Security →
+Install a certificate → CA certificate, then Advanced → CA certificate in
+the VPN dialog; iOS needs a profile) — that extra step is why PSK is the
+default recommendation. Supply `--cert`/`--password-file` for your own
+CA-signed material.
+
+Clients connect from anywhere (mobike), get a virtual IP from
 `vpn.strongswan.eap_pool` (default 10.10.0.0/24), and `wyrm-health` tracks
-the `vpn` role like any other.
+the `vpn` role like any other. The PSK/EAP secret is rendered into a
+wyrm-managed `0600` `wyrm-secrets.conf` (never `wyrm.conf`) and removed on
+`vpn down`; swanctl errors are redacted before display. `vpn.nat` enables
+`ip_forward` and masquerades the VPN subnets — off by default because it
+changes forwarding/NAT state, and doctor warns when enabled VPN has
+`ip_forward=0`.
 
 ## Honeypot (opt-in)
 

@@ -1157,6 +1157,24 @@ def _firewall_covers_port(port: int) -> str | None:
     return None
 
 
+def _check_vpn_forwarding(config: Config) -> Check:
+    """Tunneled traffic needs ip_forward, else clients connect but can't route."""
+    if not config.vpn.enabled:
+        return Check("vpn routing", "PASS", "disabled (vpn.enabled=false)")
+    try:
+        value = Path("/proc/sys/net/ipv4/ip_forward").read_text(encoding="ascii").strip()
+    except OSError as exc:
+        return Check("vpn routing", "WARN", str(exc), "")
+    if value == "1":
+        return Check("vpn routing", "PASS", "ip_forward enabled")
+    return Check(
+        "vpn routing",
+        "WARN",
+        "ip_forward=0: clients can connect but tunneled traffic will not route",
+        "set vpn.nat true and re-apply, or: sudo sysctl -w net.ipv4.ip_forward=1",
+    )
+
+
 def run_doctor(config: Config, config_path: str) -> list[Check]:
     checks: list[Check] = [
         _check_config(config, config_path),
@@ -1174,6 +1192,7 @@ def run_doctor(config: Config, config_path: str) -> list[Check]:
     checks.extend(_check_vpn(config))
     checks.append(_check_vpn_suricata(config))
     checks.append(_check_vpn_exposure(config))
+    checks.append(_check_vpn_forwarding(config))
     checks.extend(_check_honeypot(config))
     checks.append(_check_capture(config))
     checks.append(_check_mirror(config))

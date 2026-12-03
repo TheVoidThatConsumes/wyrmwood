@@ -478,10 +478,11 @@ def test_psk_road_warrior_render_and_secrets(tmp_path):
     assert "auth = psk" in rendered
     assert "remote_addrs = %any" in rendered
     assert "mobike = yes" in rendered
+    assert "pools = wyrm-road-warriors" in rendered
     assert "pools {" in rendered
 
     secrets = provider.render_secrets("shared-secret")
-    assert "id = %any" in secrets
+    assert "id = %any" not in secrets  # canonical wildcard: no id matches any identity
     assert 'secret = "shared-secret"' in secrets
 
 
