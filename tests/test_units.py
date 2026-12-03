@@ -181,7 +181,8 @@ def test_suricata_wg0_uses_real_rule_path():
 
 def test_deploy_restarts_opt_in_workers():
     deploy = (PACKAGING / ".." / "scripts" / "deploy-host.sh").read_text(encoding="utf-8")
-    assert "try-restart wyrm-vpn-watch.service" in deploy
+    assert "wyrm-vpn-watch.service" in deploy
+    assert "is-enabled" in deploy
     assert "try-restart wyrm-honeypot.service" in deploy
     assert "try-restart suricata-wg0.service" in deploy
 
