@@ -151,6 +151,8 @@ def _empty_sink() -> dict:
         "duplicate": 0,
         "dead": 0,
         "blocked": 0,
+        "rate_limited": 0,
+        "dropped_total": 0,
         "oldest_pending_age_s": None,
         "last_error": None,
     }
@@ -260,7 +262,14 @@ def collect_health(config: Config) -> dict:
             "free_pct": free_pct,
             "spool_bytes": spool["spool_bytes"],
         },
-        "sink": sink,
+        "sink": {
+            **sink,
+            # Ocelli-requested backlog fields (W-5): named explicitly so the
+            # SIEM can surface them without parsing stats internals.
+            "outbox_pending": sink.get("pending", 0),
+            "outbox_oldest_age_s": sink.get("oldest_pending_age_s"),
+            "dropped_total": sink.get("dropped_total", 0),
+        },
         "version": __version__,
         "uptime_s": _uptime_s(),
         "reasons": reasons,

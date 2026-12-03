@@ -48,6 +48,8 @@
     "outbox_days": 30,
     "dead_letter_days": 90,
     "outbox_max_rows": 100000,
+    "outbox_max_pending": 100000,
+    "outbox_replay_max_days": 90,
     "watcher_state_days": 30,
     "watcher_state_max_peers": 1000
   },

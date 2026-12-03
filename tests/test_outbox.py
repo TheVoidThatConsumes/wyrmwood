@@ -2,17 +2,20 @@ from __future__ import annotations
 
 import sqlite3
 import stat
+from email.utils import format_datetime
+from urllib.error import HTTPError
 
 import pytest
 
 from wyrm.config import Config
 from wyrm.detector import Alert
-from wyrm.outbox import Outbox
+from wyrm.outbox import Outbox, _parse_retry_after
+from wyrm import outbox as outbox_module
 
 
-def make_alert(count: int = 12) -> Alert:
+def make_alert(count: int = 12, timestamp: str = "2026-12-02T14:00:00Z") -> Alert:
     return Alert(
-        timestamp="2026-12-02T14:00:00Z",
+        timestamp=timestamp,
         type="DEAUTH_FLOOD",
         severity="high",
         src_mac="aa:aa:aa:aa:aa:aa",
@@ -90,5 +93,165 @@ def test_claim_and_stale_inflight_recovery(tmp_path):
         again = outbox.claim_due()
         assert again is not None
         assert again["id"] == claimed["id"]
+    finally:
+        outbox.close()
+
+
+def _cfg(tmp_path) -> Config:
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.outputs.ocelli_url = "https://127.0.0.1:8443"
+    return cfg
+
+
+def _enqueue_one(outbox, cfg, timestamp="2026-12-02T14:00:00Z") -> str:
+    alert = make_alert(timestamp=timestamp)
+    outbox.enqueue([alert], cfg)
+    return alert.id
+
+
+def test_parse_retry_after_seconds():
+    assert _parse_retry_after("5") == 5.0
+    assert _parse_retry_after("  30 ") == 30.0
+    assert _parse_retry_after(None) is None
+    assert _parse_retry_after("garbage") is None
+
+
+def test_parse_retry_after_http_date():
+    from datetime import datetime, timedelta, timezone
+
+    when = datetime.now(timezone.utc) + timedelta(seconds=60)
+    parsed = _parse_retry_after(format_datetime(when, usegmt=True))
+    assert parsed is not None and 50 <= parsed <= 70
+
+
+def _raise_http(code: int, headers: dict | None = None):
+    def raiser(*args, **kwargs):
+        raise HTTPError(
+            args[0] if args else "https://127.0.0.1:8443/ingest",
+            code,
+            "boom",
+            headers or {},
+            None,
+        )
+
+    return raiser
+
+
+def test_429_respects_retry_after(monkeypatch, tmp_path):
+    cfg = _cfg(tmp_path)
+    outbox = Outbox.from_config(cfg)
+    try:
+        event_id = _enqueue_one(outbox, cfg)
+        monkeypatch.setattr(
+            outbox_module, "_post_json", _raise_http(429, {"Retry-After": "30"})
+        )
+        result = outbox.run_once(cfg, force=True)
+        assert result["status"] == "retry"
+        assert result["http_status"] == 429
+        row = outbox._conn.execute(
+            "SELECT state, next_attempt_at, last_http_status FROM outbox WHERE id=?",
+            (event_id,),
+        ).fetchone()
+        assert row["state"] == "pending"
+        assert row["last_http_status"] == 429
+        assert row["next_attempt_at"] is not None
+        assert outbox.stats()["rate_limited"] == 1
+    finally:
+        outbox.close()
+
+
+def test_413_is_dead_lettered(monkeypatch, tmp_path):
+    cfg = _cfg(tmp_path)
+    outbox = Outbox.from_config(cfg)
+    try:
+        event_id = _enqueue_one(outbox, cfg)
+        monkeypatch.setattr(outbox_module, "_post_json", _raise_http(413))
+        result = outbox.run_once(cfg, force=True)
+        assert result["status"] == "dead"
+        assert result["http_status"] == 413
+        row = outbox._conn.execute(
+            "SELECT state FROM outbox WHERE id=?", (event_id,)
+        ).fetchone()
+        assert row["state"] == "dead"
+    finally:
+        outbox.close()
+
+
+def test_rejected_id_mismatch_retries(monkeypatch, tmp_path):
+    cfg = _cfg(tmp_path)
+    outbox = Outbox.from_config(cfg)
+    try:
+        event_id = _enqueue_one(outbox, cfg)
+        monkeypatch.setattr(
+            outbox_module,
+            "_post_json",
+            lambda *a, **k: {
+                "accepted": 0,
+                "duplicates": 0,
+                "rejected": [{"id": "wyrm-ids:other"}],
+            },
+        )
+        result = outbox.run_once(cfg, force=True)
+        assert result["status"] == "retry"
+        row = outbox._conn.execute(
+            "SELECT state FROM outbox WHERE id=?", (event_id,)
+        ).fetchone()
+        assert row["state"] == "pending"
+    finally:
+        outbox.close()
+
+
+def test_rejected_id_match_is_dead(monkeypatch, tmp_path):
+    cfg = _cfg(tmp_path)
+    outbox = Outbox.from_config(cfg)
+    try:
+        event_id = _enqueue_one(outbox, cfg)
+        monkeypatch.setattr(
+            outbox_module,
+            "_post_json",
+            lambda *a, **k: {
+                "accepted": 0,
+                "duplicates": 0,
+                "rejected": [{"id": event_id, "reason": "schema"}],
+            },
+        )
+        result = outbox.run_once(cfg, force=True)
+        assert result["status"] == "dead"
+    finally:
+        outbox.close()
+
+
+def test_pending_cap_promotes_to_dead_and_counts_dropped(tmp_path):
+    cfg = _cfg(tmp_path)
+    outbox = Outbox.from_config(cfg)
+    try:
+        for i in range(5):
+            outbox.enqueue([make_alert(count=i + 1)], cfg)
+        assert outbox.stats()["pending"] == 5
+        result = outbox.prune(
+            delivered_days=30, dead_days=90, max_rows=100000, max_pending=2
+        )
+        assert result["pending_capped"] == 3
+        stats = outbox.stats()
+        assert stats["pending"] == 2
+        assert stats["dead"] == 3
+        assert stats["dropped_total"] == 3
+        # Accumulates across runs.
+        outbox.enqueue([make_alert(count=99)], cfg)
+        outbox.prune(delivered_days=30, dead_days=90, max_rows=100000, max_pending=2)
+        assert outbox.stats()["dropped_total"] == 4
+    finally:
+        outbox.close()
+
+
+def test_replay_skips_events_older_than_retention(tmp_path):
+    cfg = _cfg(tmp_path)
+    cfg.retention.outbox_replay_max_days = 90
+    outbox = Outbox.from_config(cfg)
+    try:
+        alert = make_alert(timestamp="2020-01-01T00:00:00Z")
+        assert outbox.enqueue([alert], cfg, replay=True) == 0
+        alert2 = make_alert(timestamp="2026-12-03T14:00:00Z")
+        assert outbox.enqueue([alert2], cfg, replay=True) == 1
     finally:
         outbox.close()

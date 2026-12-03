@@ -41,6 +41,10 @@ CREATE TABLE IF NOT EXISTS outbox (
 );
 CREATE INDEX IF NOT EXISTS outbox_due
     ON outbox(state, next_attempt_at);
+CREATE TABLE IF NOT EXISTS outbox_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 
@@ -60,6 +64,26 @@ def _parse_ts(value: str | None) -> datetime | None:
 def _backoff_seconds(attempts: int) -> float:
     base = min(3600, 2 ** min(max(attempts, 1), 12))
     return base + random.uniform(0, max(1.0, base * 0.2))
+
+
+def _parse_retry_after(value: str | None) -> float | None:
+    """Parse an HTTP Retry-After header (seconds or HTTP date) to seconds."""
+    if not value:
+        return None
+    value = value.strip()
+    if value.isdigit():
+        return max(0.0, float(value))
+    try:
+        from email.utils import parsedate_to_datetime
+
+        when = parsedate_to_datetime(value)
+        if when is None:
+            return None
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        return max(0.0, (when - datetime.now(timezone.utc)).total_seconds())
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 class Outbox:
@@ -122,6 +146,30 @@ class Outbox:
         rows = list(events)
         if not rows:
             return 0
+        if replay:
+            # Ocelli's dedupe memory is bounded by its retention; replaying an
+            # event older than that would be re-accepted, and late delivery
+            # misses correlation windows (Ocelli uses event time). Skip them.
+            max_days = int(config.retention.outbox_replay_max_days or 90)
+            cutoff = (
+                (datetime.now(timezone.utc) - timedelta(days=max_days))
+                .isoformat()
+                .replace("+00:00", "Z")
+            )
+            kept = []
+            for row in rows:
+                timestamp = str(row.get("timestamp") or "")
+                if timestamp and timestamp < cutoff:
+                    LOG.warning(
+                        "outbox replay: skipping event older than %d days: %s",
+                        max_days,
+                        row.get("id"),
+                    )
+                    continue
+                kept.append(row)
+            rows = kept
+        if not rows:
+            return 0
         created = _now()
         inserted = 0
         with self._conn:
@@ -178,6 +226,13 @@ class Outbox:
             if then:
                 oldest_age = max(0, int((datetime.now(timezone.utc) - then).total_seconds()))
         wal = Path(str(self.path) + "-wal")
+        meta = {
+            row["key"]: row["value"]
+            for row in self._conn.execute("SELECT key, value FROM outbox_meta")
+        }
+        rate_limited = self._conn.execute(
+            "SELECT COUNT(*) FROM outbox WHERE last_http_status=429 AND state='pending'"
+        ).fetchone()[0]
         return {
             "path": str(self.path),
             "schema_version": int(
@@ -191,6 +246,8 @@ class Outbox:
             "duplicate": counts.get("duplicate", 0),
             "dead": counts.get("dead", 0),
             "blocked": counts.get("blocked", 0),
+            "rate_limited": int(rate_limited or 0),
+            "dropped_total": int(meta.get("dropped_total", 0) or 0),
             "oldest_pending_age_s": oldest_age,
             "last_error": last["last_error"] if last else None,
             "last_http_status": last["last_http_status"] if last else None,
@@ -202,10 +259,14 @@ class Outbox:
         delivered_days: int,
         dead_days: int,
         max_rows: int,
+        max_pending: int | None = None,
     ) -> dict:
-        """Remove old terminal rows and cap the terminal history.
+        """Remove old terminal rows, cap terminal history and pending rows.
 
-        Pending and inflight rows are never touched. ``max_rows`` applies to
+        Pending and inflight rows are never pruned by age, but the oldest
+        pending rows are promoted to dead letters when they exceed
+        ``max_pending``, and the count is accumulated in ``dropped_total`` so
+        a stuck sink can never fill the disk silently. ``max_rows`` applies to
         accepted/duplicate/dead/blocked rows so a dead-letter backlog cannot
         grow without bound.
         """
@@ -216,6 +277,7 @@ class Outbox:
         dead_cutoff = (now - timedelta(days=dead_days)).isoformat().replace(
             "+00:00", "Z"
         )
+        capped_pending = 0
         with self._conn:
             delivered = self._conn.execute(
                 """
@@ -262,6 +324,50 @@ class Outbox:
                         f"DELETE FROM outbox WHERE id IN ({placeholders})",
                         chunk,
                     ).rowcount
+
+            if max_pending is not None:
+                pending_total = self._conn.execute(
+                    """
+                    SELECT COUNT(*) FROM outbox
+                    WHERE state IN ('pending','inflight')
+                    """
+                ).fetchone()[0]
+                pending_excess = max(0, int(pending_total) - int(max_pending))
+                if pending_excess:
+                    ids = [
+                        row["id"]
+                        for row in self._conn.execute(
+                            """
+                            SELECT id FROM outbox WHERE state='pending'
+                            ORDER BY created_at ASC
+                            LIMIT ?
+                            """,
+                            (pending_excess,),
+                        )
+                    ]
+                    for start in range(0, len(ids), 500):
+                        chunk = ids[start : start + 500]
+                        placeholders = ",".join("?" for _ in chunk)
+                        cur = self._conn.execute(
+                            f"""
+                            UPDATE outbox
+                            SET state='dead',
+                                lease_until=NULL,
+                                next_attempt_at=NULL,
+                                last_error='pending cap exceeded (sink unreachable)'
+                            WHERE id IN ({placeholders})
+                            """,
+                            chunk,
+                        )
+                        capped_pending += max(0, cur.rowcount)
+                    self._conn.execute(
+                        """
+                        INSERT INTO outbox_meta (key, value) VALUES ('dropped_total', ?)
+                        ON CONFLICT(key) DO UPDATE SET
+                            value = CAST(CAST(value AS INTEGER) + ? AS TEXT)
+                        """,
+                        (str(capped_pending), str(capped_pending)),
+                    )
             remaining = self._conn.execute(
                 """
                 SELECT COUNT(*) FROM outbox
@@ -286,6 +392,7 @@ class Outbox:
             "delivered_removed": delivered,
             "dead_removed": dead,
             "capped_removed": capped,
+            "pending_capped": capped_pending,
             "remaining_terminal": int(remaining),
             "vacuumed": vacuumed,
         }
@@ -337,6 +444,11 @@ class Outbox:
 
     def _retry(self, row: dict, error: str, status: int | None = None) -> None:
         delay = _backoff_seconds(int(row["attempts"]))
+        self._retry_with_delay(row, delay, error, status)
+
+    def _retry_with_delay(
+        self, row: dict, delay: float, error: str, status: int | None = None
+    ) -> None:
         next_at = (datetime.now(timezone.utc) + timedelta(seconds=delay)).isoformat().replace("+00:00", "Z")
         with self._conn:
             self._conn.execute(
@@ -373,6 +485,31 @@ class Outbox:
             if status in (400, 422):
                 self._finish(row["id"], "dead", error=f"HTTP {status}", status=status)
                 return {"id": row["id"], "status": "dead", "http_status": status}
+            if status == 413:
+                # Body larger than the sink's 16 MiB limit will never succeed.
+                self._finish(
+                    row["id"], "dead", error="HTTP 413 payload too large", status=413
+                )
+                return {"id": row["id"], "status": "dead", "http_status": 413}
+            if status == 429:
+                # Respect Retry-After with jitter; a tenant quota can persist,
+                # and the row stays pending until the quota clears (visible via
+                # rate_limited and oldest_pending_age_s in stats/health).
+                headers = getattr(exc, "headers", None) or {}
+                retry_after = (
+                    headers.get("Retry-After") if isinstance(headers, dict) else None
+                )
+                delay = _parse_retry_after(retry_after)
+                if delay is None:
+                    delay = _backoff_seconds(int(row["attempts"]))
+                delay = delay + random.uniform(0, max(1.0, delay * 0.1))
+                self._retry_with_delay(row, delay, f"HTTP 429", status)
+                return {
+                    "id": row["id"],
+                    "status": "retry",
+                    "http_status": 429,
+                    "retry_after_s": round(delay, 1),
+                }
             self._retry(row, f"HTTP {status}", status)
             return {"id": row["id"], "status": "retry", "http_status": status}
         except (URLError, TimeoutError, OSError) as exc:
@@ -392,6 +529,18 @@ class Outbox:
             self._finish(row["id"], "duplicate", status=200)
             return {"id": row["id"], "status": "duplicate"}
         if rejected:
+            # Wyrm posts single-event batches today, so a rejected entry is
+            # this row. Once Ocelli >= ed81e9f deploys, rejected entries carry
+            # the producer id; if the ids do not match ours, do not dead-letter
+            # (pre-fix Ocelli could not attribute rows) — retry instead.
+            ids = [
+                str(entry.get("id"))
+                for entry in rejected
+                if isinstance(entry, dict) and entry.get("id")
+            ]
+            if ids and row["id"] not in ids:
+                self._retry(row, "Ocelli rejected ids do not match payload", 200)
+                return {"id": row["id"], "status": "retry", "error": "rejected id mismatch"}
             error = json.dumps(rejected[:1], separators=(",", ":"))[:1000]
             self._finish(row["id"], "dead", error=error, status=200)
             return {"id": row["id"], "status": "dead", "error": error}

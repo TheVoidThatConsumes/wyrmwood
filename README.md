@@ -221,6 +221,8 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "outbox_days": 30,
     "dead_letter_days": 90,
     "outbox_max_rows": 100000,
+    "outbox_max_pending": 100000,
+    "outbox_replay_max_days": 90,
     "watcher_state_days": 30,
     "watcher_state_max_peers": 1000
   },
@@ -276,13 +278,20 @@ sudo wyrm doctor
 | `retention.outbox_days` | 30 | accepted/duplicate terminal rows |
 | `retention.dead_letter_days` | 90 | dead/blocked terminal rows |
 | `retention.outbox_max_rows` | 100000 | all terminal outbox rows |
+| `retention.outbox_max_pending` | 100000 | pending/inflight rows; oldest pending rows beyond this are promoted to dead letters and counted in `dropped_total` |
+| `retention.outbox_replay_max_days` | 90 | events older than this are skipped by `wyrm replay` (Ocelli dedupe retention) |
 | `retention.watcher_state_days` | 30 | disconnected watcher peers |
 | `retention.watcher_state_max_peers` | 1000 | watcher state entries |
 
-Pending/inflight outbox rows are never pruned. The outbox uses SQLite WAL and
-is group-writable (`0660` for the `wyrm` worker); watcher state is atomically
-replaced with mode `0600`. Daily retention checkpoints and best-effort
-`VACUUM`s the outbox, and prunes watcher state by age/count.
+Pending/inflight outbox rows are never pruned by age, but a stuck sink can
+never fill the disk: the pending cap promotes the oldest pending rows to dead
+letters, `dropped_total` counts them, and the health heartbeat exposes
+`outbox_pending`, `outbox_oldest_age_s`, `dropped_total`, and `rate_limited`
+so the backlog is visible in the SIEM rather than silently dropped. The
+outbox uses SQLite WAL and is group-writable (`0660` for the `wyrm` worker);
+watcher state is atomically replaced with mode `0600`. Daily retention
+checkpoints and best-effort `VACUUM`s the outbox, and prunes watcher state by
+age/count.
 
 Service logs go to journald. The optional file log directory
 `/var/log/wyrm/*.log` is rotated by `/etc/logrotate.d/wyrm` (daily, 10 MiB,

@@ -144,10 +144,14 @@ class RetentionConfig:
     pcap_days: int = 7
     alert_days: int = 30
     # Terminal outbox rows (accepted/duplicate) and dead/blocked rows have
-    # separate ages; pending/inflight rows are never pruned.
+    # separate ages; pending/inflight rows are never pruned by age but are
+    # capped by outbox_max_pending (oldest pending rows are promoted to dead
+    # letters and counted in dropped_total rather than silently dropped).
     outbox_days: int = 30
     dead_letter_days: int = 90
     outbox_max_rows: int = 100000
+    outbox_max_pending: int = 100000
+    outbox_replay_max_days: int = 90
     # The watcher state file is bounded by both age and peer count.
     watcher_state_days: int = 30
     watcher_state_max_peers: int = 1000
@@ -489,6 +493,16 @@ class Config:
         check(
             _is_int(ret.outbox_max_rows) and 100 <= ret.outbox_max_rows <= 10_000_000,
             "retention.outbox_max_rows must be 100..10000000",
+        )
+        check(
+            _is_int(ret.outbox_max_pending)
+            and 1000 <= ret.outbox_max_pending <= 10_000_000,
+            "retention.outbox_max_pending must be 1000..10000000",
+        )
+        check(
+            _is_int(ret.outbox_replay_max_days)
+            and 1 <= ret.outbox_replay_max_days <= 3650,
+            "retention.outbox_replay_max_days must be 1..3650",
         )
         check(
             _is_int(ret.watcher_state_days) and 1 <= ret.watcher_state_days <= 3650,

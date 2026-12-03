@@ -487,6 +487,7 @@ def retention(config: Config) -> dict:
             delivered_days=config.retention.outbox_days,
             dead_days=config.retention.dead_letter_days,
             max_rows=config.retention.outbox_max_rows,
+            max_pending=config.retention.outbox_max_pending,
         )
     finally:
         outbox.close()
