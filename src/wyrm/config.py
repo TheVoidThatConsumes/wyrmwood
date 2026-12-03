@@ -851,10 +851,19 @@ class Config:
                         f"{label} must be a path without '..'",
                     )
             if vpn.enabled:
+                psk_road_warrior = bool(
+                    strong.psk_file
+                    and not strong.private_key_file
+                    and not strong.certificate_file
+                    and not strong.remote_gateway
+                    and not strong.eap_username
+                )
                 check(
-                    strong.remote_gateway is not None or strong.eap_username,
+                    strong.remote_gateway is not None
+                    or strong.eap_username
+                    or psk_road_warrior,
                     "vpn.strongswan.remote_gateway is required when enabled "
-                    "(or use eap_username for road-warrior mode)",
+                    "(or use eap_username / psk road-warrior mode)",
                 )
                 if strong.eap_username:
                     check(
@@ -882,10 +891,11 @@ class Config:
                             strong.eap_password_file,
                         )
                 else:
-                    check(
-                        bool(strong.local_ts) and bool(strong.remote_ts),
-                        "vpn.strongswan.local_ts and remote_ts are required when enabled",
-                    )
+                    if not psk_road_warrior:
+                        check(
+                            bool(strong.local_ts) and bool(strong.remote_ts),
+                            "vpn.strongswan.local_ts and remote_ts are required when enabled",
+                        )
                     check(
                         bool(strong.private_key_file) ^ bool(strong.psk_file),
                         "vpn.strongswan requires exactly one of private_key_file or psk_file",

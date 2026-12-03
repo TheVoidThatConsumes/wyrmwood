@@ -764,6 +764,13 @@ class StrongSwanProvider(VpnProvider):
             peers = self.store.list_peers()
         if strong.eap_username:
             return self._render_eap_road_warrior(strong)
+        if (
+            strong.psk_file
+            and not strong.private_key_file
+            and not strong.certificate_file
+            and not strong.remote_gateway
+        ):
+            return self._render_psk_road_warrior(strong)
         lines = [
             self.marker,
             "connections {",
@@ -882,20 +889,73 @@ class StrongSwanProvider(VpnProvider):
         ]
         return "\n".join(lines) + "\n"
 
-    def render_secrets(self, password: str) -> str:
-        """swanctl secrets conf for the EAP password (0600, wyrm-managed).
+    def _render_psk_road_warrior(self, strong: StrongSwanConfig) -> str:
+        """Connection for the built-in Android/iOS "IKEv2/IPsec PSK" client:
+        no certificates, no app — just server address + PSK + identifier."""
+        lines = [
+            self.marker,
+            "connections {",
+            f"    {strong.connection} {{",
+            "        version = 2",
+            "        remote_addrs = %any",
+            f"        proposals = {strong.ike_proposal}",
+            "        unique = replace",
+            "        mobike = yes",
+            "        dpd_delay = 30s",
+            "        local {",
+            f"            id = {strong.connection}",
+            "            auth = psk",
+            "        }",
+            "        remote {",
+            "            auth = psk",
+            "        }",
+            "        children {",
+            f"            {strong.connection} {{",
+            "                local_ts = dynamic",
+            "                remote_ts = dynamic",
+            f"                esp_proposals = {strong.esp_proposal}",
+            "                policies = no",
+            "                start_action = trap",
+            "            }",
+            "        }",
+            "    }",
+            "}",
+            "",
+            "pools {",
+            "    wyrm-road-warriors {",
+            f"        addrs = {strong.eap_pool}",
+            "    }",
+            "}",
+            "",
+            "authorities { }",
+            "",
+        ]
+        return "\n".join(lines) + "\n"
 
-        The password is read from the operator's 0600 file at apply time;
-        strongSwan requires it in its own config, so it is rendered here
-        with the same protections rather than embedded in wyrm.conf.
+    def render_secrets(self, password: str) -> str:
+        """swanctl secrets conf for EAP or PSK (0600, wyrm-managed).
+
+        For PSK the id is %any: every client sharing the pre-shared key
+        matches it (the built-in client's identifier field is arbitrary).
         """
         strong = self.config.vpn.strongswan
+        if strong.eap_username:
+            escaped = password.replace("\\", "\\\\").replace('"', '\\"')
+            return (
+                f"{self.marker}\n"
+                "secrets {\n"
+                "    eap-wyrm {\n"
+                f"        id = {strong.eap_username}\n"
+                f'        secret = "{escaped}"\n'
+                "    }\n"
+                "}\n"
+            )
         escaped = password.replace("\\", "\\\\").replace('"', '\\"')
         return (
             f"{self.marker}\n"
             "secrets {\n"
-            "    eap-wyrm {\n"
-            f"        id = {strong.eap_username}\n"
+            "    ike-wyrm {\n"
+            "        id = %any\n"
             f'        secret = "{escaped}"\n'
             "    }\n"
             "}\n"
@@ -1002,20 +1062,21 @@ class StrongSwanProvider(VpnProvider):
 
         secrets_path = self._secrets_path()
         had_secrets, secrets_backup = False, None
-        if cfg.strongswan.eap_username:
-            # strongSwan needs the EAP password in its own config; read the
-            # operator's 0600 file and render it into a wyrm-managed 0600
+        if cfg.strongswan.eap_username or cfg.strongswan.psk_file:
+            # strongSwan needs the EAP password / PSK in its own config; read
+            # the operator's 0600 file and render it into a wyrm-managed 0600
             # secrets conf (never into wyrm.conf itself).
+            secret_file = (
+                cfg.strongswan.eap_password_file
+                if cfg.strongswan.eap_username
+                else cfg.strongswan.psk_file
+            )
             try:
-                password = Path(cfg.strongswan.eap_password_file).read_text(
-                    encoding="utf-8"
-                ).strip()
+                secret = Path(secret_file).read_text(encoding="utf-8").strip()
             except OSError as exc:
-                raise VpnError(
-                    f"cannot read EAP password file: {exc}"
-                ) from exc
+                raise VpnError(f"cannot read secret file: {exc}") from exc
             had_secrets, secrets_backup = self._write_managed(
-                secrets_path, self.render_secrets(password)
+                secrets_path, self.render_secrets(secret)
             )
 
         rendered = self.render_config()

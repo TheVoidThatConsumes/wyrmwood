@@ -457,3 +457,42 @@ def test_eap_validation_requires_certificate_and_password(tmp_path):
     cfg.vpn.strongswan.eap_password_file = str(eap_pass)
     with pytest.raises(ValueError, match="certificate_file"):
         cfg.validate()
+
+
+def test_psk_road_warrior_render_and_secrets(tmp_path):
+    from wyrm.vpn import StrongSwanProvider
+
+    cfg, _ = make_strongswan(tmp_path)
+    psk = tmp_path / "wyrm.psk"
+    psk.write_text("shared-secret", encoding="ascii")
+    os.chmod(psk, 0o600)
+    cfg.vpn.strongswan.psk_file = str(psk)
+    cfg.vpn.strongswan.private_key_file = None
+    cfg.vpn.strongswan.certificate_file = None
+    cfg.vpn.strongswan.remote_gateway = None
+    cfg.vpn.strongswan.local_ts = []
+    cfg.vpn.strongswan.remote_ts = []
+
+    provider = StrongSwanProvider(cfg)
+    rendered = provider.render_config()
+    assert "auth = psk" in rendered
+    assert "remote_addrs = %any" in rendered
+    assert "mobike = yes" in rendered
+    assert "pools {" in rendered
+
+    secrets = provider.render_secrets("shared-secret")
+    assert "id = %any" in secrets
+    assert 'secret = "shared-secret"' in secrets
+
+
+def test_psk_road_warrior_validates_without_cert_or_ts(tmp_path):
+    cfg, _ = make_strongswan(tmp_path)
+    psk = tmp_path / "wyrm.psk"
+    psk.write_text("x", encoding="ascii")
+    os.chmod(psk, 0o600)
+    cfg.vpn.strongswan.psk_file = str(psk)
+    cfg.vpn.strongswan.private_key_file = None
+    cfg.vpn.strongswan.remote_gateway = None
+    cfg.vpn.strongswan.local_ts = []
+    cfg.vpn.strongswan.remote_ts = []
+    cfg.validate()  # must not raise

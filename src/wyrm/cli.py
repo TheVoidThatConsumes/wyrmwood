@@ -196,6 +196,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="EAP password file (a strong random one is generated if omitted)",
     )
+    veap.add_argument(
+        "--psk",
+        action="store_true",
+        help="PSK mode instead of EAP: no certificates, no username/password "
+        "— the built-in client needs only server address + PSK",
+    )
     vqr = vsub.add_parser(
         "qr",
         help="print a scannable WireGuard QR for a peer — the app configures itself",
@@ -610,6 +616,8 @@ def cmd_vpn(args) -> int:
         import secrets
         import socket as socket_module
 
+        from .vpn import lan_ip
+
         if not is_root():
             print("wyrm: enable-ikev2 requires root", file=sys.stderr)
             return 2
@@ -618,6 +626,41 @@ def cmd_vpn(args) -> int:
         swan_dir = Path(strong.config_dir)
         private_dir = swan_dir.parent / "private"
         x509_dir = swan_dir.parent / "x509"
+
+        if args.psk:
+            if args.cert or args.password_file:
+                print("wyrm: --psk cannot be combined with --cert/--password-file", file=sys.stderr)
+                return 2
+            private_dir.mkdir(parents=True, exist_ok=True)
+            os.chmod(private_dir, 0o700)
+            psk_file = private_dir / "wyrm.psk"
+            generated_psk = secrets.token_urlsafe(24)
+            fd = os.open(psk_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="ascii") as fh:
+                fh.write(generated_psk + "\n")
+            os.chmod(psk_file, 0o600)
+
+            config.vpn.provider = "strongswan"
+            config.vpn.enabled = True
+            strong.eap_username = None
+            strong.eap_password_file = None
+            strong.certificate_file = None
+            strong.private_key_file = None
+            strong.psk_file = str(psk_file)
+            strong.remote_gateway = None
+            config.save(args.config)
+
+            print("wyrm: built-in VPN (IKEv2 PSK) configured — no certs, no app")
+            print(f"  server:  this host ({lan_ip()} or your LAN IP)")
+            print(f"  PSK:     {generated_psk}  (stored 0600 in {psk_file})")
+            print("  tablet/phone: Settings > VPN > + > IKEv2/IPsec PSK")
+            print("    server address: this PC's LAN IP")
+            print("    PSK: the value above")
+            print("    identifier: anything (e.g. tablet)")
+            if not which("swanctl"):
+                print("  install strongSwan first (installer flag --with-ikev2), then:")
+            print("  sudo wyrm vpn apply")
+            return 0
 
         if args.password_file:
             password_file = Path(args.password_file)

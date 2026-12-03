@@ -218,6 +218,7 @@ def test_vpn_enable_ikev2_one_shot(tmp_path, monkeypatch):
             username="phone",
             cert=str(cert),
             password_file=str(passfile),
+            psk=False,
         )
     )
     assert rc == 0
