@@ -210,6 +210,7 @@ class HandshakeWatcher:
             allowed_ips=allowed,
             reason=reason,
             auth_scope=auth_scope,
+            sensor_id=self.config.outputs.sensor_id,
         )
 
     def poll(self, dump: dict[str, dict] | None = None, now: int | None = None) -> list[dict]:

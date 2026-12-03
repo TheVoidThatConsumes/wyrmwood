@@ -55,15 +55,30 @@ def test_alert_envelope_entities_and_source():
     alert = make_alert()
     ev = alert_envelope(alert, "sensor-1")
     assert ev["schema_version"] == 1
-    assert ev["id"] == alert.id
+    assert ev["id"].startswith("wyrm-ids:")
     assert ev["source"] == SOURCE_IDS
     assert ev["event_type"] == "alert"
     assert ev["host"] == "sensor-1"
+    assert ev["sensor_id"] is None
     assert ev["entities"]["mac"] == "aa:aa:aa:aa:aa:aa"
     assert ev["entities"]["bssid"] == "bb:bb:bb:bb:bb:bb"
     assert set(ev["entities"]) == set(ENTITY_FIELDS)
     assert ev["data"]["alert"]["signature"] == "WYRM DEAUTH_FLOOD"
     assert ev["data"]["alert"]["severity_label"] == "HIGH"
+
+
+def test_alert_envelope_ids_are_sensor_scoped():
+    """Ocelli enterprise requirement: the same event on two sensors must
+    never collide in per-tenant dedupe."""
+    alert = make_alert()
+    a = alert_envelope(alert, "sensor-a")
+    b = alert_envelope(alert, "sensor-b")
+    assert a["id"] != b["id"]
+
+    # A stable sensor_id also participates in the identity.
+    c = alert_envelope(alert, "sensor-b", sensor_id="sensor-edge-01")
+    assert c["sensor_id"] == "sensor-edge-01"
+    assert c["id"] != b["id"]
 
 
 def test_legacy_source_gets_its_own_id_namespace():
@@ -253,3 +268,40 @@ def test_honeypot_event_is_stable_and_rejects_secret_fields():
         bad["data"]["honeypot"][field] = "do-not-send"
         with pytest.raises(ValueError, match="forbidden honeypot"):
             validate_honeypot_event(bad)
+
+
+def test_producer_events_carry_sensor_id():
+    from wyrm.contracts import health_event, honeypot_event, vpn_event
+
+    health = health_event(
+        host="sensor-1",
+        timestamp="2026-12-03T18:00:00Z",
+        interval_start="2026-12-03T18:00:00Z",
+        status="ok",
+        health={},
+        sensor_id="sensor-edge-01",
+    )
+    assert health["sensor_id"] == "sensor-edge-01"
+
+    vpn = vpn_event(
+        host="sensor-1",
+        timestamp="2026-12-03T18:00:00Z",
+        event="peer_connected",
+        sensor_id="sensor-edge-01",
+    )
+    assert vpn["sensor_id"] == "sensor-edge-01"
+
+    hp = honeypot_event(
+        host="sensor-1",
+        timestamp="2026-12-03T18:00:00Z",
+        listener="ssh",
+        service="ssh",
+        port=2222,
+        protocol="tcp",
+        outcome="connected",
+        peer_ip="127.0.0.1",
+        peer_port=50000,
+        connection_id="conn-1",
+        sensor_id="sensor-edge-01",
+    )
+    assert hp["sensor_id"] == "sensor-edge-01"

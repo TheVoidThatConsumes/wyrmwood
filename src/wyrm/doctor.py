@@ -276,14 +276,13 @@ def _check_services(config: Config) -> list[Check]:
                 )
             )
         else:
+            children_names = ["capture", "detector", "outbox"]
+            if config.mirror.enabled:
+                children_names.append("mirror")
             children = ", ".join(
-                f"{name}={states.get(name, 'unknown')}"
-                for name in ("capture", "detector", "outbox")
+                f"{name}={states.get(name, 'unknown')}" for name in children_names
             )
-            ok = all(
-                states.get(name) == "active"
-                for name in ("capture", "detector", "outbox")
-            )
+            ok = all(states.get(name) == "active" for name in children_names)
             checks.append(
                 Check(
                     "wyrmd children",
@@ -951,6 +950,79 @@ def _check_alerts(config: Config) -> Check:
         return Check("alerts", "WARN", "could not parse last alert", "")
 
 
+def _check_mirror(config: Config) -> Check:
+    """AP mirror-port / SPAN capture health (only when enabled)."""
+    from .system import mirror_status
+
+    if not config.mirror.enabled:
+        return Check("mirror", "PASS", "disabled (mirror.enabled=false)")
+    data = mirror_status(config)
+    if not data["present"]:
+        return Check(
+            "mirror",
+            "FAIL",
+            f"{data['interface']} not present",
+            "plug in the mirror NIC and check the SPAN port",
+        )
+    if not data["promisc"]:
+        return Check(
+            "mirror",
+            "FAIL",
+            f"{data['interface']} is not promiscuous",
+            "sudo ip link set dev " + data["interface"] + " promisc on",
+        )
+    if data["newest_age_s"] is None:
+        return Check(
+            "mirror",
+            "FAIL",
+            "no mirror pcaps yet (SPAN port configured? link up?)",
+            "check the switch/AP mirror configuration",
+        )
+    if data["newest_age_s"] > max(config.mirror.rotate_seconds * 2, 120):
+        return Check(
+            "mirror",
+            "FAIL",
+            f"newest mirror pcap is {human_age(data['newest_age_s'])} old",
+            "check wyrmd mirror child and the mirror link",
+        )
+    drops = data["drops_kernel_total"] + data["drops_interface_total"]
+    detail = (
+        f"{data['pcaps']} pcaps, {data['bytes'] / 1024 / 1024:.1f} MiB, "
+        f"{human_age(data['newest_age_s'])}, {drops} drops"
+    )
+    if drops > 0:
+        return Check(
+            "mirror",
+            "WARN",
+            detail + " (capture drops — check ring size/SPAN oversubscription)",
+            "tune AF_PACKET/buffer sizes or reduce mirrored ports",
+        )
+    return Check("mirror", "PASS", detail)
+
+
+def _check_time_sync() -> Check:
+    """Ocelli enterprise requirement: event-time stamps need NTP/PTP."""
+    if not which("timedatectl"):
+        return Check(
+            "time sync", "WARN", "timedatectl not available; verify NTP manually", ""
+        )
+    try:
+        proc = run(["timedatectl", "show", "-p", "NTPSynchronized"])
+        value = (proc.stdout.strip().split("=", 1)[-1] if proc.stdout else "").strip()
+    except Exception as exc:
+        return Check("time sync", "WARN", str(exc), "")
+    if value == "yes":
+        return Check("time sync", "PASS", "NTP synchronized")
+    if value == "no":
+        return Check(
+            "time sync",
+            "FAIL",
+            "NTP not synchronized",
+            "enable systemd-timesyncd or chrony",
+        )
+    return Check("time sync", "WARN", f"unknown ({value or 'empty'})", "")
+
+
 def run_doctor(config: Config, config_path: str) -> list[Check]:
     checks: list[Check] = [
         _check_config(config, config_path),
@@ -968,6 +1040,8 @@ def run_doctor(config: Config, config_path: str) -> list[Check]:
     checks.extend(_check_vpn(config))
     checks.extend(_check_honeypot(config))
     checks.append(_check_capture(config))
+    checks.append(_check_mirror(config))
+    checks.append(_check_time_sync())
     checks.append(_check_alerts(config))
     checks.append(_check_outbox(config))
     checks.append(_check_sinks(config))

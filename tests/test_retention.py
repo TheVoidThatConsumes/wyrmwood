@@ -154,7 +154,7 @@ def test_retention_includes_outbox_and_watcher(tmp_path):
     )
     (tmp_path / "spool").mkdir()
     result = retention(cfg)
-    assert set(result) == {"pcaps_removed", "alerts_removed", "outbox", "watcher", "devices"}
+    assert set(result) == {"pcaps_removed", "mirror_pcaps_removed", "alerts_removed", "outbox", "watcher", "devices"}
     assert result["outbox"]["remaining_terminal"] == 0
     assert result["watcher"]["removed"] == 0
     assert (tmp_path / "state" / "outbox.db").exists()

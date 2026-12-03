@@ -80,20 +80,30 @@ def _base_argv(config_path: str | os.PathLike[str], *, python: str | None = None
 
 
 def default_components(
-    config_path: str | os.PathLike[str], *, python: str | None = None
+    config_path: str | os.PathLike[str],
+    *,
+    python: str | None = None,
+    config=None,
 ) -> tuple[Component, ...]:
     """Return the approved M7.0 workers, in start order.
 
     Outbox is first so delivery is available before the detector produces
     work. Capture is last so a monitor-mode failure cannot delay the local
-    pipeline. VPN, honeypot, and retention are intentionally absent.
+    pipeline. VPN, honeypot, and retention are intentionally absent. When
+    mirror.enabled is set, the AP mirror-port / SPAN capture runs as an
+    additional supervised child.
     """
     base = _base_argv(config_path, python=python)
-    return (
+    components: list[Component] = [
         Component("outbox", base + ("outbox", "run", "--interval", "2")),
         Component("detector", base + ("watchdog", "--interval", "2")),
         Component("capture", base + ("capture",)),
-    )
+    ]
+    if config is not None and config.mirror.enabled:
+        components.append(
+            Component("mirror", base + ("mirror", "capture"), restart=True)
+        )
+    return tuple(components)
 
 
 def health_argv(
@@ -146,7 +156,9 @@ class Supervisor:
         self.config = config
         self.config_path = str(config_path)
         self.components = tuple(
-            components if components is not None else default_components(config_path)
+            components
+            if components is not None
+            else default_components(config_path, config=self.config)
         )
         self.health_command = (
             tuple(health_command)

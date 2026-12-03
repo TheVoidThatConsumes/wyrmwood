@@ -22,6 +22,7 @@ from .contracts import (
 )
 from .honeypot import collect_honeypot_health
 from .outbox import Outbox
+from .system import mirror_status
 from .util import run, which
 from .vpn import collect_vpn_health
 from .wyrmd import component_states as daemon_component_states
@@ -186,6 +187,7 @@ def collect_health(config: Config) -> dict:
     spool = _spool_state(config)
     capture_stats = _capture_stats(config)
     done_stats = _done_stats(config)
+    mirror_state = mirror_status(config)
     vpn_state = collect_vpn_health(config)
     honeypot_state = collect_honeypot_health(config)
 
@@ -240,6 +242,22 @@ def collect_health(config: Config) -> dict:
         status = "degraded" if status == "ok" else status
         severity = "warning" if severity == "info" else severity
         reasons.append("honeypot down")
+    if mirror_state["enabled"]:
+        mirror_stale = (
+            mirror_state["newest_age_s"] is None
+            or mirror_state["newest_age_s"] > max(config.mirror.rotate_seconds * 2, 120)
+        )
+        if not mirror_state["present"]:
+            status, severity = "critical", "critical"
+            reasons.append(f"mirror interface {mirror_state['interface']} missing")
+        elif not mirror_state["promisc"]:
+            status = "degraded" if status == "ok" else status
+            severity = "warning" if severity == "info" else severity
+            reasons.append("mirror interface not promiscuous")
+        elif mirror_stale:
+            status = "degraded" if status == "ok" else status
+            severity = "warning" if severity == "info" else severity
+            reasons.append("mirror capture stale")
     if sink["blocked"]:
         status, severity = "critical", "critical"
         reasons.append("outbox blocked")
@@ -273,6 +291,7 @@ def collect_health(config: Config) -> dict:
         },
         "vpn": vpn_state,
         "honeypot": honeypot_state,
+        "mirror": mirror_state,
         "disk": {
             "free_bytes": free_bytes,
             "free_pct": free_pct,
@@ -307,6 +326,7 @@ def build_health_event(config: Config, now: datetime | None = None) -> dict:
         health=result["health"],
         heartbeat_interval_s=HEALTH_INTERVAL_SECONDS,
         stale_after_seconds=HEALTH_STALE_AFTER_SECONDS,
+        sensor_id=config.outputs.sensor_id,
     )
 
 

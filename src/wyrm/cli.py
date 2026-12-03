@@ -226,6 +226,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true")
     p.add_argument("--mac", default=None, help="show one device by MAC")
 
+    p = sub.add_parser("mirror", help="AP mirror-port / SPAN capture (full L7)")
+    _add_config(p)
+    msub = p.add_subparsers(dest="action", required=True)
+    mstatus = msub.add_parser("status", help="show mirror capture status")
+    _add_config(mstatus)
+    mstatus.add_argument("--json", action="store_true")
+    mcapture = msub.add_parser("capture", help="run the mirror capture loop")
+    _add_config(mcapture)
+    mcheck = msub.add_parser("check", help="verify the mirror feed")
+    _add_config(mcheck)
+    mcheck.add_argument("--json", action="store_true")
+
     p = sub.add_parser("upgrade", help="migrate config to the current schema")
     _add_config(p)
     p.add_argument("--check", action="store_true")
@@ -371,6 +383,7 @@ def cmd_retention(args) -> int:
     watcher = result["watcher"]
     print(
         f"removed {result['pcaps_removed']} pcap/done file(s), "
+        f"{result['mirror_pcaps_removed']} mirror pcap(s), "
         f"{result['alerts_removed']} alert(s)"
     )
     print(
@@ -451,6 +464,7 @@ def _queue_vpn_event(
         peer=peer,
         public_key=public_key,
         reason=reason,
+        sensor_id=config.outputs.sensor_id,
     )
     outbox = Outbox.from_config(config)
     try:
@@ -956,6 +970,50 @@ def cmd_devices(args) -> int:
     return 0
 
 
+def cmd_mirror(args) -> int:
+    from .system import mirror_capture_exec, mirror_status
+
+    config = _load(args)
+    if args.action == "capture":
+        return mirror_capture_exec(config)
+    data = mirror_status(config)
+    if args.action == "status":
+        if args.json:
+            print(json.dumps(data, indent=2, sort_keys=True))
+        else:
+            if not data["enabled"]:
+                print("mirror: disabled (mirror.enabled=false)")
+            else:
+                print(
+                    f"mirror: {data['interface']} "
+                    f"{'present' if data['present'] else 'MISSING'}"
+                    + (", promisc" if data["promisc"] else ", NOT PROMISC")
+                )
+                print(
+                    f"pcaps={data['pcaps']} bytes={data['bytes'] / 1024 / 1024:.1f} MiB "
+                    f"newest_age_s={data['newest_age_s']} "
+                    f"drops={data['drops_kernel_total'] + data['drops_interface_total']} "
+                    f"restarts={data['restarts']}"
+                )
+        return 0
+    # check
+    healthy = bool(
+        data["enabled"]
+        and data["present"]
+        and data["promisc"]
+        and data["newest_age_s"] is not None
+        and data["newest_age_s"] <= max(config.mirror.rotate_seconds * 2, 120)
+    )
+    verdict = "OK" if healthy else "FAIL"
+    if args.json:
+        print(json.dumps({**data, "verdict": verdict}, indent=2, sort_keys=True))
+    else:
+        print(f"mirror check: {verdict}")
+        for key in ("interface", "present", "promisc", "newest_age_s"):
+            print(f"  {key}: {data[key]}")
+    return 0 if healthy else 1
+
+
 def cmd_upgrade(args) -> int:
     from .upgrade import rollback_config, upgrade_config
 
@@ -1094,6 +1152,8 @@ def dispatch(args) -> int:
         return cmd_location(args)
     if args.command == "devices":
         return cmd_devices(args)
+    if args.command == "mirror":
+        return cmd_mirror(args)
     if args.command == "upgrade":
         return cmd_upgrade(args)
     if args.command == "test":

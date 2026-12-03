@@ -104,9 +104,20 @@ def _cfg(tmp_path) -> Config:
 
 
 def _enqueue_one(outbox, cfg, timestamp="2026-12-02T14:00:00Z") -> str:
+    import socket
+
+    from wyrm.contracts import alert_envelope
+
     alert = make_alert(timestamp=timestamp)
+    host = cfg.outputs.ocelli_host or socket.gethostname()
+    envelope = alert_envelope(
+        alert,
+        host,
+        source=cfg.outputs.ocelli_source or "wyrm-ids",
+        sensor_id=cfg.outputs.sensor_id,
+    )
     outbox.enqueue([alert], cfg)
-    return alert.id
+    return envelope["id"]
 
 
 def test_parse_retry_after_seconds():

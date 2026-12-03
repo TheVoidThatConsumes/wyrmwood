@@ -207,7 +207,10 @@ class Outbox:
     def enqueue(self, alerts: Iterable, config: Config, *, replay: bool = False) -> int:
         host = config.outputs.ocelli_host or socket.gethostname()
         source = config.outputs.ocelli_source or SOURCE_IDS
-        rows = [alert_envelope(a, host, source=source) for a in alerts]
+        sensor_id = config.outputs.sensor_id
+        rows = [
+            alert_envelope(a, host, source=source, sensor_id=sensor_id) for a in alerts
+        ]
         return self.enqueue_events(rows, config, replay=replay)
 
     def stats(self) -> dict:

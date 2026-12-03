@@ -236,10 +236,18 @@ def _alert_data(alert) -> dict[str, Any]:
     }
 
 
-def alert_envelope(alert, host: str, source: str | None = None) -> dict[str, Any]:
-    """Ocelli envelope for one IDS alert."""
+def alert_envelope(alert, host: str, source: str | None = None, sensor_id: str | None = None) -> dict[str, Any]:
+    """Ocelli envelope for one IDS alert.
+
+    The event id includes host (and sensor_id when set) so the same semantic
+    event observed by two sensors never collides in Ocelli's per-tenant
+    dedupe (Ocelli enterprise-topology requirement).
+    """
     source = source or getattr(alert, "source", SOURCE_IDS)
-    event_id = alert.id if source == getattr(alert, "source", SOURCE_IDS) else alert_event_id(alert, source)
+    identity = {**alert_identity(alert), "host": host}
+    if sensor_id:
+        identity["sensor_id"] = sensor_id
+    event_id = stable_id(source, "alert", identity)
     return {
         "schema_version": SCHEMA_VERSION,
         "id": event_id,
@@ -247,6 +255,7 @@ def alert_envelope(alert, host: str, source: str | None = None) -> dict[str, Any
         "event_type": "alert",
         "timestamp": alert.timestamp,
         "host": host,
+        "sensor_id": sensor_id,
         "severity": alert.severity,
         "entities": {
             "user": None,
@@ -270,15 +279,15 @@ def health_event(
     severity: str = "info",
     heartbeat_interval_s: int = HEALTH_INTERVAL_SECONDS,
     stale_after_seconds: int = HEALTH_STALE_AFTER_SECONDS,
+    sensor_id: str | None = None,
 ) -> dict[str, Any]:
     """Heartbeat envelope. Ocelli requires data.status; details live in data.health."""
     if not isinstance(status, str) or not status:
         raise ValueError("health status must be a non-empty string")
-    event_id = stable_id(
-        SOURCE_HEALTH,
-        "health",
-        {"host": host, "interval_start": interval_start},
-    )
+    identity = {"host": host, "interval_start": interval_start}
+    if sensor_id:
+        identity["sensor_id"] = sensor_id
+    event_id = stable_id(SOURCE_HEALTH, "health", identity)
     health = {
         "heartbeat_interval_s": heartbeat_interval_s,
         "stale_after_seconds": stale_after_seconds,
@@ -291,6 +300,7 @@ def health_event(
         "event_type": "health",
         "timestamp": timestamp,
         "host": host,
+        "sensor_id": sensor_id,
         "severity": severity,
         "entities": {field: None for field in ENTITY_FIELDS},
         "data": {"status": status, "health": health},
@@ -313,6 +323,7 @@ def rf_event(
     signal_dbm: int | None = None,
     noise_dbm: int | None = None,
     reason: str | None = None,
+    sensor_id: str | None = None,
 ) -> dict[str, Any]:
     """Ocelli envelope for one aggregate-only RF anomaly observation."""
     if event not in RF_EVENTS:
@@ -361,6 +372,8 @@ def rf_event(
         "window_start": window_start,
         "window_seconds": window_seconds,
     }
+    if sensor_id:
+        identity["sensor_id"] = sensor_id
     return {
         "schema_version": SCHEMA_VERSION,
         "id": stable_id(SOURCE_RF, "alert", identity),
@@ -368,6 +381,7 @@ def rf_event(
         "event_type": "alert",
         "timestamp": timestamp,
         "host": host,
+        "sensor_id": sensor_id,
         "severity": level,
         "entities": {field: None for field in ENTITY_FIELDS},
         "data": {
@@ -429,6 +443,7 @@ def vpn_event(
     remote_gateway: str | None = None,
     initiator: bool | None = None,
     severity: str | None = None,
+    sensor_id: str | None = None,
 ) -> dict[str, Any]:
     """Ocelli envelope for one WireGuard lifecycle/auth event.
 
@@ -472,6 +487,8 @@ def vpn_event(
         "public_key_fingerprint": fingerprint,
         "session_id": session_id,
     }
+    if sensor_id:
+        identity["sensor_id"] = sensor_id
     if provider != "wireguard":
         identity.update(
             {
@@ -491,6 +508,7 @@ def vpn_event(
         "event_type": "alert",
         "timestamp": timestamp,
         "host": host,
+        "sensor_id": sensor_id,
         "severity": level,
         "entities": {
             "user": None,
@@ -609,6 +627,7 @@ def honeypot_event(
     bytes_out: int = 0,
     reason: str | None = None,
     throttled_count: int | None = None,
+    sensor_id: str | None = None,
 ) -> dict[str, Any]:
     """Ocelli envelope for one passive honeypot observation.
 
@@ -664,6 +683,8 @@ def honeypot_event(
         "connection_id": connection_id,
         "timestamp": timestamp,
     }
+    if sensor_id:
+        identity["sensor_id"] = sensor_id
     data_honeypot: dict[str, Any] = {
         "listener": listener,
         "service": service,
@@ -688,6 +709,7 @@ def honeypot_event(
         "event_type": "alert",
         "timestamp": timestamp,
         "host": host,
+        "sensor_id": sensor_id,
         "severity": level,
         "entities": {
             "user": None,

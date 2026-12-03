@@ -367,3 +367,17 @@ def test_status_command_reports_not_running(tmp_path, capsys):
     cfg.save(config_path)
     assert wyrmd_main(["--config", str(config_path), "status", "--json"]) == 1
     assert json.loads(capsys.readouterr().out) == {"status": "not-running"}
+
+
+def test_default_components_include_mirror_when_enabled(tmp_path):
+    from wyrm.config import Config
+    from wyrm.wyrmd import default_components
+
+    cfg = Config()
+    names = [c.name for c in default_components(str(tmp_path / "c.json"), config=cfg)]
+    assert names == ["outbox", "detector", "capture"]
+
+    cfg.mirror.enabled = True
+    cfg.mirror.interface = "eth1"
+    names = [c.name for c in default_components(str(tmp_path / "c.json"), config=cfg)]
+    assert names == ["outbox", "detector", "capture", "mirror"]

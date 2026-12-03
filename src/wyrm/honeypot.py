@@ -343,6 +343,7 @@ class HoneypotServer:
             bytes_out=bytes_out,
             reason=reason,
             throttled_count=throttled_count,
+            sensor_id=self.config.outputs.sensor_id,
         )
         try:
             self.event_sink(event)

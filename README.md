@@ -161,6 +161,7 @@ wyrm honeypot        opt-in passive SSH/generic TCP listeners
 wyrm upgrade         migrate config schema (--check, --rollback)
 wyrm location       multi-sensor trilateration (export/solve)
 wyrm devices        inspect the device-timeline store
+wyrm mirror         AP mirror-port / SPAN capture (status/capture/check)
 wyrm start|stop|restart
 ```
 
@@ -287,6 +288,14 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "path_loss_n": 2.5,
     "sensors": []
   },
+  "mirror": {
+    "enabled": false,
+    "interface": "",
+    "spool_dir": "/var/lib/wyrm/mirror",
+    "rotate_seconds": 300,
+    "settle_seconds": 8,
+    "snaplen": 0
+  },
   "outputs": {
     "eve_file": null,
     "webhook_url": null,
@@ -294,7 +303,8 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "elastic_url": null,
     "ocelli_url": null,
     "ocelli_token": null,
-    "ocelli_verify_tls": true
+    "ocelli_verify_tls": true,
+    "sensor_id": null
   }
 }
 ```
@@ -337,6 +347,7 @@ sudo wyrm doctor
 | `retention.watcher_state_max_peers` | 1000 | watcher state entries |
 | `retention.devices_days` | 30 | device-timeline entries unseen for this long |
 | `retention.devices_max` | 10000 | device-timeline store size cap |
+| `retention.mirror_days` | 7 | AP mirror-port / SPAN pcaps |
 
 Pending/inflight outbox rows are never pruned by age, but a stuck sink can
 never fill the disk: the pending cap promotes the oldest pending rows to dead
@@ -556,6 +567,44 @@ Sensors with a GPS can record `lat`/`lon` in their `location.sensors` entry
 `wyrm devices` lists the device-timeline store — per-MAC SSIDs, channels,
 vendor, PMF state, signal baseline and activity counters (frames, probes,
 assocs, beacons, deauth/disassoc sent/received).
+
+## Enterprise: AP mirror-port / SPAN capture (full L7)
+
+Wyrmwood owns the sensor planes; Ocelli owns the platform planes (see
+[`docs/ocelli-enterprise-response-2026-12-03.md`](docs/ocelli-enterprise-response-2026-12-03.md)
+for the five-plane split). The mirror path captures a mirrored Ethernet feed
+— AP mirror port or switch SPAN — to a separate spool that the 802.11
+detector never parses:
+
+```json
+"mirror": {
+  "enabled": true,
+  "interface": "eth1",
+  "spool_dir": "/var/lib/wyrm/mirror",
+  "rotate_seconds": 300
+}
+```
+
+```bash
+sudo wyrm config set mirror.enabled true
+sudo wyrm config set mirror.interface eth1
+sudo systemctl restart wyrmd.service   # supervises mirror capture as a child
+wyrm mirror check                      # verify the feed end to end
+wyrm mirror status --json
+```
+
+The mirror NIC must have **no IP, no default route, no DHCP/IPv6 RA, no
+bridge**, and be unmanaged by NetworkManager; promiscuous mode is applied by
+the supervisor. Suricata remains the recommended live L7 detector on the
+same mirror NIC (separate instance from any endpoint wlan0 instance, with
+AF_PACKET rings and drop counters); Wyrmwood owns mirror capture, health,
+retention and supervision. Enterprise deployments set
+`outputs.sensor_id` (a stable name like `sensor-core-span` or
+`sensor-wifi-01` — never an IP, never one label for two capture roles),
+keep NTP synchronised (doctor checks it), and rely on the host-aware stable
+IDs so two sensors never collide in Ocelli's dedupe. Edge/lab co-location is
+supported; the dedicated-sensor + separate-Ocelli split is the airtight
+model.
 
 ## Why not Suricata for this?
 

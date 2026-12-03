@@ -327,6 +327,7 @@ def process_pcap(
                             signal_dbm=window.signal_dbm,
                             noise_dbm=window.noise_dbm,
                             reason=decision["reason"],
+                            sensor_id=config.outputs.sensor_id,
                         )
                     )
                     state["last_events"][last_key] = window.start

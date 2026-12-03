@@ -188,6 +188,8 @@ class RetentionConfig:
     # The device-timeline store is bounded by age and device count.
     devices_days: int = 30
     devices_max: int = 10000
+    # Mirror (AP mirror-port / SPAN) pcaps, separate from the radio spool.
+    mirror_days: int = 7
 
 
 @dataclass
@@ -212,6 +214,10 @@ class OutputConfig:
     ocelli_cert: str | None = None
     ocelli_key: str | None = None
     ocelli_host: str | None = None
+    # Stable sensor identity for enterprise multi-sensor deployments
+    # (Ocelli requirement): a name like sensor-wifi-01, never an IP, and
+    # never the same label for two capture roles on one box.
+    sensor_id: str | None = None
 
 
 @dataclass
@@ -279,6 +285,24 @@ class LocationConfig:
 
 
 @dataclass
+class MirrorConfig:
+    """AP mirror-port / SPAN capture (full L7 visibility, opt-in).
+
+    When enabled, the supervisor captures the mirrored Ethernet feed to a
+    separate spool (never parsed by the 802.11 detector). Suricata remains
+    the recommended live detector on the same interface; Wyrmwood owns
+    capture, health, retention and supervision of the mirror path.
+    """
+
+    enabled: bool = False
+    interface: str = ""
+    spool_dir: str = "/var/lib/wyrm/mirror"
+    rotate_seconds: int = 300
+    settle_seconds: int = 8
+    snaplen: int = 0
+
+
+@dataclass
 class Config:
     schema_version: int = CONFIG_SCHEMA_VERSION
     interface: str = "wlan1"
@@ -295,6 +319,7 @@ class Config:
     vpn: VpnConfig = field(default_factory=VpnConfig)
     honeypot: HoneypotConfig = field(default_factory=HoneypotConfig)
     location: LocationConfig = field(default_factory=LocationConfig)
+    mirror: MirrorConfig = field(default_factory=MirrorConfig)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Config":
@@ -383,6 +408,7 @@ class Config:
                 "vpn",
                 "honeypot",
                 "location",
+                "mirror",
             }
         }
         hp_data = data.get("honeypot", {})
@@ -434,6 +460,7 @@ class Config:
             vpn=vpn,
             honeypot=honeypot,
             location=LocationConfig(**_known(LocationConfig, data.get("location", {}))),
+            mirror=MirrorConfig(**_known(MirrorConfig, data.get("mirror", {}))),
         )
 
     def validate(self) -> None:
@@ -620,6 +647,10 @@ class Config:
         check(_is_int(ret.pcap_days) and 0 <= ret.pcap_days <= 3650, "retention.pcap_days must be 0..3650")
         check(_is_int(ret.alert_days) and 0 <= ret.alert_days <= 3650, "retention.alert_days must be 0..3650")
         check(
+            _is_int(ret.mirror_days) and 0 <= ret.mirror_days <= 3650,
+            "retention.mirror_days must be 0..3650",
+        )
+        check(
             _is_int(ret.outbox_days) and 1 <= ret.outbox_days <= 3650,
             "retention.outbox_days must be 1..3650",
         )
@@ -693,9 +724,14 @@ class Config:
             bool(out.ocelli_cert) == bool(out.ocelli_key),
             "outputs.ocelli_cert and outputs.ocelli_key must be set together",
         )
-        for name in ("ocelli_token", "ocelli_ca", "ocelli_cert", "ocelli_key", "ocelli_host"):
+        for name in ("ocelli_token", "ocelli_ca", "ocelli_cert", "ocelli_key", "ocelli_host", "sensor_id"):
             value = getattr(out, name)
             check(value is None or isinstance(value, str), f"outputs.{name} must be a string or null")
+        check(
+            out.sensor_id is None
+            or bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", out.sensor_id)),
+            "outputs.sensor_id must be a stable name: letters, digits, dot, underscore, dash (not an IP)",
+        )
         check(
             out.elastic_api_key is None or isinstance(out.elastic_api_key, str),
             "outputs.elastic_api_key must be a string or null",
@@ -996,6 +1032,34 @@ class Config:
                 sensor.get("lon") is None or _is_number(sensor.get("lon")),
                 f"{label}.lon must be a number or null",
             )
+
+        mirror = self.mirror
+        check(isinstance(mirror.enabled, bool), "mirror.enabled must be boolean")
+        check(
+            isinstance(mirror.interface, str)
+            and (mirror.interface == "" or bool(_IFACE_RE.fullmatch(mirror.interface))),
+            f"mirror.interface must match {_IFACE_RE.pattern} or be empty",
+        )
+        if mirror.enabled:
+            check(bool(mirror.interface), "mirror.enabled requires mirror.interface")
+            radio_ifaces = {self.interface} | set(self.capture.interfaces)
+            check(
+                mirror.interface not in radio_ifaces,
+                "mirror.interface must not be a radio capture interface",
+            )
+        check(isinstance(mirror.spool_dir, str) and bool(mirror.spool_dir), "mirror.spool_dir is required")
+        check(
+            _is_int(mirror.rotate_seconds) and 1 <= mirror.rotate_seconds <= 86400,
+            "mirror.rotate_seconds must be 1..86400",
+        )
+        check(
+            _is_int(mirror.settle_seconds) and 0 <= mirror.settle_seconds <= 3600,
+            "mirror.settle_seconds must be 0..3600",
+        )
+        check(
+            _is_int(mirror.snaplen) and 0 <= mirror.snaplen <= 65535,
+            "mirror.snaplen must be 0..65535",
+        )
 
         if errors:
             raise ValueError("invalid config: " + "; ".join(errors))

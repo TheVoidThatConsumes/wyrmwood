@@ -1,4 +1,5 @@
 from __future__ import annotations
+import pytest
 
 import stat
 
@@ -104,3 +105,40 @@ def test_record_capture_stats_accumulates_and_is_private(tmp_path):
     assert data["wlan2"]["restarts"] == 1
     mode = stat.S_IMODE((tmp_path / "capture-stats.json").stat().st_mode)
     assert mode & 0o077 == 0
+
+
+def test_mirror_capture_cmd():
+    cfg = Config(interface="wlan1")
+    cfg.mirror.enabled = True
+    cfg.mirror.interface = "eth1"
+    from wyrm.system import mirror_capture_cmd
+
+    cmd = mirror_capture_cmd(cfg)
+    text = " ".join(cmd)
+    assert "-i eth1" in text
+    assert "-G 300" in text
+    assert "mirror-eth1-%Y%m%d-%H%M%S.pcap" in text
+    assert "IEEE802_11_RADIO" not in text
+
+
+def test_mirror_status_disabled():
+    cfg = Config()
+    from wyrm.system import mirror_status
+
+    data = mirror_status(cfg)
+    assert data["enabled"] is False
+
+
+def test_mirror_config_requires_interface_when_enabled():
+    cfg = Config()
+    cfg.mirror.enabled = True
+    with pytest.raises(ValueError, match="mirror.enabled requires mirror.interface"):
+        cfg.validate()
+
+
+def test_mirror_interface_must_not_be_radio_interface():
+    cfg = Config(interface="wlan1")
+    cfg.mirror.enabled = True
+    cfg.mirror.interface = "wlan1"
+    with pytest.raises(ValueError, match="radio capture interface"):
+        cfg.validate()

@@ -312,6 +312,126 @@ def capture_exec(config: Config) -> int:
     return 0
 
 
+def mirror_capture_cmd(config: Config) -> list[str]:
+    """tcpdump command for the AP mirror-port / SPAN feed (Ethernet)."""
+    tcpdump = which("tcpdump") or "tcpdump"
+    pattern = str(
+        Path(config.mirror.spool_dir)
+        / f"mirror-{config.mirror.interface}-%Y%m%d-%H%M%S.pcap"
+    )
+    return [
+        tcpdump,
+        "-i",
+        config.mirror.interface,
+        "-s",
+        str(config.mirror.snaplen or 0),
+        "-U",
+        "-G",
+        str(config.mirror.rotate_seconds),
+        "-w",
+        pattern,
+    ]
+
+
+def _mirror_capture_loop(config: Config, stop: threading.Event) -> None:
+    while not stop.is_set():
+        iface = config.mirror.interface
+        if not Path(f"/sys/class/net/{iface}").exists():
+            print(f"wyrm: mirror interface {iface} not found")
+            stop.wait(5)
+            continue
+        # Mirrored traffic is only visible with promiscuous mode on.
+        run(["ip", "link", "set", "dev", iface, "promisc", "on"], check=False)
+        run(["ip", "link", "set", "dev", iface, "up"], check=False)
+        cmd = mirror_capture_cmd(config)
+        print(f"wyrm: mirror capture on {iface}: {' '.join(cmd)}", flush=True)
+        stderr_path = Path(config.state_dir) / f"capture-{iface}.stderr"
+        stderr_path.parent.mkdir(parents=True, exist_ok=True)
+        with stderr_path.open("wb") as errfh:
+            proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=errfh)
+            while proc.poll() is None and not stop.is_set():
+                stop.wait(1)
+            if stop.is_set() and proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        pass
+        parsed = _parse_tcpdump_stats(_tail(stderr_path))
+        _record_capture_stats(
+            config, iface, proc.returncode, parsed, restarted=not stop.is_set()
+        )
+        if not stop.is_set():
+            stop.wait(5)
+
+
+def mirror_capture_exec(config: Config) -> int:
+    if not config.mirror.enabled:
+        print("wyrm: mirror capture disabled (mirror.enabled=false)")
+        return 0
+    if not which("tcpdump"):
+        print("wyrm: tcpdump not found; install it first")
+        return 1
+    Path(config.mirror.spool_dir).mkdir(parents=True, exist_ok=True)
+
+    stop = threading.Event()
+
+    def _stop(_signum, _frame):
+        stop.set()
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+    try:
+        _mirror_capture_loop(config, stop)
+    except KeyboardInterrupt:
+        stop.set()
+    return 0
+
+
+def mirror_status(config: Config) -> dict:
+    """Read-only status of the AP mirror-port / SPAN capture path."""
+    mirror = config.mirror
+    iface = mirror.interface
+    present = bool(iface) and Path(f"/sys/class/net/{iface}").exists()
+    promisc = False
+    if present:
+        try:
+            proc = run(["ip", "-d", "link", "show", "dev", iface])
+            promisc = "PROMISC" in proc.stdout
+        except Exception:
+            pass
+    spool = Path(mirror.spool_dir)
+    pcaps = list(spool.glob("*.pcap")) + list(spool.glob("*.cap")) if spool.exists() else []
+    newest = max(pcaps, key=lambda p: p.stat().st_mtime) if pcaps else None
+    newest_age = time.time() - newest.stat().st_mtime if newest else None
+    stats: dict = {}
+    try:
+        data = json.loads(
+            (Path(config.state_dir) / "capture-stats.json").read_text(encoding="utf-8")
+        )
+        if isinstance(data, dict) and isinstance(data.get(iface), dict):
+            stats = data[iface]
+    except (OSError, ValueError):
+        stats = {}
+    return {
+        "enabled": mirror.enabled,
+        "interface": iface,
+        "present": present,
+        "promisc": promisc,
+        "pcaps": len(pcaps),
+        "bytes": sum(p.stat().st_size for p in pcaps),
+        "newest_age_s": int(newest_age) if newest_age is not None else None,
+        "drops_kernel_total": int(stats.get("drops_kernel_total", 0) or 0),
+        "drops_interface_total": int(stats.get("drops_interface_total", 0) or 0),
+        "received_total": int(stats.get("received_total", 0) or 0),
+        "restarts": int(stats.get("restarts", 0) or 0),
+    }
+
+
 def _service_state(unit: str) -> str:
     if not which("systemctl"):
         return "n/a"
@@ -474,6 +594,19 @@ def retention(config: Config) -> dict:
             except OSError:
                 pass
 
+    removed_mirror = 0
+    mirror_spool = Path(config.mirror.spool_dir)
+    if mirror_spool.exists():
+        mirror_cutoff = now - config.retention.mirror_days * 86400
+        for pattern in ("*.pcap", "*.cap"):
+            for path in mirror_spool.glob(pattern):
+                try:
+                    if path.stat().st_mtime < mirror_cutoff:
+                        path.unlink()
+                        removed_mirror += 1
+                except OSError:
+                    pass
+
     removed_alerts = 0
     alert_path = Path(config.alert_file)
     if alert_path.exists():
@@ -523,6 +656,7 @@ def retention(config: Config) -> dict:
     )
     return {
         "pcaps_removed": removed_pcaps,
+        "mirror_pcaps_removed": removed_mirror,
         "alerts_removed": removed_alerts,
         "outbox": outbox_result,
         "watcher": watcher_result,

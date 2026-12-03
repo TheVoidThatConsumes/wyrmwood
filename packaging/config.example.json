@@ -63,6 +63,14 @@
     "sensors": []
   },
   "log_dir": "/var/log/wyrm",
+  "mirror": {
+    "enabled": false,
+    "interface": "",
+    "rotate_seconds": 300,
+    "settle_seconds": 8,
+    "snaplen": 0,
+    "spool_dir": "/var/lib/wyrm/mirror"
+  },
   "outputs": {
     "elastic_api_key": null,
     "elastic_index": "wyrm-alerts",
@@ -77,6 +85,7 @@
     "ocelli_token": null,
     "ocelli_url": null,
     "ocelli_verify_tls": true,
+    "sensor_id": null,
     "syslog_address": null,
     "syslog_port": 514,
     "syslog_protocol": "udp",
@@ -88,6 +97,7 @@
     "dead_letter_days": 90,
     "devices_days": 30,
     "devices_max": 10000,
+    "mirror_days": 7,
     "outbox_days": 30,
     "outbox_max_pending": 100000,
     "outbox_max_rows": 100000,
