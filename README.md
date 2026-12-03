@@ -162,6 +162,7 @@ wyrm status          interface, services, spool, alerts
 wyrm test            pcap test or live own-AP deauth test
 wyrm retention       delete old pcaps/alerts
 wyrm vpn             opt-in WireGuard status/peers/apply/down/watch
+                    (vpn up = enable + peer + apply + units in one)
 wyrm honeypot        opt-in passive SSH/generic TCP listeners
 wyrm upgrade         migrate config schema (--check, --rollback)
 wyrm location       multi-sensor trilateration (export/solve)
@@ -446,14 +447,9 @@ honeypot-gate, and disabled-wyrm-rf closeout:
 [`docs/M7-CLOSEOUT.md`](docs/M7-CLOSEOUT.md).
 
 ```bash
-sudo wyrm vpn add-peer --name laptop
+sudo wyrm vpn up --peer laptop     # enable + peer + apply + units in one command
 sudo wyrm vpn list
 sudo wyrm vpn status
-
-# Explicit opt-in only:
-sudo wyrm config set vpn.enabled true
-sudo wyrm vpn apply
-sudo systemctl enable --now wyrm-vpn.service wyrm-vpn-watch.service
 ```
 
 - Peer private keys are `0600` inside a `0700` directory. They are never
@@ -488,10 +484,7 @@ through the opt-in VPN, where it lands **decrypted**, and point a Suricata
 instance at the tunnel:
 
 ```bash
-sudo wyrm vpn enable-l7 --interface wg0   # one command: vpn.enabled + suricata_interface
-sudo wyrm vpn add-peer --name phone
-sudo wyrm vpn apply
-sudo systemctl enable --now wyrm-vpn.service wyrm-vpn-watch.service
+sudo wyrm vpn up --l7 --peer phone       # enable + peer + apply + units, all in one
 # Suricata: af-packet on wg0 (a separate instance from any endpoint wlan0 one)
 ```
 

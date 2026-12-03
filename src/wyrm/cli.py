@@ -29,7 +29,7 @@ from .system import (
     service_action,
     status,
 )
-from .util import is_root, now_iso, which
+from .util import is_root, now_iso, run, which
 from .watchdog import run_watchdog
 
 
@@ -158,6 +158,18 @@ def build_parser() -> argparse.ArgumentParser:
     vl7.add_argument("--interface", default="wg0")
     vd7 = vsub.add_parser("disable-l7", help="disable the VPN-concentrator L7 path")
     _add_config(vd7)
+    vup = vsub.add_parser(
+        "up",
+        help="one-shot: enable config, create a peer, apply the tunnel, "
+        "and start the units",
+    )
+    _add_config(vup)
+    vup.add_argument("--interface", default=None)
+    vup.add_argument(
+        "--l7", action="store_true", help="also set vpn.suricata_interface"
+    )
+    vup.add_argument("--peer", default=None, help="create this peer (auto-allocated address)")
+    vup.add_argument("--json", action="store_true")
 
     p = sub.add_parser("honeypot", help="inspect or run passive honeypot listeners")
     _add_config(p)
@@ -493,6 +505,71 @@ def _report_event_failure(event: dict | None) -> None:
 
 def cmd_vpn(args) -> int:
     from .vpn import get_provider
+
+    if args.action == "up":
+        from .config import Config as _Config
+
+        config = _load(args)
+        if args.interface:
+            config.vpn.interface = args.interface
+        config.vpn.enabled = True
+        if args.l7:
+            config.vpn.suricata_interface = config.vpn.interface
+        config.save(args.config)
+
+        from .vpn import get_provider
+
+        provider = get_provider(config)
+        peer = None
+        if args.peer:
+            peer, _created = provider.add_peer(args.peer)
+
+        # Reload so apply() sees the enabled flag written to disk.
+        config = _Config.load(args.config)
+        provider = get_provider(config)
+        result = provider.apply()
+
+        units_ok = True
+        if which("systemctl"):
+            proc = run(
+                [
+                    "systemctl",
+                    "enable",
+                    "--now",
+                    "wyrm-vpn.service",
+                    "wyrm-vpn-watch.service",
+                ],
+                timeout=30,
+            )
+            units_ok = proc.returncode == 0
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "status": result.get("status"),
+                        "interface": result.get("interface"),
+                        "address": result.get("address"),
+                        "listen_port": result.get("listen_port"),
+                        "units_enabled": units_ok,
+                        "peer": peer.to_dict() if peer is not None else None,
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+        else:
+            print(
+                f"vpn up: {result.get('interface')} {result.get('address')} "
+                f"listen={result.get('listen_port')}, "
+                f"units={'enabled' if units_ok else 'systemctl failed'}"
+            )
+            if peer is not None:
+                print(f"peer {peer.name}: public key {peer.public_key}")
+                print(f"  allowed ips: {', '.join(peer.allowed_ips)}")
+                print(
+                    f"  client private key file: {config.vpn.peer_dir}/{peer.name}.key (0600)"
+                )
+        return 0 if result.get("status") == "applied" else 1
 
     if args.action == "enable-l7":
         config = _load(args)

@@ -125,3 +125,62 @@ def test_vpn_enable_l7_and_disable(tmp_path):
     cfg = Config.load(path)
     assert cfg.vpn.suricata_interface is None
     assert cfg.vpn.enabled is True  # disable-l7 leaves the VPN itself alone
+
+
+def test_vpn_up_is_one_command(tmp_path, monkeypatch):
+    import subprocess
+    from types import SimpleNamespace
+
+    from wyrm import cli as cli_module
+    from wyrm import vpn as vpn_module
+    from wyrm.cli import cmd_vpn
+
+    path = tmp_path / "config.json"
+    Config().save(path)
+
+    class FakeProvider:
+        def __init__(self, config):
+            self.config = config
+
+        def add_peer(self, name):
+            from wyrm.vpn import Peer
+
+            return (
+                Peer(
+                    name=name,
+                    public_key="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+                    allowed_ips=("10.8.0.2/32",),
+                    created_at="2026-12-03T18:00:00Z",
+                ),
+                True,
+            )
+
+        def apply(self):
+            return {
+                "status": "applied",
+                "interface": self.config.vpn.interface,
+                "address": self.config.vpn.address,
+                "listen_port": self.config.vpn.listen_port,
+            }
+
+    monkeypatch.setattr(vpn_module, "get_provider", lambda config: FakeProvider(config))
+    monkeypatch.setattr(
+        cli_module, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "", "")
+    )
+    monkeypatch.setattr(cli_module, "which", lambda name: f"/usr/bin/{name}")
+
+    rc = cmd_vpn(
+        SimpleNamespace(
+            action="up",
+            config=str(path),
+            interface="wg0",
+            l7=True,
+            peer="phone",
+            json=False,
+        )
+    )
+    assert rc == 0
+    cfg = Config.load(path)
+    assert cfg.vpn.enabled is True
+    assert cfg.vpn.interface == "wg0"
+    assert cfg.vpn.suricata_interface == "wg0"  # --l7
