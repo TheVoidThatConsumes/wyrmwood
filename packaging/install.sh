@@ -7,14 +7,18 @@ set -euo pipefail
 IFACE="${WYRM_INTERFACE:-wlan1}"
 CHANNEL="${WYRM_CHANNEL:-6}"
 ALLOW_DEFAULT=0
+# Offensive tooling (aireplay-ng) is only installed when the operator asks
+# for the live own-AP test: defensive defaults, audit W-9.
+WITH_LIVE_TEST="${WYRM_LIVE_TEST:-0}"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --interface) IFACE="${2:?missing value}"; shift 2 ;;
     --channel)   CHANNEL="${2:?missing value}"; shift 2 ;;
     --allow-default-interface) ALLOW_DEFAULT=1; shift ;;
+    --with-live-test) WITH_LIVE_TEST=1; shift ;;
     -h|--help)
-      echo "usage: sudo $0 [--interface wlan1] [--channel 6] [--allow-default-interface]"
+      echo "usage: sudo $0 [--interface wlan1] [--channel 6] [--allow-default-interface] [--with-live-test]"
       exit 0
       ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -45,15 +49,21 @@ if command -v apt-get >/dev/null 2>&1; then
   apt-get update -y
   apt-get install -y python3 python3-venv python3-pip tcpdump iw wireless-regdb libpcap0.8
   apt-get install -y tshark || echo "  (tshark optional; continuing)"
-  apt-get install -y aircrack-ng || echo "  (aircrack-ng optional; live test needs it)"
+  if [ "$WITH_LIVE_TEST" = "1" ]; then
+    apt-get install -y aircrack-ng || echo "  (aircrack-ng optional; live test needs it)"
+  fi
 elif command -v dnf >/dev/null 2>&1; then
   dnf install -y python3 python3-pip tcpdump iw wireless-regdb libpcap
   dnf install -y wireshark-cli || echo "  (tshark optional; continuing)"
-  dnf install -y aircrack-ng || echo "  (aircrack-ng optional; live test needs it)"
+  if [ "$WITH_LIVE_TEST" = "1" ]; then
+    dnf install -y aircrack-ng || echo "  (aircrack-ng optional; live test needs it)"
+  fi
 elif command -v pacman >/dev/null 2>&1; then
   pacman -Sy --noconfirm python python-pip tcpdump iw wireless-regdb libpcap
   pacman -S --noconfirm wireshark-cli || echo "  (tshark optional; continuing)"
-  pacman -S --noconfirm aircrack-ng || echo "  (aircrack-ng optional; live test needs it)"
+  if [ "$WITH_LIVE_TEST" = "1" ]; then
+    pacman -S --noconfirm aircrack-ng || echo "  (aircrack-ng optional; live test needs it)"
+  fi
 else
   echo "wyrm: unsupported distro; install python3, tcpdump, iw and scapy manually" >&2
   exit 1

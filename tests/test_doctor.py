@@ -222,3 +222,70 @@ def test_state_dir_world_writable_fails(tmp_path):
     checks = _check_dirs(cfg)
     state_check = next(c for c in checks if c.name == "state dir")
     assert state_check.status == "FAIL"
+
+
+def _supervisor_patch(monkeypatch, capture_state=("FAIL", "inactive")):
+    from wyrm import doctor as doctor_module
+    import wyrm.wyrmd as wyrmd_module
+
+    monkeypatch.setattr(
+        doctor_module,
+        "_service_state",
+        lambda unit: (
+            ("PASS", "active")
+            if unit == "wyrmd.service"
+            else (capture_state if unit == "wyrm-capture.service" else ("FAIL", "inactive"))
+        ),
+    )
+    monkeypatch.setattr(
+        doctor_module,
+        "_unit_enabled",
+        lambda unit: "enabled" if unit == "wyrmd.service" else "disabled",
+    )
+    monkeypatch.setattr(
+        wyrmd_module,
+        "component_states",
+        lambda config, **kw: {
+            "capture": "active",
+            "detector": "active",
+            "outbox": "active",
+        },
+    )
+    return doctor_module
+
+
+def test_services_under_supervisor_expect_inactive_legacy_units(tmp_path, monkeypatch):
+    """Audit W-11: doctor must not FAIL a healthy wyrmd host."""
+    doctor_module = _supervisor_patch(monkeypatch)
+    checks = {c.name: c.status for c in doctor_module._check_services(Config())}
+    assert checks["wyrmd.service"] == "PASS"
+    assert checks["wyrmd children"] == "PASS"
+    assert checks["wyrm-capture.service"] == "PASS"  # inactive is expected
+    assert checks["wyrm-detector.service"] == "PASS"
+    assert checks["wyrm-outbox.service"] == "PASS"
+
+
+def test_services_under_supervisor_flag_double_capture(tmp_path, monkeypatch):
+    """Audit W-2: legacy capture running beside wyrmd must FAIL doctor."""
+    doctor_module = _supervisor_patch(monkeypatch, capture_state=("PASS", "active"))
+    checks = {c.name: c.status for c in doctor_module._check_services(Config())}
+    assert checks["wyrm-capture.service"] == "FAIL"
+
+
+def test_services_under_supervisor_without_status_file(tmp_path, monkeypatch):
+    from wyrm import doctor as doctor_module
+    import wyrm.wyrmd as wyrmd_module
+
+    monkeypatch.setattr(
+        doctor_module,
+        "_service_state",
+        lambda unit: ("PASS", "active") if unit == "wyrmd.service" else ("FAIL", "inactive"),
+    )
+    monkeypatch.setattr(
+        doctor_module,
+        "_unit_enabled",
+        lambda unit: "enabled" if unit == "wyrmd.service" else "disabled",
+    )
+    monkeypatch.setattr(wyrmd_module, "component_states", lambda config, **kw: {})
+    checks = {c.name: c.status for c in doctor_module._check_services(Config())}
+    assert checks["wyrmd children"] == "FAIL"

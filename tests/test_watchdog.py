@@ -84,3 +84,27 @@ def test_non_force_skips_newest_active_pcap(tmp_path):
     assert alerts == 1
     assert (spool / "old.pcap.done").exists()
     assert not (spool / "new.pcap.done").exists()
+
+
+def test_corrupt_pcap_is_quarantined_after_retries(tmp_path):
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    corrupt = spool / "broken.pcap"
+    corrupt.write_bytes(b"\x00" * 512)
+
+    cfg = Config(
+        spool_dir=str(spool),
+        alert_file=str(tmp_path / "alerts.jsonl"),
+    )
+
+    for _ in range(3):
+        processed, alerts = process_once(cfg, force=True)
+        assert processed == 0
+        assert alerts == 0
+
+    assert not corrupt.exists()
+    assert (spool / "broken.pcap.bad").exists()
+
+    # A subsequent pass must not keep hammering the quarantined file.
+    processed, alerts = process_once(cfg, force=True)
+    assert processed == 0

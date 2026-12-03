@@ -329,6 +329,19 @@ def service_action(action: str) -> int:
     if not which("systemctl"):
         print("wyrm: systemctl not found")
         return 1
+    if action in {"start", "restart"}:
+        # Under the wyrmd model the legacy units must stay inactive; starting
+        # them would double capture and double alerts (audit W-2/W-11).
+        try:
+            proc = run(["systemctl", "is-active", "wyrmd.service"])
+        except Exception:
+            proc = None
+        if proc is not None and proc.stdout.strip() == "active":
+            print(
+                "wyrm: wyrmd.service is supervising capture/detector/outbox; "
+                "use: systemctl start|stop|restart wyrmd.service"
+            )
+            return 1
     units = ["wyrm-capture.service", "wyrm-detector.service"]
     proc = run(["systemctl", action, *units], timeout=30)
     if proc.stdout.strip():
@@ -447,7 +460,7 @@ def retention(config: Config) -> dict:
     alert_cutoff = datetime.now(timezone.utc) - timedelta(days=config.retention.alert_days)
 
     removed_pcaps = 0
-    for pattern in ("*.pcap", "*.cap", "*.done"):
+    for pattern in ("*.pcap", "*.cap", "*.done", "*.bad"):
         for path in Path(config.spool_dir).glob(pattern):
             try:
                 if path.stat().st_mtime < pcap_cutoff:

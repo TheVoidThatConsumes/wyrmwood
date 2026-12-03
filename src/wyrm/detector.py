@@ -278,6 +278,14 @@ class Detector:
 
         if len(dq) < threshold:
             if self.config.emit_single and single_type:
+                # Rate-limit single-frame visibility to one alert per window
+                # per (type, src, bssid): otherwise every frame of a sub-
+                # threshold burst emits an alert (audit W-10).
+                single_key = ("SINGLE", single_type, src, bssid)
+                last = self._last_alert.get(single_key)
+                if last is not None and ts - last < self.config.window_seconds:
+                    return None
+                self._last_alert[single_key] = ts
                 return self._make_alert(
                     type_=single_type,
                     severity="low",

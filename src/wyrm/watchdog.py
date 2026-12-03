@@ -16,6 +16,10 @@ from .util import now_iso
 
 LOG = logging.getLogger("wyrm.watchdog")
 
+_QUARANTINE_AFTER = 3
+# Corrupt-pcap failure counters, keyed by filename. Reset on success.
+_failures: dict[str, int] = {}
+
 
 def _safe_mtime(path: Path) -> float:
     try:
@@ -60,9 +64,27 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
                 config.detection,
                 default_channel=config.channel,
             )
-        except Exception as exc:  # corrupt/partial pcap: retry later
-            LOG.warning("could not process %s: %s", pcap.name, exc)
+        except Exception as exc:  # corrupt/partial pcap: retry, then quarantine
+            count = _failures.get(pcap.name, 0) + 1
+            _failures[pcap.name] = count
+            LOG.warning(
+                "could not process %s: %s (%d/%d)",
+                pcap.name,
+                exc,
+                count,
+                _QUARANTINE_AFTER,
+            )
+            if count >= _QUARANTINE_AFTER:
+                bad = pcap.with_name(pcap.name + ".bad")
+                try:
+                    pcap.rename(bad)
+                except OSError as rename_exc:
+                    LOG.warning("could not quarantine %s: %s", pcap.name, rename_exc)
+                else:
+                    LOG.error("quarantined unprocessable pcap: %s", bad)
+                _failures.pop(pcap.name, None)
             continue
+        _failures.pop(pcap.name, None)
 
         written = append_alerts(alerts, config.alert_file)
         sink_results = emit(alerts, config)

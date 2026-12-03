@@ -36,7 +36,8 @@ def make_config(tmp_path, *, enabled=True) -> Config:
     cfg.honeypot.enabled = enabled
     if enabled:
         port = free_port()
-        cfg.honeypot.deployment_profile = "netns"
+        cfg.honeypot.deployment_profile = "host"
+        cfg.honeypot.host_deployment_confirmed = True
         cfg.honeypot.allowed_bind_addresses = ["127.0.0.1"]
         cfg.honeypot.allowed_ports = [port]
         cfg.honeypot.listeners = [
@@ -286,3 +287,42 @@ def test_honeypot_server_refuses_disabled_start(tmp_path):
     )
     with pytest.raises(HoneypotError, match="disabled"):
         server.start()
+
+
+def test_netns_profile_refuses_on_host_netns(tmp_path, monkeypatch):
+    """Audit W-3: netns profile must not silently bind on the host."""
+    import wyrm.honeypot as honeypot_module
+
+    cfg = make_config(tmp_path)
+    cfg.honeypot.deployment_profile = "netns"
+    cfg.honeypot.host_deployment_confirmed = False
+    monkeypatch.setattr(honeypot_module, "in_host_netns", lambda: True)
+    server = HoneypotServer(
+        cfg,
+        event_sink=lambda event: None,
+        state_path=tmp_path / "state" / "honeypot-state.json",
+    )
+    with pytest.raises(HoneypotError, match="network namespace"):
+        server.start()
+
+
+def test_netns_profile_binds_when_already_inside_netns(tmp_path, monkeypatch):
+    import wyrm.honeypot as honeypot_module
+
+    cfg = make_config(tmp_path)
+    cfg.honeypot.deployment_profile = "netns"
+    cfg.honeypot.host_deployment_confirmed = False
+    monkeypatch.setattr(honeypot_module, "in_host_netns", lambda: False)
+    server = HoneypotServer(
+        cfg,
+        event_sink=lambda event: None,
+        state_path=tmp_path / "state" / "honeypot-state.json",
+    )
+    server.start()
+    try:
+        client = socket.create_connection(
+            ("127.0.0.1", cfg.honeypot.listeners[0].port), timeout=2
+        )
+        client.close()
+    finally:
+        server.stop()

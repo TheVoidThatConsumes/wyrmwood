@@ -197,6 +197,27 @@ class _Handler(socketserver.BaseRequestHandler):
             semaphore.release()
 
 
+def _netns_inode(path: str) -> int | None:
+    try:
+        return os.stat(path).st_ino
+    except OSError:
+        return None
+
+
+def in_host_netns() -> bool:
+    """True when the process runs in the initial network namespace.
+
+    pid 1 always lives in the host netns (on systemd hosts and in containers,
+    where the container netns is the deployment's "host"). Used to keep the
+    honeypot netns profile honest: it must refuse to bind on the host.
+    """
+    ours = _netns_inode("/proc/self/ns/net")
+    init = _netns_inode("/proc/1/ns/net")
+    if ours is None or init is None:
+        return False  # cannot determine; assume not the host netns
+    return ours == init
+
+
 class HoneypotServer:
     def __init__(
         self,
@@ -362,6 +383,19 @@ class HoneypotServer:
         hp = self.config.honeypot
         if not hp.enabled:
             raise HoneypotError("honeypot is disabled")
+        if hp.deployment_profile == "netns" and in_host_netns():
+            # Audit W-3: the netns profile previously bound on the host while
+            # skipping the confirmation gate, promising isolation it did not
+            # provide. The daemon does not create namespaces itself; the netns
+            # profile is only valid when the process is already inside one
+            # (ip netns exec <ns> wyrm honeypot run).
+            raise HoneypotError(
+                "honeypot.deployment_profile=netns requires running inside a "
+                "network namespace (e.g. ip netns exec <ns> wyrm honeypot "
+                "run); refusing to bind on the host under a netns profile. "
+                "For host deployment use the host profile with "
+                "wyrm honeypot enable --confirm-host."
+            )
         if hp.deployment_profile == "host" and not hp.host_deployment_confirmed:
             raise HoneypotError(
                 "host honeypot deployment is not confirmed; "

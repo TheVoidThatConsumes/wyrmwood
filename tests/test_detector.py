@@ -143,6 +143,14 @@ def test_emit_single_reports_one_deauth():
     assert alerts[0].severity == "low"
 
 
+def test_emit_single_is_rate_limited_per_window():
+    """Audit W-10: a sub-threshold burst must not emit one alert per frame."""
+    cfg = DetectionConfig(window_seconds=10, deauth_threshold=10, emit_single=True)
+    packets = [deauth(ts=1000 + i) for i in range(5)]
+    singles = [a for a in detect_packets(packets, cfg) if a.type == "DEAUTH"]
+    assert len(singles) == 1
+
+
 def test_disassoc_flood():
     cfg = DetectionConfig(window_seconds=10, disassoc_threshold=3)
     packets = [disassoc(ts=1000 + i) for i in range(3)]

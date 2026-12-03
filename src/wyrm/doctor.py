@@ -248,8 +248,89 @@ def _service_state(unit: str) -> tuple[str, str]:
         return "WARN", str(exc)
 
 
-def _check_services() -> list[Check]:
+def _check_services(config: Config) -> list[Check]:
+    from .wyrmd import component_states
+
     checks: list[Check] = []
+    wyrmd_status, wyrmd_detail = _service_state("wyrmd.service")
+    wyrmd_enabled = _unit_enabled("wyrmd.service")
+    supervisor_model = wyrmd_status == "PASS" or wyrmd_enabled == "enabled"
+
+    if supervisor_model:
+        checks.append(
+            Check(
+                "wyrmd.service",
+                wyrmd_status,
+                wyrmd_detail,
+                "sudo systemctl start wyrmd.service",
+            )
+        )
+        states = component_states(config)
+        if not states:
+            checks.append(
+                Check(
+                    "wyrmd children",
+                    "FAIL",
+                    "no supervisor status file",
+                    "journalctl -u wyrmd.service",
+                )
+            )
+        else:
+            children = ", ".join(
+                f"{name}={states.get(name, 'unknown')}"
+                for name in ("capture", "detector", "outbox")
+            )
+            ok = all(
+                states.get(name) == "active"
+                for name in ("capture", "detector", "outbox")
+            )
+            checks.append(
+                Check(
+                    "wyrmd children",
+                    "PASS" if ok else "FAIL",
+                    children,
+                    "journalctl -u wyrmd.service",
+                )
+            )
+        # The legacy units must not run alongside the supervisor (double
+        # capture / double alerts). Double heartbeats dedupe, so the health
+        # timer is only a warning.
+        for unit in (
+            "wyrm-capture.service",
+            "wyrm-detector.service",
+            "wyrm-outbox.service",
+        ):
+            status, detail = _service_state(unit)
+            checks.append(
+                Check(
+                    unit,
+                    "PASS" if status != "PASS" else "FAIL",
+                    detail
+                    + (
+                        " (expected inactive under wyrmd)"
+                        if status == "PASS"
+                        else " (inactive; supervised by wyrmd)"
+                    ),
+                    f"sudo systemctl disable --now {unit}",
+                )
+            )
+        health_status, health_detail = _service_state("wyrm-health.timer")
+        checks.append(
+            Check(
+                "wyrm-health.timer",
+                "PASS" if health_status != "PASS" else "WARN",
+                health_detail
+                + (" (duplicate heartbeats under wyrmd)" if health_status == "PASS" else ""),
+                "sudo systemctl disable --now wyrm-health.timer",
+            )
+        )
+        for unit in ("wyrm-monitor.timer", "wyrm-retention.timer"):
+            status, detail = _service_state(unit)
+            checks.append(
+                Check(unit, status, detail, "sudo systemctl start " + unit)
+            )
+        return checks
+
     for unit in (
         "wyrm-capture.service",
         "wyrm-detector.service",
@@ -861,7 +942,7 @@ def run_doctor(config: Config, config_path: str) -> list[Check]:
     ]
     checks.extend(_check_tools())
     checks.extend(_check_dirs(config))
-    checks.extend(_check_services())
+    checks.extend(_check_services(config))
     checks.append(_check_health_timer())
     checks.append(_check_ocelli_ca(config))
     checks.extend(_check_vpn(config))

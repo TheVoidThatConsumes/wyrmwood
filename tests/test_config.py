@@ -20,16 +20,26 @@ def test_save_and_load(tmp_path):
     assert loaded.detection.deauth_threshold == 4
 
 
-def test_from_dict_ignores_unknown_keys():
-    cfg = Config.from_dict(
-        {
-            "interface": "wlan0",
-            "unknown": "ignored",
-            "detection": {"deauth_threshold": 7, "nope": 1},
-        }
-    )
-    assert cfg.interface == "wlan0"
-    assert cfg.detection.deauth_threshold == 7
+def test_from_dict_rejects_unknown_keys():
+    """Audit W-4: a typo'd key must fail loudly, not silently use defaults."""
+    with pytest.raises(ValueError, match="unknown config key"):
+        Config.from_dict(
+            {
+                "interface": "wlan0",
+                "unknown": "ignored",
+                "detection": {"deauth_threshold": 7, "nope": 1},
+            }
+        )
+    with pytest.raises(ValueError, match="detction"):
+        Config.from_dict({"detction": {"deauth_threshold": 3}})
+    with pytest.raises(ValueError, match="honeypot.listeners"):
+        Config.from_dict(
+            {
+                "honeypot": {
+                    "listeners": [{"name": "x", "port": 1, "typo": True}],
+                }
+            }
+        )
 
 
 def test_defaults_are_sane():

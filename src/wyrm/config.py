@@ -88,6 +88,11 @@ def _known(cls: type, data: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in data.items() if k in allowed}
 
 
+def _unknown_keys(cls: type, data: dict[str, Any]) -> list[str]:
+    allowed = {f.name for f in fields(cls)}
+    return [str(k) for k in data if k not in allowed]
+
+
 @dataclass
 class CaptureConfig:
     rotate_seconds: int = 300
@@ -259,6 +264,67 @@ class Config:
                 f"config schema {raw_version} is newer than supported "
                 f"{CONFIG_SCHEMA_VERSION}"
             )
+        # Reject unknown keys loudly: a misspelled section or key would
+        # otherwise silently fall back to defaults (audit W-4).
+        unknown: list[str] = []
+        top_allowed = {f.name for f in fields(cls)} | {"schema_version"}
+        unknown.extend(f"config.{k}" for k in data if k not in top_allowed)
+        for section, datacls in (
+            ("capture", CaptureConfig),
+            ("detection", DetectionConfig),
+            ("rf", RFConfig),
+            ("retention", RetentionConfig),
+            ("outputs", OutputConfig),
+        ):
+            raw = data.get(section, {})
+            if isinstance(raw, dict):
+                unknown.extend(
+                    f"{section}.{k}" for k in _unknown_keys(datacls, raw)
+                )
+        raw_vpn = data.get("vpn", {})
+        if isinstance(raw_vpn, dict):
+            raw_ss = raw_vpn.get("strongswan", {})
+            if isinstance(raw_ss, dict):
+                inline_secrets = {
+                    "psk",
+                    "password",
+                    "private_key",
+                    "secret",
+                    "credentials",
+                    "auth_token",
+                }
+                bad_inline = inline_secrets.intersection(raw_ss)
+                if bad_inline:
+                    raise ValueError(
+                        "vpn.strongswan must use secret file paths, not inline "
+                        + ", ".join(sorted(bad_inline))
+                    )
+            unknown.extend(
+                f"vpn.{k}" for k in _unknown_keys(VpnConfig, raw_vpn) if k != "strongswan"
+            )
+            if isinstance(raw_ss, dict):
+                unknown.extend(
+                    f"vpn.strongswan.{k}" for k in _unknown_keys(StrongSwanConfig, raw_ss)
+                )
+        raw_hp = data.get("honeypot", {})
+        if isinstance(raw_hp, dict):
+            unknown.extend(
+                f"honeypot.{k}"
+                for k in _unknown_keys(HoneypotConfig, raw_hp)
+                if k != "listeners"
+            )
+            raw_listeners = raw_hp.get("listeners", [])
+            if isinstance(raw_listeners, list):
+                for index, item in enumerate(raw_listeners):
+                    if isinstance(item, dict):
+                        unknown.extend(
+                            f"honeypot.listeners[{index}].{k}"
+                            for k in _unknown_keys(HoneypotListenerConfig, item)
+                        )
+        if unknown:
+            raise ValueError(
+                "unknown config key(s): " + ", ".join(sorted(set(unknown)))
+            )
         top = {
             k: v
             for k, v in data.items()
@@ -301,20 +367,6 @@ class Config:
         raw_strongswan = raw_vpn.get("strongswan", {})
         if not isinstance(raw_strongswan, dict):
             raise ValueError("vpn.strongswan must be a JSON object")
-        inline_secrets = {
-            "psk",
-            "password",
-            "private_key",
-            "secret",
-            "credentials",
-            "auth_token",
-        }
-        bad_inline = inline_secrets.intersection(raw_strongswan)
-        if bad_inline:
-            raise ValueError(
-                "vpn.strongswan must use secret file paths, not inline "
-                + ", ".join(sorted(bad_inline))
-            )
         strongswan = StrongSwanConfig(
             **_known(StrongSwanConfig, raw_strongswan)
         )
@@ -839,9 +891,22 @@ class Config:
         p.parent.mkdir(parents=True, exist_ok=True)
         existing = p.stat() if p.exists() else None
         tmp = p.with_name(p.name + ".tmp")
-        with tmp.open("w", encoding="utf-8") as fh:
-            json.dump(asdict(self), fh, indent=2, sort_keys=True)
-            fh.write("\n")
+        # Create the temp file 0600 from the start: the config can carry the
+        # Ocelli bearer token and the Elastic API key, so it must never exist
+        # with default umask permissions, not even for a moment (audit W-8).
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(asdict(self), fh, indent=2, sort_keys=True)
+                fh.write("\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+        except Exception:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+            raise
         if existing is not None:
             os.chmod(tmp, stat.S_IMODE(existing.st_mode))
             if os.geteuid() == 0:

@@ -1,6 +1,7 @@
 [Unit]
 Description=wyrm: supervised capture, detector, outbox, and health
 After=network.target
+Conflicts=wyrm-capture.service wyrm-detector.service wyrm-outbox.service wyrm-health.timer
 ConditionPathExists=/etc/wyrm/config.json
 
 [Service]
