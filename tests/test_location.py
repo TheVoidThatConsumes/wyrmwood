@@ -111,3 +111,62 @@ def test_export_location_reads_device_store(tmp_path):
     path = cfg.state_dir + "/location-export.json"
     data = json.loads(open(path).read())
     assert data["observations"]["00:13:37:00:00:01"]["vendor"] == "Hak5"
+import socket
+import threading
+
+
+def _fake_gpsd(fix: dict | None, port: int):
+    def serve():
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(("127.0.0.1", port))
+        srv.listen(1)
+        srv.settimeout(5)
+        try:
+            conn, _ = srv.accept()
+            with conn:
+                conn.recv(4096)
+                if fix is not None:
+                    conn.sendall((json.dumps(fix) + "\n").encode())
+        finally:
+            srv.close()
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    return thread
+
+
+def test_query_gpsd_returns_fix():
+    from wyrm.location import query_gpsd
+
+    free = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    free.bind(("127.0.0.1", 0))
+    port = free.getsockname()[1]
+    free.close()
+    _fake_gpsd(
+        {"class": "TPV", "mode": 3, "lat": 52.52, "lon": 13.405, "time": "2026-12-03T17:00:00Z"},
+        port,
+    )
+    result = query_gpsd(host="127.0.0.1", port=port, timeout=3)
+    assert result["class"] == "TPV"
+    assert result["lat"] == 52.52
+    assert result["lon"] == 13.405
+
+
+def test_query_gpsd_unreachable():
+    from wyrm.location import query_gpsd
+
+    result = query_gpsd(host="127.0.0.1", port=1, timeout=1)
+    assert result["class"] is None
+    assert "error" in result
+
+
+def test_export_includes_sensor_position(tmp_path):
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.outputs.ocelli_host = "sensor-north"
+    cfg.location.sensors = [
+        {"name": "sensor-north", "x": 0, "y": 20, "lat": 52.52, "lon": 13.405}
+    ]
+    payload = export_location(cfg)
+    assert payload["position"] == {"lat": 52.52, "lon": 13.405}
+    assert "position" in json.loads(open(cfg.state_dir + "/location-export.json").read())

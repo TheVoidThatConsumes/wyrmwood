@@ -33,6 +33,7 @@ a pile of hand-edited systemd units.
 | `SIGNAL_DEVIATION` | Beacon power deviates sharply from the BSSID baseline | optional (`detect_signal_deviation`, `signal_deviation_db`) |
 | `SECURITY_DOWNGRADE` | BSSID dropped its RSN element (WPA→open) | optional (`detect_security_downgrade`) |
 | `VENDOR_MISMATCH` | Allowlisted SSID from a BSSID whose OUI vendor is not allowlisted | optional (`detect_vendor_mismatch`, `allowed_vendors`) |
+| `CLIENT_KICK_LOOP` | Client repeatedly associates and is deauthed/disassociated | optional (`detect_kick_loop`, `kick_loop_threshold`) |
 | `DEAUTH_UNPROTECTED` / `DISASSOC_UNPROTECTED` | Unprotected management frame when PMF is required | optional (`require_pmf`) |
 | `DEAUTH` / `DISASSOC` | Single-frame visibility | optional (`emit_single`) |
 
@@ -156,6 +157,7 @@ wyrm vpn             opt-in WireGuard status/peers/apply/down/watch
 wyrm honeypot        opt-in passive SSH/generic TCP listeners
 wyrm upgrade         migrate config schema (--check, --rollback)
 wyrm location       multi-sensor trilateration (export/solve)
+wyrm devices        inspect the device-timeline store
 wyrm start|stop|restart
 ```
 
@@ -242,7 +244,9 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "fingerprint_ie_ids": [48, 50, 61, 74, 221],
     "detect_vendor_mismatch": false,
     "allowed_vendors": [],
-    "oui_file": null
+    "oui_file": null,
+    "detect_kick_loop": false,
+    "kick_loop_threshold": 3
   },
   "rf": {
     "enabled": false,
@@ -532,6 +536,7 @@ sudo wyrm location export --output /tmp/sensor-north.json
 #   location.sensors = [{"name": "north", "x": 0, "y": 20}, ...]
 sudo wyrm config set location.sensors '[{"name":"north","x":0,"y":20},{"name":"east","x":20,"y":0},{"name":"south","x":0,"y":-20}]'
 wyrm location solve --obs /tmp/sensor-north.json /tmp/sensor-east.json /tmp/sensor-south.json --json
+wyrm location gps    # query gpsd for this sensor's position fix
 ```
 
 RSSI is converted to distance with the log-distance path-loss model
@@ -541,6 +546,13 @@ Gauss-Newton. Targets seen by fewer than three positioned anchors are reported
 with `located: false`, never guessed at. Calibrate `p0_dbm` against a known
 position before trusting absolute coordinates; vendor and SSID context ride
 along in the export. Sensor exports are `0600` and contain only metadata.
+
+Sensors with a GPS can record `lat`/`lon` in their `location.sensors` entry
+(the export includes the position), `wyrm location gps` queries gpsd
+(`--host`/`--port`, default 127.0.0.1:2947) for a live fix, and
+`wyrm devices` lists the device-timeline store — per-MAC SSIDs, channels,
+vendor, PMF state, signal baseline and activity counters (frames, probes,
+assocs, beacons, deauth/disassoc sent/received).
 
 ## Why not Suricata for this?
 

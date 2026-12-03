@@ -149,6 +149,10 @@ class DetectionConfig:
     # Optional IEEE OUI database (oui.txt) for vendor classification; the
     # built-in curated table is used when this is unset.
     oui_file: str | None = None
+    # Client kick-loop detection: a client that repeatedly associates and is
+    # deauthenticated/disassociated within the window (classic deauth-kick).
+    detect_kick_loop: bool = False
+    kick_loop_threshold: int = 3
 
 
 @dataclass
@@ -562,6 +566,11 @@ class Config:
             det.oui_file is None or isinstance(det.oui_file, str),
             "detection.oui_file must be a string or null",
         )
+        check(isinstance(det.detect_kick_loop, bool), "detection.detect_kick_loop must be boolean")
+        check(
+            _is_int(det.kick_loop_threshold) and 1 <= det.kick_loop_threshold <= 1_000_000,
+            "detection.kick_loop_threshold must be 1..1000000",
+        )
         check(
             _is_int(det.wps_threshold) and 1 <= det.wps_threshold <= 1_000_000,
             "detection.wps_threshold must be 1..1000000",
@@ -971,8 +980,22 @@ class Config:
                 errors.append(f"{label}.name is duplicated")
             else:
                 sensor_names.add(name)
-            check(_is_number(sensor.get("x")), f"{label}.x must be a number")
-            check(_is_number(sensor.get("y")), f"{label}.y must be a number")
+            check(
+                sensor.get("x") is None or _is_number(sensor.get("x")),
+                f"{label}.x must be a number or null",
+            )
+            check(
+                sensor.get("y") is None or _is_number(sensor.get("y")),
+                f"{label}.y must be a number or null",
+            )
+            check(
+                sensor.get("lat") is None or _is_number(sensor.get("lat")),
+                f"{label}.lat must be a number or null",
+            )
+            check(
+                sensor.get("lon") is None or _is_number(sensor.get("lon")),
+                f"{label}.lon must be a number or null",
+            )
 
         if errors:
             raise ValueError("invalid config: " + "; ".join(errors))

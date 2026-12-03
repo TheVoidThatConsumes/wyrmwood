@@ -55,6 +55,7 @@ class DeviceStore:
                 "rsn_digest": entry.get("rsn_digest"),
                 "signal_mean_dbm": entry.get("signal_mean_dbm"),
                 "vendor": entry.get("vendor"),
+                "counters": entry.get("counters") or {},
             }
 
     def merge(self, observations: dict[str, dict], now: str) -> bool:
@@ -86,6 +87,14 @@ class DeviceStore:
             for field in ("beacon_fingerprint", "rsn_digest", "signal_mean_dbm", "vendor"):
                 if field in obs:
                     entry[field] = obs[field]
+            if "counters" in obs and isinstance(obs["counters"], dict):
+                before_counters = dict(entry.setdefault("counters", {}))
+                merged = entry["counters"]
+                for key, value in obs["counters"].items():
+                    if isinstance(value, int):
+                        merged[str(key)] = int(merged.get(str(key), 0)) + int(value)
+                if merged != before_counters:
+                    changed = True
             if obs.get("pmf") is not None:
                 entry["pmf"] = bool(obs["pmf"])
             entry["kind"] = obs.get("kind") or entry["kind"]
@@ -137,6 +146,7 @@ class DeviceStore:
                     "rsn_digest": entry.get("rsn_digest"),
                     "signal_mean_dbm": entry.get("signal_mean_dbm"),
                     "vendor": entry.get("vendor"),
+                    "counters": entry.get("counters") or {},
                 }
                 for mac, entry in sorted(self.devices.items())
             },

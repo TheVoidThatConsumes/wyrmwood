@@ -216,6 +216,15 @@ def build_parser() -> argparse.ArgumentParser:
     _add_config(lsolve)
     lsolve.add_argument("--obs", nargs="+", required=True, help="location export JSON files")
     lsolve.add_argument("--json", action="store_true")
+    lgps = lsub.add_parser("gps", help="query gpsd for a position fix")
+    _add_config(lgps)
+    lgps.add_argument("--host", default="127.0.0.1")
+    lgps.add_argument("--port", type=int, default=2947)
+
+    p = sub.add_parser("devices", help="inspect the device-timeline store")
+    _add_config(p)
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--mac", default=None, help="show one device by MAC")
 
     p = sub.add_parser("upgrade", help="migrate config to the current schema")
     _add_config(p)
@@ -892,8 +901,59 @@ def cmd_location(args) -> int:
                 f"{entry['anchors']:>7}  {','.join(entry['ssids']) or '-'}"
             )
         return 0
+    if args.action == "gps":
+        from .location import query_gpsd
+
+        result = query_gpsd(host=args.host, port=args.port)
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 0 if result.get("class") == "TPV" else 1
     print(f"wyrm: unknown location action: {args.action}", file=sys.stderr)
     return 2
+
+
+def cmd_devices(args) -> int:
+    from .devices import DeviceStore, device_store_path
+
+    config = _load(args)
+    store = DeviceStore(device_store_path(config))
+    devices = store.devices
+    if args.mac:
+        entry = devices.get(args.mac.lower())
+        if entry is None:
+            print(f"wyrm: no device {args.mac}", file=sys.stderr)
+            return 1
+        devices = {args.mac.lower(): entry}
+    if args.json:
+        payload = {
+            mac: {
+                "ssids": sorted(entry["ssids"]),
+                "channels": sorted(entry["channels"]),
+                "vendor": entry.get("vendor"),
+                "pmf": entry.get("pmf"),
+                "kind": entry.get("kind"),
+                "first_seen": entry.get("first_seen"),
+                "last_seen": entry.get("last_seen"),
+                "beacon_fingerprint": entry.get("beacon_fingerprint"),
+                "rsn_digest": entry.get("rsn_digest"),
+                "signal_mean_dbm": entry.get("signal_mean_dbm"),
+                "counters": entry.get("counters") or {},
+            }
+            for mac, entry in sorted(devices.items())
+        }
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    if not devices:
+        print("no devices tracked yet")
+        return 0
+    print(f"{'MAC':18} {'KIND':8} {'VENDOR':14} {'SSIDS':24} {'FRAMES':>7}  LAST SEEN")
+    for mac, entry in sorted(devices.items()):
+        counters = entry.get("counters") or {}
+        print(
+            f"{mac:18} {entry.get('kind', '?'):8} {entry.get('vendor') or '-':14} "
+            f"{','.join(sorted(entry['ssids'])) or '-':24} {counters.get('frames', 0):>7}  "
+            f"{entry.get('last_seen') or '-'}"
+        )
+    return 0
 
 
 def cmd_upgrade(args) -> int:
@@ -1032,6 +1092,8 @@ def dispatch(args) -> int:
         return cmd_honeypot(args)
     if args.command == "location":
         return cmd_location(args)
+    if args.command == "devices":
+        return cmd_devices(args)
     if args.command == "upgrade":
         return cmd_upgrade(args)
     if args.command == "test":

@@ -19,6 +19,7 @@
     "detect_csa": false,
     "detect_fingerprint_change": false,
     "detect_karma": false,
+    "detect_kick_loop": false,
     "detect_mac_rotation": false,
     "detect_malformed_ie": false,
     "detect_multichannel": false,
@@ -36,6 +37,7 @@
       74,
       221
     ],
+    "kick_loop_threshold": 3,
     "mac_rotation_threshold": 8,
     "oui_file": null,
     "probe_threshold": 50,

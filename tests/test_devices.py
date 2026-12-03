@@ -108,3 +108,36 @@ def test_device_store_merge_replaces_layer4_fields(tmp_path):
     )
     assert "rsn_digest" in store.devices["aa:aa:aa:aa:aa:aa"]
     assert store.devices["aa:aa:aa:aa:aa:aa"]["rsn_digest"] is None
+
+
+def test_device_store_merges_counters(tmp_path):
+    path = tmp_path / "state" / "devices.json"
+    store = DeviceStore(path)
+    store.merge(
+        {
+            "aa:aa:aa:aa:aa:aa": {
+                "ssids": set(),
+                "channels": set(),
+                "pmf": None,
+                "kind": "device",
+                "counters": {"frames": 10, "assocs": 2, "deauths_rx": 1},
+            }
+        },
+        "2026-12-03T14:00:00Z",
+    )
+    store.merge(
+        {
+            "aa:aa:aa:aa:aa:aa": {
+                "ssids": set(),
+                "channels": set(),
+                "pmf": None,
+                "kind": "device",
+                "counters": {"frames": 5, "assocs": 1},
+            }
+        },
+        "2026-12-03T14:01:00Z",
+    )
+    store.save()
+    reloaded = DeviceStore(path)
+    counters = reloaded.devices["aa:aa:aa:aa:aa:aa"]["counters"]
+    assert counters == {"frames": 15, "assocs": 3, "deauths_rx": 1}

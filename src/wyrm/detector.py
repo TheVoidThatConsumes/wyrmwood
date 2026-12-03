@@ -299,6 +299,20 @@ class Detector:
         from .oui import OuiResolver
 
         self._oui = OuiResolver(config.oui_file)
+        # Per-MAC activity counters (per-frame device timelines).
+        self._dev_counters: dict[str, dict] = defaultdict(
+            lambda: {
+                "frames": 0,
+                "probes": 0,
+                "assocs": 0,
+                "beacons": 0,
+                "deauths_tx": 0,
+                "deauths_rx": 0,
+                "disassocs_tx": 0,
+                "disassocs_rx": 0,
+            }
+        )
+        self._kick_events: dict[str, deque] = defaultdict(deque)
         for mac, entry in (known_devices or {}).items():
             if not isinstance(mac, str) or not isinstance(entry, dict):
                 continue
@@ -354,6 +368,11 @@ class Detector:
                     del sources[source]
             if not sources:
                 del self._probe_fingerprints[fingerprint]
+        for client, events in list(self._kick_events.items()):
+            while events and events[0][1] < cutoff:
+                events.popleft()
+            if not events:
+                del self._kick_events[client]
         self._last_prune = ts
 
     def _make_alert(
@@ -924,6 +943,57 @@ class Detector:
             frame_end=frame_no,
         )
 
+    def _kick_loop_alert(
+        self,
+        *,
+        client: str | None,
+        bssid: str | None,
+        kind: str,
+        ts: float,
+        frame_no: int,
+        channel: int | None,
+    ) -> Alert | None:
+        """Alert when a client repeatedly associates and gets kicked.
+
+        The classic deauth-kick loop: an attacker keeps disconnecting a
+        client that keeps reconnecting. ``kind`` is "assoc" for association
+        requests and "kick" for deauth/disassoc frames addressed to the
+        client.
+        """
+        if not self.config.detect_kick_loop:
+            return None
+        if client is None or client in {"ff:ff:ff:ff:ff:ff", "00:00:00:00:00:00"}:
+            return None
+        events = self._kick_events[client]
+        events.append((kind, ts))
+        cutoff = ts - self.config.window_seconds
+        while events and events[0][1] < cutoff:
+            events.popleft()
+        assocs = sum(1 for k, _ in events if k == "assoc")
+        kicks = sum(1 for k, _ in events if k == "kick")
+        threshold = self.config.kick_loop_threshold
+        if assocs < threshold or kicks < threshold:
+            return None
+        key = ("KICK_LOOP", client)
+        last = self._last_alert.get(key)
+        if last is not None and ts - last < self.config.window_seconds:
+            return None
+        self._last_alert[key] = ts
+        return self._make_alert(
+            type_="CLIENT_KICK_LOOP",
+            severity="high",
+            src=client,
+            dst=None,
+            bssid=bssid,
+            ssid=None,
+            channel=channel,
+            count=kicks,
+            first_ts=events[0][1],
+            last_ts=ts,
+            frame_start=frame_no,
+            frame_end=frame_no,
+        )
+
     def device_summary(self) -> dict[str, dict]:
         """Layer-4 state export for the device-timeline store.
 
@@ -971,6 +1041,15 @@ class Detector:
             vendor = self._oui.vendor_of(bssid)
             if vendor:
                 summary[bssid]["vendor"] = vendor
+        for mac, mac_counters in self._dev_counters.items():
+            if mac and mac != "unknown":
+                entry = summary.get(mac)
+                if entry is None:
+                    entry = summary.setdefault(
+                        mac,
+                        {"ssids": set(), "channels": set(), "pmf": None, "kind": "device"},
+                    )
+                entry["counters"] = dict(mac_counters)
         return summary
 
     def feed(self, pkt, frame_no: int) -> list[Alert]:
@@ -989,6 +1068,26 @@ class Detector:
         bssid = mac_norm(getattr(d11, "addr3", None)) or src
         if bssid in {"ff:ff:ff:ff:ff:ff", "00:00:00:00:00:00"}:
             bssid = src
+
+        # Per-MAC activity counters feed the persistent device timelines.
+        counters = self._dev_counters[src] if src else None
+        if counters is not None:
+            counters["frames"] += 1
+            if subtype == 4:
+                counters["probes"] += 1
+            elif subtype in (0, 2):
+                counters["assocs"] += 1
+            elif subtype == 8:
+                counters["beacons"] += 1
+            elif subtype == 12:
+                counters["deauths_tx"] += 1
+            elif subtype == 10:
+                counters["disassocs_tx"] += 1
+        if dst and dst not in {"ff:ff:ff:ff:ff:ff", "00:00:00:00:00:00"}:
+            if subtype == 12:
+                self._dev_counters[dst]["deauths_rx"] += 1
+            elif subtype == 10:
+                self._dev_counters[dst]["disassocs_rx"] += 1
 
         alerts: list[Alert] = []
 
@@ -1056,6 +1155,11 @@ class Detector:
                 )
                 if aggregate:
                     alerts.append(aggregate)
+            kick = self._kick_loop_alert(
+                client=dst, bssid=bssid, kind="kick", ts=ts, frame_no=frame_no, channel=channel
+            )
+            if kick:
+                alerts.append(kick)
             return alerts
 
         if subtype in (0, 2):  # association / reassociation request
@@ -1091,6 +1195,11 @@ class Detector:
                 )
                 if wps:
                     result.append(wps)
+            kick = self._kick_loop_alert(
+                client=src, bssid=bssid, kind="assoc", ts=ts, frame_no=frame_no, channel=channel
+            )
+            if kick:
+                result.append(kick)
             return result
 
         if subtype == 11:  # authentication

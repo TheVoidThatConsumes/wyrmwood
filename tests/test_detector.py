@@ -672,3 +672,53 @@ def test_layer4_detections_inactive_by_default():
         a.type in {"FINGERPRINT_CHANGE", "SIGNAL_DEVIATION", "SECURITY_DOWNGRADE"}
         for a in alerts
     )
+
+
+def test_kick_loop_detected():
+    cfg = DetectionConfig(
+        window_seconds=10, detect_kick_loop=True, kick_loop_threshold=3
+    )
+    packets = []
+    ts = 1000.0
+    for i in range(3):
+        # client associates with AP, then gets deauthed; repeat
+        packets.append(
+            Dot11(type=0, subtype=0, addr1=AP, addr2=STA, addr3=AP)
+        )
+        packets[-1].time = ts + i * 1.0
+        packets.append(
+            Dot11(type=0, subtype=12, addr1=STA, addr2=AP, addr3=AP)
+        )
+        packets[-1].time = ts + i * 1.0 + 0.2
+    alerts = detect_packets(packets, cfg)
+    loops = [a for a in alerts if a.type == "CLIENT_KICK_LOOP"]
+    assert len(loops) == 1
+    assert loops[0].src_mac == STA
+    assert loops[0].severity == "high"
+
+
+def test_kick_loop_below_threshold_quiet():
+    cfg = DetectionConfig(
+        window_seconds=10, detect_kick_loop=True, kick_loop_threshold=3
+    )
+    packets = [
+        Dot11(type=0, subtype=0, addr1=AP, addr2=STA, addr3=AP),
+        Dot11(type=0, subtype=12, addr1=STA, addr2=AP, addr3=AP),
+    ]
+    for pkt, ts in zip(packets, (1000.0, 1000.2)):
+        pkt.time = ts
+    alerts = detect_packets(packets, cfg)
+    assert not any(a.type == "CLIENT_KICK_LOOP" for a in alerts)
+
+
+def test_kick_loop_inactive_by_default():
+    cfg = DetectionConfig(window_seconds=10)
+    packets = []
+    ts = 1000.0
+    for i in range(3):
+        packets.append(Dot11(type=0, subtype=0, addr1=AP, addr2=STA, addr3=AP))
+        packets[-1].time = ts + i
+        packets.append(Dot11(type=0, subtype=12, addr1=STA, addr2=AP, addr3=AP))
+        packets[-1].time = ts + i + 0.2
+    alerts = detect_packets(packets, cfg)
+    assert not any(a.type == "CLIENT_KICK_LOOP" for a in alerts)

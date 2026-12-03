@@ -23,6 +23,48 @@ _DEFAULT_P0 = -40  # dBm at 1 m
 _DEFAULT_N = 2.5  # log-distance path-loss exponent
 
 
+def query_gpsd(host: str = "127.0.0.1", port: int = 2947, timeout: float = 3.0) -> dict:
+    """One-shot gpsd JSON query; returns the first TPV fix with mode >= 2."""
+    import socket as socket_module
+
+    try:
+        with socket_module.create_connection((host, port), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            sock.sendall(b'?WATCH={"enable":true,"json":true}\n')
+            with sock.makefile("r", encoding="utf-8") as fh:
+                for line in fh:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        data = json.loads(line)
+                    except ValueError:
+                        continue
+                    if data.get("class") == "TPV" and int(data.get("mode", 0)) >= 2:
+                        return {
+                            "class": "TPV",
+                            "mode": int(data["mode"]),
+                            "lat": data.get("lat"),
+                            "lon": data.get("lon"),
+                            "alt": data.get("alt"),
+                            "time": data.get("time"),
+                        }
+            return {"class": None, "error": "no GPS fix from gpsd"}
+    except OSError as exc:
+        return {"class": None, "error": f"gpsd unreachable: {exc}"}
+
+
+def _sensor_position(config: Config, sensor_name: str) -> dict | None:
+    """lat/lon of a location.sensors entry matching the export's sensor name."""
+    for sensor in config.location.sensors:
+        if not isinstance(sensor, dict) or sensor.get("name") != sensor_name:
+            continue
+        lat, lon = sensor.get("lat"), sensor.get("lon")
+        if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
+            return {"lat": float(lat), "lon": float(lon)}
+    return None
+
+
 def export_location(config: Config, output: str | os.PathLike[str] | None = None) -> dict:
     """Export this sensor's per-BSSID signal observations to JSON."""
     store = DeviceStore(device_store_path(config))
@@ -36,10 +78,12 @@ def export_location(config: Config, output: str | os.PathLike[str] | None = None
             "ssids": sorted(entry["ssids"]),
             "vendor": entry.get("vendor"),
         }
+    sensor_name = config.outputs.ocelli_host or socket.gethostname()
     payload = {
         "schema_version": 1,
-        "sensor": config.outputs.ocelli_host or socket.gethostname(),
+        "sensor": sensor_name,
         "exported_at": _now_iso(),
+        "position": _sensor_position(config, sensor_name),
         "observations": observations,
     }
     if output is None:
