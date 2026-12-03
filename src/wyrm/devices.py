@@ -54,6 +54,7 @@ class DeviceStore:
                 "beacon_fingerprint": entry.get("beacon_fingerprint"),
                 "rsn_digest": entry.get("rsn_digest"),
                 "signal_mean_dbm": entry.get("signal_mean_dbm"),
+                "vendor": entry.get("vendor"),
             }
 
     def merge(self, observations: dict[str, dict], now: str) -> bool:
@@ -82,7 +83,7 @@ class DeviceStore:
             }
             entry["ssids"].update(str(s) for s in (obs.get("ssids") or []) if s)
             entry["channels"].update(int(c) for c in (obs.get("channels") or []))
-            for field in ("beacon_fingerprint", "rsn_digest", "signal_mean_dbm"):
+            for field in ("beacon_fingerprint", "rsn_digest", "signal_mean_dbm", "vendor"):
                 if field in obs:
                     entry[field] = obs[field]
             if obs.get("pmf") is not None:
@@ -135,6 +136,7 @@ class DeviceStore:
                     "beacon_fingerprint": entry.get("beacon_fingerprint"),
                     "rsn_digest": entry.get("rsn_digest"),
                     "signal_mean_dbm": entry.get("signal_mean_dbm"),
+                    "vendor": entry.get("vendor"),
                 }
                 for mac, entry in sorted(self.devices.items())
             },

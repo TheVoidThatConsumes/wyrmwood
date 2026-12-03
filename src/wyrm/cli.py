@@ -206,6 +206,17 @@ def build_parser() -> argparse.ArgumentParser:
     cret.add_argument("--pcap-days", type=int, required=True)
     cret.add_argument("--alert-days", type=int, default=None)
 
+    p = sub.add_parser("location", help="multi-sensor trilateration (export/solve)")
+    _add_config(p)
+    lsub = p.add_subparsers(dest="action", required=True)
+    lexport = lsub.add_parser("export", help="export this sensor's signal observations")
+    _add_config(lexport)
+    lexport.add_argument("--output", default=None)
+    lsolve = lsub.add_parser("solve", help="trilaterate targets from sensor exports")
+    _add_config(lsolve)
+    lsolve.add_argument("--obs", nargs="+", required=True, help="location export JSON files")
+    lsolve.add_argument("--json", action="store_true")
+
     p = sub.add_parser("upgrade", help="migrate config to the current schema")
     _add_config(p)
     p.add_argument("--check", action="store_true")
@@ -817,6 +828,74 @@ def cmd_config(args) -> int:
     return 0
 
 
+def cmd_location(args) -> int:
+    from pathlib import Path
+
+    from .location import export_location, sensors_from_config, solve_locations
+
+    config = _load(args)
+    if args.action == "export":
+        output = args.output
+        payload = export_location(config, output=output)
+        path = output or str(Path(config.state_dir) / "location-export.json")
+        print(
+            json.dumps(
+                {
+                    "path": path,
+                    "sensor": payload["sensor"],
+                    "observations": len(payload["observations"]),
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 0
+    if args.action == "solve":
+        exports = []
+        for path in args.obs:
+            try:
+                data = json.loads(Path(path).read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                print(f"wyrm: cannot read {path}: {exc}", file=sys.stderr)
+                return 2
+            exports.append(data)
+        anchors = sensors_from_config(config)
+        results = solve_locations(
+            exports,
+            sensors=anchors,
+            p0=config.location.p0_dbm,
+            n=config.location.path_loss_n,
+        )
+        if args.json:
+            print(
+                json.dumps(
+                    {"anchors": sorted(anchors), "targets": results},
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+            return 0
+        if not anchors:
+            print(
+                "wyrm: no location.sensors with coordinates configured; "
+                "anchors are required to solve",
+                file=sys.stderr,
+            )
+            return 2
+        print(f"{'BSSID':18} {'X':>8} {'Y':>8} {'ANCHORS':>7}  SSIDS")
+        for entry in results.values():
+            located = entry["located"]
+            print(
+                f"{entry['bssid']:18} "
+                f"{entry['x'] if located else '-':>8} "
+                f"{entry['y'] if located else '-':>8} "
+                f"{entry['anchors']:>7}  {','.join(entry['ssids']) or '-'}"
+            )
+        return 0
+    print(f"wyrm: unknown location action: {args.action}", file=sys.stderr)
+    return 2
+
+
 def cmd_upgrade(args) -> int:
     from .upgrade import rollback_config, upgrade_config
 
@@ -951,6 +1030,8 @@ def dispatch(args) -> int:
         return cmd_vpn(args)
     if args.command == "honeypot":
         return cmd_honeypot(args)
+    if args.command == "location":
+        return cmd_location(args)
     if args.command == "upgrade":
         return cmd_upgrade(args)
     if args.command == "test":

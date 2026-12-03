@@ -549,7 +549,7 @@ def _feed(cfg, packets, known=None):
 
 def test_fingerprint_change_with_known_device():
     cfg = DetectionConfig(detect_fingerprint_change=True)
-    known = {AP: {"beacon_fingerprint": "previous-fingerprint"}}
+    known = {AP: {"beacon_fingerprint": "v2:previous-fingerprint"}}
     alerts = _feed(cfg, [beacon_sig(rsn=_rsn_info(True), ts=1000)], known=known)
     changes = [a for a in alerts if a.type == "FINGERPRINT_CHANGE"]
     assert len(changes) == 1
@@ -561,9 +561,68 @@ def test_fingerprint_unchanged_is_quiet():
 
     cfg = DetectionConfig(detect_fingerprint_change=True)
     pkt = beacon_sig(rsn=_rsn_info(True), ts=1000)
-    known = {AP: {"beacon_fingerprint": _beacon_fingerprint(pkt)}}
+    known = {AP: {"beacon_fingerprint": _beacon_fingerprint(pkt, cfg.fingerprint_ie_ids)}}
     alerts = _feed(cfg, [pkt], known=known)
     assert not any(a.type == "FINGERPRINT_CHANGE" for a in alerts)
+
+
+def test_fingerprint_scheme_upgrade_is_quiet():
+    """Old-scheme stored fingerprints rebuild state without alerting."""
+    cfg = DetectionConfig(detect_fingerprint_change=True)
+    known = {AP: {"beacon_fingerprint": "deadbeef"}}  # no v2: prefix
+    alerts = _feed(cfg, [beacon_sig(rsn=_rsn_info(True), ts=1000)], known=known)
+    assert not any(a.type == "FINGERPRINT_CHANGE" for a in alerts)
+
+
+def test_fingerprint_covers_full_ie_values():
+    from wyrm.detector import _beacon_fingerprint
+
+    cfg = DetectionConfig()
+
+    def pkt_with_vendor_ie(tail: bytes):
+        info = b"\x00\x50\xf2\x04" + b"\x00" * 60 + tail
+        return beacon_sig(ts=1000) / Dot11Elt(ID=221, info=info)
+
+    a = _beacon_fingerprint(pkt_with_vendor_ie(b"\x01"), cfg.fingerprint_ie_ids)
+    b = _beacon_fingerprint(pkt_with_vendor_ie(b"\x02"), cfg.fingerprint_ie_ids)
+    assert a != b
+
+
+def test_vendor_mismatch_detected():
+    cfg = DetectionConfig(
+        rogue_ssid_allowlist=["HomeNet"],
+        rogue_ap_allowlist=[],
+        detect_vendor_mismatch=True,
+        allowed_vendors=["Cisco"],
+    )
+    # OUI 00:13:37 = Hak5
+    alerts = detect_packets(
+        [beacon_ext("HomeNet", src="00:13:37:00:00:01", ts=1000)], cfg
+    )
+    mismatch = [a for a in alerts if a.type == "VENDOR_MISMATCH"]
+    assert len(mismatch) == 1
+    assert mismatch[0].vendor == "Hak5"
+    assert mismatch[0].ssid == "HomeNet"
+
+
+def test_vendor_mismatch_quiet_when_allowed():
+    cfg = DetectionConfig(
+        rogue_ssid_allowlist=["HomeNet"],
+        detect_vendor_mismatch=True,
+        allowed_vendors=["Hak5"],
+    )
+    alerts = detect_packets(
+        [beacon_ext("HomeNet", src="00:13:37:00:00:01", ts=1000)], cfg
+    )
+    assert not any(a.type == "VENDOR_MISMATCH" for a in alerts)
+
+
+def test_vendor_mismatch_inactive_by_default():
+    cfg = DetectionConfig(rogue_ssid_allowlist=["HomeNet"])
+    alerts = detect_packets(
+        [beacon_ext("HomeNet", src="00:13:37:00:00:01", ts=1000)], cfg
+    )
+    assert not any(a.type == "VENDOR_MISMATCH" for a in alerts)
 
 
 def test_security_downgrade_rsn_to_open():

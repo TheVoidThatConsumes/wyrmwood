@@ -32,6 +32,7 @@ a pile of hand-edited systemd units.
 | `FINGERPRINT_CHANGE` | BSSID's beacon IE fingerprint changed | optional (`detect_fingerprint_change`) |
 | `SIGNAL_DEVIATION` | Beacon power deviates sharply from the BSSID baseline | optional (`detect_signal_deviation`, `signal_deviation_db`) |
 | `SECURITY_DOWNGRADE` | BSSID dropped its RSN element (WPA→open) | optional (`detect_security_downgrade`) |
+| `VENDOR_MISMATCH` | Allowlisted SSID from a BSSID whose OUI vendor is not allowlisted | optional (`detect_vendor_mismatch`, `allowed_vendors`) |
 | `DEAUTH_UNPROTECTED` / `DISASSOC_UNPROTECTED` | Unprotected management frame when PMF is required | optional (`require_pmf`) |
 | `DEAUTH` / `DISASSOC` | Single-frame visibility | optional (`emit_single`) |
 
@@ -154,6 +155,7 @@ wyrm retention       delete old pcaps/alerts
 wyrm vpn             opt-in WireGuard status/peers/apply/down/watch
 wyrm honeypot        opt-in passive SSH/generic TCP listeners
 wyrm upgrade         migrate config schema (--check, --rollback)
+wyrm location       multi-sensor trilateration (export/solve)
 wyrm start|stop|restart
 ```
 
@@ -236,7 +238,11 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "detect_fingerprint_change": false,
     "detect_signal_deviation": false,
     "signal_deviation_db": 20,
-    "detect_security_downgrade": false
+    "detect_security_downgrade": false,
+    "fingerprint_ie_ids": [48, 50, 61, 74, 221],
+    "detect_vendor_mismatch": false,
+    "allowed_vendors": [],
+    "oui_file": null
   },
   "rf": {
     "enabled": false,
@@ -268,6 +274,11 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "allowed_bind_addresses": [],
     "allowed_ports": [],
     "listeners": []
+  },
+  "location": {
+    "p0_dbm": -40,
+    "path_loss_n": 2.5,
+    "sensors": []
   },
   "outputs": {
     "eve_file": null,
@@ -499,6 +510,30 @@ sudo wyrm honeypot status --json
 sudo systemctl disable --now wyrm-honeypot.service
 sudo wyrm honeypot disable
 ```
+
+## Location (multi-sensor trilateration)
+
+Wyrmwood is a single-sensor program; trilateration needs observations from
+several sensors. Each sensor exports its per-BSSID signal observations from
+the device store, and one host solves for positions:
+
+```bash
+# on each sensor:
+sudo wyrm location export --output /tmp/sensor-north.json
+
+# on one host, with anchor coordinates in the config:
+#   location.sensors = [{"name": "north", "x": 0, "y": 20}, ...]
+sudo wyrm config set location.sensors '[{"name":"north","x":0,"y":20},{"name":"east","x":20,"y":0},{"name":"south","x":0,"y":-20}]'
+wyrm location solve --obs /tmp/sensor-north.json /tmp/sensor-east.json /tmp/sensor-south.json --json
+```
+
+RSSI is converted to distance with the log-distance path-loss model
+(`location.p0_dbm`, received power at 1 m, default -40; `location.path_loss_n`,
+default 2.5) and positions are solved with linearised least squares refined by
+Gauss-Newton. Targets seen by fewer than three positioned anchors are reported
+with `located: false`, never guessed at. Calibrate `p0_dbm` against a known
+position before trusting absolute coordinates; vendor and SSID context ride
+along in the export. Sensor exports are `0600` and contain only metadata.
 
 ## Why not Suricata for this?
 

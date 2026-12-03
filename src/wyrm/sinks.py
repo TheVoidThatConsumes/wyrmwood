@@ -45,6 +45,7 @@ def eve_event(alert: Alert) -> dict:
             "ssid": alert.ssid,
             "channel": alert.channel,
             "protected": alert.protected,
+            "vendor": alert.vendor,
         },
         "wyrm": data,
     }

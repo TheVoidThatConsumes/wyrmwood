@@ -139,6 +139,16 @@ class DetectionConfig:
     detect_signal_deviation: bool = False
     signal_deviation_db: int = 20
     detect_security_downgrade: bool = False
+    # IE-value fingerprinting: these IE IDs contribute their full payload to
+    # the beacon fingerprint (all other IEs contribute their ID only).
+    fingerprint_ie_ids: list[int] = field(default_factory=lambda: [48, 50, 61, 74, 221])
+    # OUI rules: an allowlisted SSID beaconed by a BSSID whose vendor is not
+    # in allowed_vendors is a VENDOR_MISMATCH (evil twin on foreign hardware).
+    detect_vendor_mismatch: bool = False
+    allowed_vendors: list[str] = field(default_factory=list)
+    # Optional IEEE OUI database (oui.txt) for vendor classification; the
+    # built-in curated table is used when this is unset.
+    oui_file: str | None = None
 
 
 @dataclass
@@ -250,6 +260,21 @@ class HoneypotConfig:
 
 
 @dataclass
+class LocationConfig:
+    """Multi-sensor trilateration parameters.
+
+    Sensors export per-BSSID signal observations; `wyrm location solve`
+    combines observations from several sensor files with these parameters.
+    Coordinates are local metres; a sensor without coordinates exports data
+    but cannot be used as an anchor.
+    """
+
+    p0_dbm: int = -40  # received power at 1 m (calibration constant)
+    path_loss_n: float = 2.5  # log-distance path-loss exponent
+    sensors: list[dict] = field(default_factory=list)
+
+
+@dataclass
 class Config:
     schema_version: int = CONFIG_SCHEMA_VERSION
     interface: str = "wlan1"
@@ -265,6 +290,7 @@ class Config:
     outputs: OutputConfig = field(default_factory=OutputConfig)
     vpn: VpnConfig = field(default_factory=VpnConfig)
     honeypot: HoneypotConfig = field(default_factory=HoneypotConfig)
+    location: LocationConfig = field(default_factory=LocationConfig)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Config":
@@ -352,6 +378,7 @@ class Config:
                 "outputs",
                 "vpn",
                 "honeypot",
+                "location",
             }
         }
         hp_data = data.get("honeypot", {})
@@ -402,6 +429,7 @@ class Config:
             outputs=OutputConfig(**_known(OutputConfig, data.get("outputs", {}))),
             vpn=vpn,
             honeypot=honeypot,
+            location=LocationConfig(**_known(LocationConfig, data.get("location", {}))),
         )
 
     def validate(self) -> None:
@@ -518,6 +546,21 @@ class Config:
         check(
             _is_int(det.signal_deviation_db) and 1 <= det.signal_deviation_db <= 80,
             "detection.signal_deviation_db must be 1..80",
+        )
+        check(isinstance(det.detect_vendor_mismatch, bool), "detection.detect_vendor_mismatch must be boolean")
+        check(
+            isinstance(det.fingerprint_ie_ids, list)
+            and all(_is_int(i) and 0 <= i <= 255 for i in det.fingerprint_ie_ids),
+            "detection.fingerprint_ie_ids must be a list of IE ids 0..255",
+        )
+        check(
+            isinstance(det.allowed_vendors, list)
+            and all(isinstance(v, str) and v for v in det.allowed_vendors),
+            "detection.allowed_vendors must be a list of non-empty vendor names",
+        )
+        check(
+            det.oui_file is None or isinstance(det.oui_file, str),
+            "detection.oui_file must be a string or null",
         )
         check(
             _is_int(det.wps_threshold) and 1 <= det.wps_threshold <= 1_000_000,
@@ -907,6 +950,29 @@ class Config:
                     errors.append(f"{label} duplicates another listener endpoint")
                 else:
                     endpoints.add(endpoint)
+
+        loc = self.location
+        check(_is_int(loc.p0_dbm) and -120 <= loc.p0_dbm <= 0, "location.p0_dbm must be -120..0")
+        check(
+            _is_number(loc.path_loss_n) and 1.0 <= loc.path_loss_n <= 6.0,
+            "location.path_loss_n must be 1..6",
+        )
+        check(isinstance(loc.sensors, list), "location.sensors must be a list")
+        sensor_names: set[str] = set()
+        for index, sensor in enumerate(loc.sensors):
+            label = f"location.sensors[{index}]"
+            if not isinstance(sensor, dict):
+                errors.append(f"{label} must be an object")
+                continue
+            name = sensor.get("name")
+            if not isinstance(name, str) or not name:
+                errors.append(f"{label}.name must be a non-empty string")
+            elif name in sensor_names:
+                errors.append(f"{label}.name is duplicated")
+            else:
+                sensor_names.add(name)
+            check(_is_number(sensor.get("x")), f"{label}.x must be a number")
+            check(_is_number(sensor.get("y")), f"{label}.y must be a number")
 
         if errors:
             raise ValueError("invalid config: " + "; ".join(errors))

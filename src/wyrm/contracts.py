@@ -52,6 +52,7 @@ SIGNATURE_IDS = {
     "FINGERPRINT_CHANGE": 910020,
     "SIGNAL_DEVIATION": 910021,
     "SECURITY_DOWNGRADE": 910022,
+    "VENDOR_MISMATCH": 910023,
 }
 
 SEVERITY_LABEL = {
@@ -228,6 +229,7 @@ def _alert_data(alert) -> dict[str, Any]:
             "ssid": alert.ssid,
             "channel": alert.channel,
             "protected": alert.protected,
+            "vendor": alert.vendor,
         },
         "wyrm": data,
     }

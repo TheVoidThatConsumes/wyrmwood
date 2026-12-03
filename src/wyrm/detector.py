@@ -33,6 +33,7 @@ class Alert:
     frame_end: int | None = None
     schema_version: int = SCHEMA_VERSION
     tool: str = "wyrm"
+    vendor: str | None = None
 
     def __post_init__(self) -> None:
         if not self.source:
@@ -183,30 +184,36 @@ def _has_wps_ie(pkt) -> bool:
     return False
 
 
-def _beacon_fingerprint(pkt) -> str:
+def _beacon_fingerprint(pkt, full_ie_ids) -> str:
     """Hash of the beacon's IE structure and values (SSID excluded).
 
-    Kismet-style fingerprinting: the IE list plus a prefix of each element's
-    payload identifies a specific AP firmware/configuration. The SSID is
-    excluded so a rename does not read as a fingerprint change.
+    Kismet-style fingerprinting, scheme v2: IEs listed in ``full_ie_ids``
+    contribute their complete payload (a marker byte distinguishes "full
+    value present" from "ID only"); all other IEs contribute their ID only.
+    The SSID is excluded so a rename does not read as a fingerprint change.
     """
     import hashlib
 
     digest = hashlib.sha256()
+    full = set(full_ie_ids)
     elt = pkt.getlayer(Dot11Elt)
     while elt is not None:
         ie_id = getattr(elt, "ID", None)
         if isinstance(ie_id, int) and ie_id != 0:
+            digest.update(bytes([ie_id]))
             info = getattr(elt, "info", b"")
-            if isinstance(info, bytes):
-                digest.update(bytes([ie_id]))
-                digest.update(info[:32])
+            if ie_id in full and isinstance(info, bytes):
+                digest.update(b"\x00")  # marker: full value present
+                digest.update(info)
         payload = getattr(elt, "payload", None)
         nxt = payload.getlayer(Dot11Elt) if payload is not None else None
         if nxt is elt:
             break
         elt = nxt
-    return digest.hexdigest()
+    return f"{_FINGERPRINT_SCHEME}:{digest.hexdigest()}"
+
+
+_FINGERPRINT_SCHEME = "v2"
 
 
 def _rsn_digest(pkt) -> str | None:
@@ -289,6 +296,9 @@ class Detector:
         self._signals: dict[str, deque] = defaultdict(
             lambda: deque(maxlen=20)
         )
+        from .oui import OuiResolver
+
+        self._oui = OuiResolver(config.oui_file)
         for mac, entry in (known_devices or {}).items():
             if not isinstance(mac, str) or not isinstance(entry, dict):
                 continue
@@ -362,6 +372,7 @@ class Detector:
         frame_start: int | None,
         frame_end: int | None,
         protected: bool | None = None,
+        vendor: str | None = None,
     ) -> Alert:
         return Alert(
             timestamp=ts_to_iso(last_ts),
@@ -380,6 +391,7 @@ class Detector:
             evidence=self.evidence,
             frame_start=frame_start,
             frame_end=frame_end,
+            vendor=vendor,
         )
 
     def _window_alert(
@@ -784,7 +796,14 @@ class Detector:
     ) -> Alert | None:
         previous = self._fingerprints.get(bssid)
         self._fingerprints[bssid] = fingerprint
-        if not previous or previous == fingerprint:
+        # Scheme-guarded: fingerprints written by older schemes never match,
+        # so a scheme upgrade rebuilds state quietly instead of alerting once
+        # per device.
+        if (
+            not previous
+            or not previous.startswith(f"{_FINGERPRINT_SCHEME}:")
+            or previous == fingerprint
+        ):
             return None
         key = ("FINGERPRINT", bssid)
         last = self._last_alert.get(key)
@@ -804,6 +823,41 @@ class Detector:
             last_ts=ts,
             frame_start=frame_no,
             frame_end=frame_no,
+        )
+
+    def _vendor_alert(
+        self, *, bssid: str, ssid: str, ts: float, frame_no: int, channel: int | None
+    ) -> Alert | None:
+        """OUI rule: an allowlisted SSID beaconed by hardware whose vendor is
+        not in allowed_vendors is an evil twin on foreign equipment."""
+        if not self._ssid_allowlist or ssid not in self._ssid_allowlist:
+            return None
+        if bssid in self._allowlist:
+            return None
+        if not self.config.allowed_vendors:
+            return None
+        vendor = self._oui.vendor_of(bssid)
+        if vendor is None or vendor in self.config.allowed_vendors:
+            return None
+        key = ("VENDOR", ssid, bssid)
+        last = self._last_alert.get(key)
+        if last is not None and ts - last < self.config.window_seconds:
+            return None
+        self._last_alert[key] = ts
+        return self._make_alert(
+            type_="VENDOR_MISMATCH",
+            severity="high",
+            src=bssid,
+            dst=None,
+            bssid=bssid,
+            ssid=ssid,
+            channel=channel,
+            count=1,
+            first_ts=ts,
+            last_ts=ts,
+            frame_start=frame_no,
+            frame_end=frame_no,
+            vendor=vendor,
         )
 
     def _security_alert(
@@ -913,6 +967,10 @@ class Detector:
                     bssid, {"ssids": set(), "channels": set(), "pmf": None, "kind": "ap"}
                 )
                 entry["signal_mean_dbm"] = int(round(sum(samples) / len(samples)))
+        for bssid in list(summary):
+            vendor = self._oui.vendor_of(bssid)
+            if vendor:
+                summary[bssid]["vendor"] = vendor
         return summary
 
     def feed(self, pkt, frame_no: int) -> list[Alert]:
@@ -1193,10 +1251,18 @@ class Detector:
                 if self.config.detect_fingerprint_change:
                     alert = self._fingerprint_alert(
                         bssid=bssid,
-                        fingerprint=_beacon_fingerprint(pkt),
+                        fingerprint=_beacon_fingerprint(
+                            pkt, self.config.fingerprint_ie_ids
+                        ),
                         ts=ts,
                         frame_no=frame_no,
                         channel=channel,
+                    )
+                    if alert:
+                        alerts.append(alert)
+                if self.config.detect_vendor_mismatch and ssid:
+                    alert = self._vendor_alert(
+                        bssid=bssid, ssid=ssid, ts=ts, frame_no=frame_no, channel=channel
                     )
                     if alert:
                         alerts.append(alert)

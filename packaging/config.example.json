@@ -11,6 +11,7 @@
   },
   "channel": 6,
   "detection": {
+    "allowed_vendors": [],
     "assoc_threshold": 20,
     "auth_threshold": 20,
     "beacon_threshold": 50,
@@ -24,10 +25,19 @@
     "detect_pmf_downgrade": false,
     "detect_security_downgrade": false,
     "detect_signal_deviation": false,
+    "detect_vendor_mismatch": false,
     "detect_wps": false,
     "disassoc_threshold": 10,
     "emit_single": false,
+    "fingerprint_ie_ids": [
+      48,
+      50,
+      61,
+      74,
+      221
+    ],
     "mac_rotation_threshold": 8,
+    "oui_file": null,
     "probe_threshold": 50,
     "require_pmf": false,
     "rogue_ap_allowlist": [],
@@ -45,6 +55,11 @@
     "listeners": []
   },
   "interface": "wlan1",
+  "location": {
+    "p0_dbm": -40,
+    "path_loss_n": 2.5,
+    "sensors": []
+  },
   "log_dir": "/var/log/wyrm",
   "outputs": {
     "elastic_api_key": null,
