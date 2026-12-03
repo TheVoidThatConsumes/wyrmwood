@@ -10,6 +10,7 @@ from .alerts import append_alerts
 from .config import Config
 from .detector import process_pcap
 from .outbox import Outbox
+from .rf import process_pcap as process_rf_pcap
 from .sinks import emit
 from .util import now_iso
 
@@ -65,12 +66,20 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
 
         written = append_alerts(alerts, config.alert_file)
         sink_results = emit(alerts, config)
+        rf_events: list[dict] = []
+        if config.rf.enabled and config.outputs.ocelli_url:
+            try:
+                rf_events = process_rf_pcap(str(pcap), config)
+            except Exception:
+                LOG.exception("RF analysis failed for %s", pcap.name)
         queued = 0
+        rf_queued = 0
         if config.outputs.ocelli_url:
             try:
                 outbox = Outbox.from_config(config)
                 try:
                     queued = outbox.enqueue(alerts, config)
+                    rf_queued = outbox.enqueue_events(rf_events, config)
                 finally:
                     outbox.close()
             except Exception as exc:
@@ -84,6 +93,8 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
                     "processed_at": now_iso(),
                     "alerts": written,
                     "outbox_queued": queued,
+                    "rf_events": len(rf_events),
+                    "rf_queued": rf_queued,
                     "sinks": sink_results,
                     "pcap": pcap.name,
                 },
@@ -97,10 +108,12 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
         processed += 1
         total_alerts += written
         LOG.info(
-            "%s: %d alert(s) outbox=%d sinks=%s",
+            "%s: %d alert(s) outbox=%d rf=%d/%d sinks=%s",
             pcap.name,
             written,
             queued,
+            len(rf_events),
+            rf_queued,
             sink_results,
         )
 

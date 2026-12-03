@@ -122,6 +122,41 @@ HONEYPOT_FORBIDDEN_FIELDS = {
     "session_key",
 }
 
+SOURCE_RF = "wyrm-rf"
+RF_EVENTS = (
+    "channel_congestion",
+    "noise_anomaly",
+    "frame_visibility_drop",
+    "jamming_suspected",
+)
+RF_EVENT_SEVERITY = {
+    "channel_congestion": "low",
+    "noise_anomaly": "medium",
+    "frame_visibility_drop": "medium",
+    "jamming_suspected": "high",
+}
+RF_SIGNATURE_IDS = {
+    "channel_congestion": 913001,
+    "noise_anomaly": 913002,
+    "frame_visibility_drop": 913003,
+    "jamming_suspected": 913004,
+}
+RF_FORBIDDEN_FIELDS = {
+    "mac",
+    "bssid",
+    "ssid",
+    "payload",
+    "password",
+    "passwd",
+    "credential",
+    "credentials",
+    "private_key",
+    "secret",
+    "auth_token",
+    "cookie",
+    "session_key",
+}
+
 
 def _canonical(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -245,6 +280,109 @@ def health_event(
         "severity": severity,
         "entities": {field: None for field in ENTITY_FIELDS},
         "data": {"status": status, "health": health},
+    }
+
+
+def rf_event(
+    *,
+    host: str,
+    timestamp: str,
+    event: str,
+    interface: str,
+    channel: int,
+    band: str,
+    window_seconds: int,
+    window_start: str,
+    frame_count: int,
+    baseline_frame_count: int,
+    drop_pct: int,
+    signal_dbm: int | None = None,
+    noise_dbm: int | None = None,
+    reason: str | None = None,
+) -> dict[str, Any]:
+    """Ocelli envelope for one aggregate-only RF anomaly observation."""
+    if event not in RF_EVENTS:
+        raise ValueError(f"unknown RF event: {event}")
+    for label, value in (
+        ("host", host),
+        ("timestamp", timestamp),
+        ("interface", interface),
+        ("band", band),
+        ("window_start", window_start),
+    ):
+        if not isinstance(value, str) or not value:
+            raise ValueError(f"RF {label} must be a non-empty string")
+    if not isinstance(channel, int) or isinstance(channel, bool) or not 1 <= channel <= 233:
+        raise ValueError("RF channel must be 1..233")
+    if (
+        not isinstance(window_seconds, int)
+        or isinstance(window_seconds, bool)
+        or not 1 <= window_seconds <= 3600
+    ):
+        raise ValueError("RF window_seconds must be 1..3600")
+    for label, value in (
+        ("frame_count", frame_count),
+        ("baseline_frame_count", baseline_frame_count),
+    ):
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise ValueError(f"RF {label} must be a non-negative integer")
+    if not isinstance(drop_pct, int) or isinstance(drop_pct, bool) or not 0 <= drop_pct <= 100:
+        raise ValueError("RF drop_pct must be 0..100")
+    for label, value in (("signal_dbm", signal_dbm), ("noise_dbm", noise_dbm)):
+        if value is not None and (
+            not isinstance(value, int)
+            or isinstance(value, bool)
+            or not -120 <= value <= 0
+        ):
+            raise ValueError(f"RF {label} must be -120..0 or null")
+    if reason is not None and (not isinstance(reason, str) or not reason or len(reason) > 512):
+        raise ValueError("RF reason must be a non-empty string up to 512 characters")
+
+    level = RF_EVENT_SEVERITY[event]
+    identity = {
+        "host": host,
+        "event": event,
+        "interface": interface,
+        "channel": channel,
+        "window_start": window_start,
+        "window_seconds": window_seconds,
+    }
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "id": stable_id(SOURCE_RF, "alert", identity),
+        "source": SOURCE_RF,
+        "event_type": "alert",
+        "timestamp": timestamp,
+        "host": host,
+        "severity": level,
+        "entities": {field: None for field in ENTITY_FIELDS},
+        "data": {
+            "alert": {
+                "signature_id": RF_SIGNATURE_IDS[event],
+                "signature": f"WYRM RF {event.upper()}",
+                "category": "rf",
+                "severity": OCELLI_SEVERITY[level],
+                "severity_label": SEVERITY_LABEL[level],
+                "metadata": {
+                    "signature_severity": [SEVERITY_LABEL[level].title()],
+                    "wyrm_type": [f"RF_{event.upper()}"],
+                },
+            },
+            "rf": {
+                "event": event,
+                "interface": interface,
+                "channel": channel,
+                "band": band,
+                "window_seconds": window_seconds,
+                "window_start": window_start,
+                "frame_count": frame_count,
+                "baseline_frame_count": baseline_frame_count,
+                "drop_pct": drop_pct,
+                "signal_dbm": signal_dbm,
+                "noise_dbm": noise_dbm,
+                "reason": reason,
+            },
+        },
     }
 
 

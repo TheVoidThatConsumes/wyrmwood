@@ -26,6 +26,16 @@
     "require_pmf": false,
     "rogue_ap_allowlist": []
   },
+  "rf": {
+    "enabled": false,
+    "window_seconds": 60,
+    "baseline_windows": 15,
+    "min_baseline_frames": 100,
+    "visibility_drop_pct": 80,
+    "noise_delta_db": 15,
+    "congestion_frames": 2000,
+    "rate_limit_seconds": 60
+  },
   "retention": {
     "pcap_days": 7,
     "alert_days": 30,

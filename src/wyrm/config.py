@@ -115,6 +115,20 @@ class DetectionConfig:
 
 
 @dataclass
+class RFConfig:
+    """Aggregate RF anomaly producer (wyrm-rf), disabled by default."""
+
+    enabled: bool = False
+    window_seconds: int = 60
+    baseline_windows: int = 15
+    min_baseline_frames: int = 100
+    visibility_drop_pct: int = 80
+    noise_delta_db: int = 15
+    congestion_frames: int = 2000
+    rate_limit_seconds: int = 60
+
+
+@dataclass
 class RetentionConfig:
     pcap_days: int = 7
     alert_days: int = 30
@@ -212,6 +226,7 @@ class Config:
     log_dir: str = "/var/log/wyrm"
     capture: CaptureConfig = field(default_factory=CaptureConfig)
     detection: DetectionConfig = field(default_factory=DetectionConfig)
+    rf: RFConfig = field(default_factory=RFConfig)
     retention: RetentionConfig = field(default_factory=RetentionConfig)
     outputs: OutputConfig = field(default_factory=OutputConfig)
     vpn: VpnConfig = field(default_factory=VpnConfig)
@@ -237,6 +252,7 @@ class Config:
                 "schema_version",
                 "capture",
                 "detection",
+                "rf",
                 "retention",
                 "outputs",
                 "vpn",
@@ -300,6 +316,7 @@ class Config:
             schema_version=CONFIG_SCHEMA_VERSION,
             capture=CaptureConfig(**_known(CaptureConfig, data.get("capture", {}))),
             detection=DetectionConfig(**_known(DetectionConfig, data.get("detection", {}))),
+            rf=RFConfig(**_known(RFConfig, data.get("rf", {}))),
             retention=RetentionConfig(**_known(RetentionConfig, data.get("retention", {}))),
             outputs=OutputConfig(**_known(OutputConfig, data.get("outputs", {}))),
             vpn=vpn,
@@ -379,6 +396,41 @@ class Config:
             isinstance(det.rogue_ap_allowlist, list)
             and all(isinstance(m, str) for m in det.rogue_ap_allowlist),
             "detection.rogue_ap_allowlist must be a list of MAC strings",
+        )
+
+        rf = self.rf
+        check(isinstance(rf.enabled, bool), "rf.enabled must be boolean")
+        check(
+            _is_int(rf.window_seconds) and 1 <= rf.window_seconds <= 3600,
+            "rf.window_seconds must be 1..3600",
+        )
+        check(
+            _is_int(rf.baseline_windows) and 1 <= rf.baseline_windows <= 1440,
+            "rf.baseline_windows must be 1..1440",
+        )
+        check(
+            _is_int(rf.min_baseline_frames)
+            and 1 <= rf.min_baseline_frames <= 1_000_000,
+            "rf.min_baseline_frames must be 1..1000000",
+        )
+        check(
+            _is_int(rf.visibility_drop_pct)
+            and 1 <= rf.visibility_drop_pct <= 100,
+            "rf.visibility_drop_pct must be 1..100",
+        )
+        check(
+            _is_int(rf.noise_delta_db) and 1 <= rf.noise_delta_db <= 80,
+            "rf.noise_delta_db must be 1..80",
+        )
+        check(
+            _is_int(rf.congestion_frames)
+            and 1 <= rf.congestion_frames <= 1_000_000,
+            "rf.congestion_frames must be 1..1000000",
+        )
+        check(
+            _is_int(rf.rate_limit_seconds)
+            and 1 <= rf.rate_limit_seconds <= 86400,
+            "rf.rate_limit_seconds must be 1..86400",
         )
 
         ret = self.retention
