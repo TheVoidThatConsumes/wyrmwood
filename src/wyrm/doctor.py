@@ -1069,6 +1069,39 @@ def _check_vpn_suricata(config: Config) -> Check:
     return Check("vpn L7 suricata", "PASS", "disabled (vpn.enabled=false)")
 
 
+def _check_vpn_exposure(config: Config) -> Check:
+    """The WireGuard listener must not be bound to all interfaces."""
+    cfg = config.vpn
+    if not cfg.enabled:
+        return Check("vpn exposure", "PASS", "disabled (vpn.enabled=false)")
+    if not which("ss"):
+        return Check(
+            "vpn exposure",
+            "WARN",
+            "ss not available; verify the listener manually",
+            f"sudo ss -tuln | grep {cfg.listen_port}",
+        )
+    try:
+        proc = run(["ss", "-H", "-tuln"])
+    except Exception as exc:
+        return Check("vpn exposure", "WARN", str(exc), "")
+    wildcard = []
+    for line in proc.stdout.splitlines():
+        parts = line.split()
+        if len(parts) >= 5 and parts[4].endswith(f":{cfg.listen_port}"):
+            if parts[4].startswith("0.0.0.0:") or parts[4].startswith("[::]:"):
+                wildcard.append(parts[4])
+    if wildcard:
+        return Check(
+            "vpn exposure",
+            "WARN",
+            f"listening on {', '.join(sorted(wildcard))} (all interfaces); "
+            "constrain with a firewall",
+            f"sudo ufw allow from <LAN-subnet> to any port {cfg.listen_port} proto udp",
+        )
+    return Check("vpn exposure", "PASS", "not bound to wildcard addresses")
+
+
 def run_doctor(config: Config, config_path: str) -> list[Check]:
     checks: list[Check] = [
         _check_config(config, config_path),
@@ -1085,6 +1118,7 @@ def run_doctor(config: Config, config_path: str) -> list[Check]:
     checks.append(_check_ocelli_ca(config))
     checks.extend(_check_vpn(config))
     checks.append(_check_vpn_suricata(config))
+    checks.append(_check_vpn_exposure(config))
     checks.extend(_check_honeypot(config))
     checks.append(_check_capture(config))
     checks.append(_check_mirror(config))

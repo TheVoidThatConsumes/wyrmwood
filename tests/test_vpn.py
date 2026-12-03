@@ -29,7 +29,7 @@ def make_config(tmp_path) -> Config:
         alert_file=str(tmp_path / "alerts.jsonl"),
     )
     cfg.vpn.enabled = True
-    cfg.vpn.interface = "wg0"
+    cfg.vpn.interface = "wgtest0"
     cfg.vpn.address = "10.8.0.1/24"
     cfg.vpn.peer_dir = str(tmp_path / "peers")
     cfg.vpn.private_key_file = str(tmp_path / "server.key")
@@ -42,6 +42,7 @@ def mode(path) -> int:
 
 def test_vpn_disabled_by_default():
     cfg = Config()
+    cfg.vpn.interface = "wgtest0"  # never collides with a live host tunnel
     assert cfg.vpn.enabled is False
     cfg.validate()
     provider = WireGuardProvider(cfg)
@@ -308,10 +309,10 @@ def test_apply_uses_explicit_ip_and_wg_without_routes(tmp_path, monkeypatch):
     assert result["peers"] == 1
 
     commands = [" ".join(cmd) for cmd, _ in calls]
-    assert any("ip link add dev wg0 type wireguard" in command for command in commands)
-    assert any("ip addr replace 10.8.0.1/24 dev wg0" in command for command in commands)
-    assert any("wg setconf wg0 /dev/stdin" in command for command in commands)
-    assert any("ip link set dev wg0 up" in command for command in commands)
+    assert any("ip link add dev wgtest0 type wireguard" in command for command in commands)
+    assert any("ip addr replace 10.8.0.1/24 dev wgtest0" in command for command in commands)
+    assert any("wg setconf wgtest0 /dev/stdin" in command for command in commands)
+    assert any("ip link set dev wgtest0 up" in command for command in commands)
 
     flattened = " ".join(commands).lower()
     for forbidden in ("route", "iptables", "nft", "sysctl", "wg-quick", "resolv"):
@@ -347,7 +348,7 @@ def test_down_removes_only_wireguard_interface(tmp_path, monkeypatch):
     monkeypatch.setattr(vpn_mod.subprocess, "run", fake_run)
 
     assert provider.down()["status"] == "down"
-    assert ["/usr/bin/ip", "link", "del", "dev", "wg0"] in calls
+    assert ["/usr/bin/ip", "link", "del", "dev", "wgtest0"] in calls
 
 
 def test_down_refuses_non_wireguard_interface(tmp_path, monkeypatch):
@@ -456,3 +457,27 @@ def test_lifecycle_events_are_queued_in_outbox(tmp_path, capsys):
         assert private_key not in json.dumps(payload)
     assert by_event["key_added"]["data"]["vpn"]["peer"] == "laptop"
     assert by_event["key_revoked"]["data"]["vpn"]["peer"] == "laptop"
+
+
+def test_add_peer_with_client_public_key(tmp_path):
+    from wyrm.vpn import WireGuardPeerStore
+
+    store = WireGuardPeerStore(str(tmp_path / "peers"), "10.8.0.1/24")
+    valid_pub = "nRzcXE5HQbgTQgLId5+vmTopr0S/ETwhdbJjwpffVnY="
+    peer, created = store.add_peer("phone", public_key=valid_pub)
+    assert created is True
+    assert peer.public_key == valid_pub
+    assert not (tmp_path / "peers" / "phone.key").exists()  # no private key on host
+    assert (tmp_path / "peers" / "phone.json").exists()
+
+    peer2, created2 = store.add_peer("phone")
+    assert created2 is False
+    assert peer2.public_key == valid_pub
+
+
+def test_add_peer_rejects_invalid_public_key(tmp_path):
+    from wyrm.vpn import VpnError, WireGuardPeerStore
+
+    store = WireGuardPeerStore(str(tmp_path / "peers"), "10.8.0.1/24")
+    with pytest.raises(VpnError, match="public_key"):
+        store.add_peer("phone", public_key="not-a-key")

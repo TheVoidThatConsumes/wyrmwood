@@ -1,0 +1,22 @@
+[Unit]
+Description=Suricata on the Wyrmwood VPN concentrator tunnel (wg0)
+Documentation=man:suricata(8)
+After=wyrm-vpn.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/suricata/suricata-wg0.yaml
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/suricata --af-packet -c /etc/suricata/suricata-wg0.yaml
+ExecStop=/usr/bin/suricatasc -c shutdown --unix-socket=/var/run/suricata/suricata-wg0.socket
+Restart=on-failure
+RestartSec=5
+User=root
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target

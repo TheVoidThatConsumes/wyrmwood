@@ -10,13 +10,22 @@
 #     or the honeypot configuration values
 #
 # Usage (as root):
-#   sudo bash scripts/deploy-host.sh [GIT-REF]
+#   sudo bash scripts/deploy-host.sh [--with-vpn-suricata] [GIT-REF]
+#
+# --with-vpn-suricata also installs and starts the second Suricata instance
+# that watches the VPN concentrator tunnel (wg0) for full L7 of VPN peers.
 #
 # GIT-REF pins the exact tested commit to deploy; default is HEAD. Never
 # deploy an in-progress working tree: the script exports the ref with
 # git archive, so uncommitted work is never included.
 set -euo pipefail
 
+REF="${1:-HEAD}"
+WITH_VPN_SURICATA=0
+# Optional: install the second Suricata instance (wg0 tunnel watcher).
+case "$1" in
+  --with-vpn-suricata) WITH_VPN_SURICATA=1; shift ;;
+esac
 REF="${1:-HEAD}"
 SRC_REPO="${WYRM_SRC_REPO:-/home/harbinger/Documents/GitHub/wyrm}"
 STAGE="$(mktemp -d /tmp/wyrm-deploy.XXXXXX)"
@@ -57,6 +66,14 @@ install -m 0644 "$STAGE"/packaging/*.service "$STAGE"/packaging/*.timer /etc/sys
 # hosts deployed before the mirror feature existed.
 install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/mirror
 systemctl daemon-reload
+
+if [ "$WITH_VPN_SURICATA" = "1" ]; then
+  install -m 0644 "$STAGE"/packaging/suricata-wg0.yaml /etc/suricata/suricata-wg0.yaml
+  install -m 0644 "$STAGE"/packaging/suricata-wg0.service /etc/systemd/system/
+  systemctl daemon-reload
+  systemctl enable --now suricata-wg0.service || \
+    echo "  warning: suricata-wg0 did not start; check rules and wg0"
+fi
 
 echo "[5/6] migrating config (timestamped backup is automatic)"
 "$VENV/bin/wyrm" upgrade --config "$CONFIG"

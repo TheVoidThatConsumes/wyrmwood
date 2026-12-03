@@ -391,3 +391,45 @@ def test_vpn_suricata_check_missing_interface(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "exists", lambda self: False)
     check = doctor_module._check_vpn_suricata(cfg)
     assert check.status == "FAIL"
+
+
+def test_vpn_exposure_warns_on_wildcard_bind(tmp_path, monkeypatch):
+    import subprocess
+
+    from wyrm import doctor as doctor_module
+
+    cfg = Config()
+    cfg.vpn.enabled = True
+    monkeypatch.setattr(doctor_module, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(
+        doctor_module,
+        "run",
+        lambda *a, **k: subprocess.CompletedProcess(
+            a,
+            0,
+            "udp UNCONN 0 0 0.0.0.0:51820 0.0.0.0:*\nudp UNCONN 0 0 [::]:51820 [::]:*\n",
+            "",
+        ),
+    )
+    check = doctor_module._check_vpn_exposure(cfg)
+    assert check.status == "WARN"
+    assert "0.0.0.0:51820" in check.detail
+
+
+def test_vpn_exposure_passes_when_constrained(tmp_path, monkeypatch):
+    import subprocess
+
+    from wyrm import doctor as doctor_module
+
+    cfg = Config()
+    cfg.vpn.enabled = True
+    monkeypatch.setattr(doctor_module, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(
+        doctor_module,
+        "run",
+        lambda *a, **k: subprocess.CompletedProcess(
+            a, 0, "udp UNCONN 0 0 192.168.1.5:51820 0.0.0.0:*\n", ""
+        ),
+    )
+    check = doctor_module._check_vpn_exposure(cfg)
+    assert check.status == "PASS"

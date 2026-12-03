@@ -142,7 +142,7 @@ def test_vpn_up_is_one_command(tmp_path, monkeypatch):
         def __init__(self, config):
             self.config = config
 
-        def add_peer(self, name):
+        def add_peer(self, name, public_key=None):
             from wyrm.vpn import Peer
 
             return (
@@ -176,6 +176,7 @@ def test_vpn_up_is_one_command(tmp_path, monkeypatch):
             interface="wg0",
             l7=True,
             peer="phone",
+            public_key=None,
             json=False,
         )
     )

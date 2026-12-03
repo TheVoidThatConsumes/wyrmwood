@@ -1,0 +1,62 @@
+%YAML 1.1
+---
+# Suricata on the Wyrmwood VPN concentrator tunnel (wg0).
+# A second instance, separate from any endpoint (wlan0) instance: it watches
+# only the decrypted tunnel, so it sees full L7 of every VPN peer.
+# Install with: sudo install -m 0644 packaging/suricata-wg0.yaml /etc/suricata/
+
+vars:
+  address-groups:
+    HOME_NET: "[10.8.0.0/24]"
+    EXTERNAL_NET: "!$HOME_NET"
+
+default-rule-path: /etc/suricata/rules
+rule-files:
+  - suricata.rules
+
+# A distinct control socket/pid from the main instance.
+unix-command:
+  enabled: yes
+  filename: /var/run/suricata/suricata-wg0.socket
+
+pid-file: /var/run/suricata/suricata-wg0.pid
+
+af-packet:
+  - interface: wg0
+    cluster-id: 99
+    cluster-type: cluster_flow
+    defrag: yes
+    use-mmap: yes
+    ring-size: 32768
+    buffer-size: 65535
+    checksum-checks: no
+
+outputs:
+  # Separate from the main instance's eve.json: the Ocelli agent currently
+  # tails one path (multi-path collector is on Ocelli's roadmap).
+  - eve-log:
+      enabled: yes
+      filetype: regular
+      filename: /var/log/suricata/wg0-eve.json
+      types:
+        - alert:
+            payload: yes
+            payload-buffer-size: 4kb
+            metadata: no
+        - flow
+        - stats:
+            totals: yes
+  - fast:
+      enabled: yes
+      filename: /var/log/suricata/wg0-fast.log
+      append: yes
+
+stats:
+  enabled: yes
+  interval: 30
+
+logging:
+  default-log-level: notice
+  outputs:
+    - console:
+        enabled: no

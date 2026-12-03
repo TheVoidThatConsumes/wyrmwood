@@ -117,3 +117,20 @@ def test_installer_creates_mirror_dir_and_supports_one_shot_wiring():
 def test_deploy_script_creates_mirror_dir_before_reload():
     deploy = (PACKAGING / ".." / "scripts" / "deploy-host.sh").read_text(encoding="utf-8")
     assert "install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/mirror" in deploy
+
+
+def test_deploy_script_supports_vpn_suricata_flag():
+    deploy = (PACKAGING / ".." / "scripts" / "deploy-host.sh").read_text(encoding="utf-8")
+    assert "--with-vpn-suricata" in deploy
+    assert "suricata-wg0.yaml" in deploy
+    assert "suricata-wg0.service" in deploy
+
+
+def test_suricata_wg0_instance_uses_separate_socket_and_eve():
+    yaml = (PACKAGING / "suricata-wg0.yaml").read_text(encoding="utf-8")
+    assert "suricata-wg0.socket" in yaml
+    assert "wg0-eve.json" in yaml
+    assert "interface: wg0" in yaml
+    unit = (PACKAGING / "suricata-wg0.service").read_text(encoding="utf-8")
+    assert "NoNewPrivileges=yes" in unit
+    assert "suricata-wg0.socket" in unit

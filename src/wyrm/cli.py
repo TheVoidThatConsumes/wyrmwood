@@ -131,6 +131,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="comma-separated allowed IPs/CIDRs; default: next free address",
     )
+    vadd.add_argument(
+        "--public-key",
+        default=None,
+        help="client-generated WireGuard public key (no private key is "
+        "created or stored on this host)",
+    )
     vadd.add_argument("--json", action="store_true")
     vlist = vsub.add_parser("list")
     _add_config(vlist)
@@ -169,6 +175,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--l7", action="store_true", help="also set vpn.suricata_interface"
     )
     vup.add_argument("--peer", default=None, help="create this peer (auto-allocated address)")
+    vup.add_argument(
+        "--public-key",
+        default=None,
+        help="use this client-generated public key for --peer "
+        "(no private key is stored on this host)",
+    )
     vup.add_argument("--json", action="store_true")
 
     p = sub.add_parser("honeypot", help="inspect or run passive honeypot listeners")
@@ -522,7 +534,7 @@ def cmd_vpn(args) -> int:
         provider = get_provider(config)
         peer = None
         if args.peer:
-            peer, _created = provider.add_peer(args.peer)
+            peer, _created = provider.add_peer(args.peer, public_key=args.public_key)
 
         # Reload so apply() sees the enabled flag written to disk.
         config = _Config.load(args.config)
@@ -566,9 +578,12 @@ def cmd_vpn(args) -> int:
             if peer is not None:
                 print(f"peer {peer.name}: public key {peer.public_key}")
                 print(f"  allowed ips: {', '.join(peer.allowed_ips)}")
-                print(
-                    f"  client private key file: {config.vpn.peer_dir}/{peer.name}.key (0600)"
-                )
+                if args.public_key:
+                    print("  client-supplied key: no private key stored on this host")
+                else:
+                    print(
+                        f"  client private key file: {config.vpn.peer_dir}/{peer.name}.key (0600)"
+                    )
         return 0 if result.get("status") == "applied" else 1
 
     if args.action == "enable-l7":
@@ -622,6 +637,25 @@ def cmd_vpn(args) -> int:
                 f"state: {data['state']} (applied={str(data['applied']).lower()}, "
                 f"listening={str(data['listening']).lower()})"
             )
+            if data.get("engine") == "wireguard" and data.get("enabled"):
+                # Live per-peer state: a configured peer is not a connected
+                # device; a completed handshake is the proof.
+                try:
+                    from .vpn import collect_vpn_health
+
+                    rows = collect_vpn_health(config).get("peers") or []
+                    if rows:
+                        print(f"{'NAME':16} {'CONNECTED':9} {'HANDSHAKE':12} {'ENDPOINT'}")
+                        for row in rows:
+                            age = row.get("latest_handshake_age_s")
+                            handshake = f"{age}s ago" if age is not None else "never"
+                            print(
+                                f"{str(row.get('name') or '?'):16} "
+                                f"{'yes' if row.get('connected') else 'no':9} "
+                                f"{handshake:12} {row.get('endpoint') or '-'}"
+                            )
+                except Exception:
+                    pass
         return 0
 
     if args.action == "add-peer":
@@ -631,7 +665,7 @@ def cmd_vpn(args) -> int:
             if not allowed:
                 print("wyrm: --allowed-ips is empty", file=sys.stderr)
                 return 2
-        peer, created = provider.add_peer(args.name, allowed)
+        peer, created = provider.add_peer(args.name, allowed, public_key=args.public_key)
         event = None
         if created:
             try:
@@ -657,7 +691,10 @@ def cmd_vpn(args) -> int:
             print(f"peer {peer.name} {action}")
             print(f"public key: {peer.public_key}")
             print(f"allowed ips: {', '.join(peer.allowed_ips)}")
-            print(f"private key: {config.vpn.peer_dir}/{peer.name}.key (0600)")
+            if args.public_key:
+                print("private key: client-supplied; none stored on this host")
+            else:
+                print(f"private key: {config.vpn.peer_dir}/{peer.name}.key (0600)")
             if event:
                 detail = event.get("id") or event.get("reason", "")
                 print(f"event: {event.get('status')} {detail}".rstrip())

@@ -369,13 +369,29 @@ class WireGuardPeerStore:
             return f"{host}/{host.max_prefixlen}"
         raise VpnError(f"no free peer addresses in {self.subnet.network}")
 
-    def add_peer(self, name: str, allowed_ips: Iterable[str] | None = None) -> tuple[Peer, bool]:
+    def add_peer(
+        self,
+        name: str,
+        allowed_ips: Iterable[str] | None = None,
+        public_key: str | None = None,
+    ) -> tuple[Peer, bool]:
         """Create a peer once. Returns (peer, created).
 
         Re-adding an active peer is idempotent and never regenerates its key.
         A revoked name is not silently reactivated; choose a new name.
+
+        When ``public_key`` is supplied (client-generated key, 32-byte
+        base64), no private key is created or stored on this host — the
+        recommended posture: the client generates its own keypair and only
+        the public key crosses to the concentrator.
         """
         _validate_name(name)
+        if public_key is not None:
+            if not isinstance(public_key, str) or not _valid_key(public_key):
+                raise VpnError(
+                    "public_key must be a valid WireGuard public key "
+                    "(44-char base64, 32 bytes)"
+                )
         self._ensure_dir()
         existing_path = self._meta_path(name)
         if existing_path.exists():
@@ -389,10 +405,19 @@ class WireGuardPeerStore:
             if allowed_ips is not None
             else [self._next_allowed_ip()]
         )
-        private_key, public_key = generate_keypair()
+        if public_key is not None:
+            peer = Peer(
+                name=name,
+                public_key=public_key,
+                allowed_ips=tuple(allocated),
+                created_at=_now_iso(),
+            )
+            self._write_meta(peer)
+            return peer, True
+        private_key, generated_public = generate_keypair()
         peer = Peer(
             name=name,
-            public_key=public_key,
+            public_key=generated_public,
             allowed_ips=tuple(allocated),
             created_at=_now_iso(),
         )
@@ -450,7 +475,9 @@ class VpnProvider:
     def status(self) -> dict:
         raise NotImplementedError
 
-    def add_peer(self, name: str, allowed_ips: Iterable[str] | None = None) -> tuple[Peer, bool]:
+    def add_peer(
+        self, name: str, allowed_ips: Iterable[str] | None = None, public_key: str | None = None
+    ) -> tuple[Peer, bool]:
         raise NotImplementedError
 
     def list_peers(self, include_revoked: bool = False) -> list[Peer]:
@@ -658,8 +685,13 @@ class WireGuardProvider(VpnProvider):
         _run([ip, "link", "del", "dev", cfg.interface])
         return {"status": "down", "interface": cfg.interface}
 
-    def add_peer(self, name: str, allowed_ips: Iterable[str] | None = None) -> tuple[Peer, bool]:
-        return self.store.add_peer(name, allowed_ips)
+    def add_peer(
+        self,
+        name: str,
+        allowed_ips: Iterable[str] | None = None,
+        public_key: str | None = None,
+    ) -> tuple[Peer, bool]:
+        return self.store.add_peer(name, allowed_ips, public_key)
 
     def list_peers(self, include_revoked: bool = False) -> list[Peer]:
         return self.store.list_peers(include_revoked=include_revoked)
@@ -886,7 +918,9 @@ class StrongSwanProvider(VpnProvider):
             "psk_secure": psk["secure"],
         }
 
-    def add_peer(self, name: str, allowed_ips: Iterable[str] | None = None) -> tuple[Peer, bool]:
+    def add_peer(
+        self, name: str, allowed_ips: Iterable[str] | None = None, public_key: str | None = None
+    ) -> tuple[Peer, bool]:
         raise VpnError("strongSwan peer operations are not implemented until M6.2")
 
     def list_peers(self, include_revoked: bool = False) -> list[Peer]:

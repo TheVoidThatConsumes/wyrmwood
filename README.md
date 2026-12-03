@@ -485,8 +485,13 @@ instance at the tunnel:
 
 ```bash
 sudo wyrm vpn up --l7 --peer phone       # enable + peer + apply + units, all in one
-# Suricata: af-packet on wg0 (a separate instance from any endpoint wlan0 one)
+sudo bash scripts/deploy-host.sh --with-vpn-suricata   # install + start the wg0 Suricata instance
 ```
+
+The wg0 instance writes its own `/var/log/suricata/wg0-eve.json`
+(never the main instance's eve.json); the Ocelli agent currently tails one
+path, so until its multi-path collector lands, wg0 alerts are visible in
+`wg0-fast.log`/`wg0-eve.json` and via the SIEM once Ocelli supports it.
 
 Split-tunnel keeps the failure mode small: instead of full-tunnel
 (`AllowedIPs = 0.0.0.0/0`), give each peer only the subnets it needs — if
