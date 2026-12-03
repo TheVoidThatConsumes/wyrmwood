@@ -184,3 +184,12 @@ def test_deploy_restarts_opt_in_workers():
     assert "try-restart wyrm-vpn-watch.service" in deploy
     assert "try-restart wyrm-honeypot.service" in deploy
     assert "try-restart suricata-wg0.service" in deploy
+
+
+def test_suricata_wg0_defines_standard_rule_vars():
+    yaml = (PACKAGING / "suricata-wg0.yaml").read_text(encoding="utf-8")
+    for var in ("HTTP_SERVERS", "SMTP_SERVERS", "SQL_SERVERS", "DNS_SERVERS",
+                "TELNET_SERVERS", "AIM_SERVERS", "DNP3_SERVER", "MODBUS_SERVER",
+                "HTTP_PORTS", "SHELLCODE_PORTS", "SSH_PORTS"):
+        assert f"{var}:" in yaml, f"{var} missing"
+    assert 'HOME_NET: "[10.8.0.0/24,10.10.0.0/24]"' in yaml

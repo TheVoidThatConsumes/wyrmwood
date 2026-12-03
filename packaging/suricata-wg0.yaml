@@ -7,8 +7,29 @@
 
 vars:
   address-groups:
-    HOME_NET: "[10.8.0.0/24]"
+    # The VPN tunnel is "home": WireGuard peers (10.8.0.0/24) and IKEv2
+    # road-warrior clients (10.10.0.0/24); everything else is external.
+    HOME_NET: "[10.8.0.0/24,10.10.0.0/24]"
     EXTERNAL_NET: "!$HOME_NET"
+    HTTP_SERVERS: "$HOME_NET"
+    SMTP_SERVERS: "$HOME_NET"
+    SQL_SERVERS: "$HOME_NET"
+    DNS_SERVERS: "$HOME_NET"
+    TELNET_SERVERS: "$HOME_NET"
+    AIM_SERVERS: "$EXTERNAL_NET"
+    DNP3_SERVER: "$HOME_NET"
+    DNP3_CLIENT: "$HOME_NET"
+    MODBUS_CLIENT: "$HOME_NET"
+    MODBUS_SERVER: "$HOME_NET"
+    ENIP_CLIENT: "$HOME_NET"
+    ENIP_SERVER: "$HOME_NET"
+  port-groups:
+    HTTP_PORTS: "80"
+    SHELLCODE_PORTS: "!80"
+    ORACLE_PORTS: 1521
+    SSH_PORTS: 22
+    DNP3_PORTS: 20000
+    MODBUS_PORTS: 502
 
 default-rule-path: /var/lib/suricata/rules
 rule-files:
