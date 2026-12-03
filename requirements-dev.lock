@@ -1,0 +1,8 @@
+# Wyrm development/test dependencies, pinned.
+# Install with: pip install -r requirements-dev.lock
+-r requirements.lock
+pytest==9.2.0
+pluggy==1.7.0
+iniconfig==2.3.1
+packaging==26.4
+pygments==2.21.0

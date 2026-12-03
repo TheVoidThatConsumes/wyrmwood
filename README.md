@@ -82,10 +82,12 @@ docker compose up --build
 ```
 
 The compose file runs `capture` with host networking and only `NET_ADMIN` +
-`NET_RAW` (needed for monitor mode and raw capture), plus a separate
-unprivileged `detector` sharing the data volume. Edit
-`packaging/config.example.json` first; the example uses `wlan1` and
-`/var/lib/wyrm`. If your adapter needs USB passthrough, add a `devices:` entry.
+`NET_RAW` (needed for monitor mode and raw capture) with everything else
+dropped (`cap_drop: [ALL]`, `no-new-privileges`); `detector` and `outbox` run
+as the non-root `wyrm` user (uid 10001) with **no** capabilities and a
+read-only root filesystem. Edit `packaging/config.example.json` first; the
+example uses `wlan1` and `/var/lib/wyrm`. If your adapter needs USB
+passthrough, add a `devices:` entry.
 
 ## Prove it works
 
@@ -485,11 +487,15 @@ Common causes:
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -e '.[test]'
+.venv/bin/pip install -e '.[test]'          # latest deps
+# or, for reproducible pinned dependencies:
+.venv/bin/pip install -r requirements-dev.lock
 .venv/bin/pytest -q
 ```
 
 Tests use synthetic Scapy frames only; no hardware or root required.
+CI (`.github/workflows/ci.yml`) runs the suite on Python 3.10 and 3.12,
+bandit, and a Docker build + fixture smoke test on every push and PR.
 
 ## Security audit
 

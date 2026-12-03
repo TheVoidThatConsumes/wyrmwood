@@ -1,0 +1,7 @@
+# Wyrm runtime dependencies, pinned.
+# Generated 2026-12-03 from a Python 3.14 audit venv.
+# Install with: pip install -r requirements.lock
+scapy==2.8.0
+cryptography==51.0.0
+cffi==2.1.1
+pycparser==3.12

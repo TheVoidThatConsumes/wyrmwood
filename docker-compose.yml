@@ -3,9 +3,16 @@ services:
     build: .
     image: wyrm:local
     network_mode: host
-    cap_add:
-      - NET_ADMIN
-      - NET_RAW
+    # Monitor-mode changes need CAP_NET_ADMIN (root in-container); everything
+    # else is dropped. The sensor host remains the security boundary.
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_RAW]
+    user: "0:0"
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
     restart: unless-stopped
     volumes:
       - ./packaging/config.example.json:/etc/wyrm/config.json:ro
@@ -15,6 +22,12 @@ services:
   detector:
     build: .
     image: wyrm:local
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
     restart: unless-stopped
     volumes:
       - ./packaging/config.example.json:/etc/wyrm/config.json:ro
@@ -25,6 +38,12 @@ services:
     build: .
     image: wyrm:local
     network_mode: host
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
     restart: unless-stopped
     volumes:
       - ./packaging/config.example.json:/etc/wyrm/config.json:ro

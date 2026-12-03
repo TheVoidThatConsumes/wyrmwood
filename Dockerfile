@@ -16,5 +16,13 @@ COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 RUN pip install --no-cache-dir .
 
+# Non-root service user for detector/outbox. The capture service overrides
+# this to root in docker-compose.yml because monitor-mode changes need
+# CAP_NET_ADMIN; everything else runs as wyrm (uid 10001).
+RUN groupadd --system -g 10001 wyrm \
+    && useradd --system -u 10001 -g wyrm --home-dir /var/lib/wyrm --no-create-home wyrm \
+    && install -d -o wyrm -g wyrm /var/lib/wyrm
+
+USER 10001:10001
 ENTRYPOINT ["wyrm"]
 CMD ["--help"]
