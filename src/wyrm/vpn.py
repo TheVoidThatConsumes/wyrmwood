@@ -1111,9 +1111,10 @@ class StrongSwanProvider(VpnProvider):
         rendered = self.render_config()
         had_previous, backup = self._write_managed(path, rendered)
         try:
-            self._run_swanctl(["--load-all", "--file", str(path)])
-            if had_secrets:
-                self._run_swanctl(["--load-all", "--file", str(secrets_path)])
+            # One --load-all over the whole conf.d: a second "--file" call
+            # would unload the connection from the first (observed on the
+            # host: 'removed vici connection: wyrm' right after 'updated').
+            self._run_swanctl(["--load-all"])
         except Exception:
             if backup is not None:
                 os.replace(backup, path)
