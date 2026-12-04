@@ -15,7 +15,8 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-ProtectKernelTunables=yes
+# This unit configures kernel networking (vpn apply + vpn.nat forwarding), so
+# ProtectKernelTunables would make /proc/sys read-only and break ip_forward.
 ProtectControlGroups=yes
 RestrictRealtime=yes
 LockPersonality=yes
