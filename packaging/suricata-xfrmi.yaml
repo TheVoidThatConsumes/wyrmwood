@@ -1,0 +1,98 @@
+%YAML 1.1
+---
+# Suricata on the Wyrmwood IPsec road-warrior tunnel (xfrmi42 netdev).
+# A second instance, separate from any endpoint (wlan0) instance: it watches
+# only the decrypted tunnel, so it sees full L7 of every VPN peer.
+# Install with: sudo install -m 0644 packaging/suricata-wg0.yaml /etc/suricata/
+
+vars:
+  address-groups:
+    # The VPN tunnel is "home": WireGuard peers (10.8.0.0/24) and IKEv2
+    # road-warrior clients (10.10.0.0/24); everything else is external.
+    HOME_NET: "[10.8.0.0/24,10.10.0.0/24]"
+    EXTERNAL_NET: "!$HOME_NET"
+    HTTP_SERVERS: "$HOME_NET"
+    SMTP_SERVERS: "$HOME_NET"
+    SQL_SERVERS: "$HOME_NET"
+    DNS_SERVERS: "$HOME_NET"
+    TELNET_SERVERS: "$HOME_NET"
+    AIM_SERVERS: "$EXTERNAL_NET"
+    DNP3_SERVER: "$HOME_NET"
+    DNP3_CLIENT: "$HOME_NET"
+    MODBUS_CLIENT: "$HOME_NET"
+    MODBUS_SERVER: "$HOME_NET"
+    ENIP_CLIENT: "$HOME_NET"
+    ENIP_SERVER: "$HOME_NET"
+  port-groups:
+    HTTP_PORTS: "80"
+    SHELLCODE_PORTS: "!80"
+    ORACLE_PORTS: 1521
+    SSH_PORTS: 22
+    DNP3_PORTS: 20000
+    MODBUS_PORTS: 502
+
+default-rule-path: /var/lib/suricata/rules
+rule-files:
+  - suricata.rules
+
+# A distinct control socket/pid from the main instance.
+unix-command:
+  enabled: yes
+  filename: /var/run/suricata/suricata-xfrmi.socket
+
+pid-file: /var/run/suricata/suricata-wg0.pid
+
+af-packet:
+  - interface: xfrmi42
+    # Distinct from the main instance's cluster-id (else fanout fails with
+    # "cluster-id already in use").
+    cluster-id: 97
+    cluster-type: cluster_flow
+    defrag: yes
+    use-mmap: yes
+    ring-size: 32768
+    buffer-size: 65535
+    checksum-checks: no
+
+# Ocelli correlation requires community-id. Use the SAME seed across every
+# Suricata instance and every Wyrmwood sensor in the fleet so cross-source
+# correlation is consistent.
+community-id: yes
+community-id-seed: 0
+
+outputs:
+  # Separate from the main instance's eve.json. The Ocelli agent (>= 05c0428)
+  # tails multiple paths; assign the sensor identity in the agent config:
+  #   "suricata_eve": [
+  #     "/var/log/suricata/eve.json",
+  #     {"path": "/var/log/suricata/xfrmi-eve.json", "sensor_id": "sensor-wg0"}
+  #   ]
+  - eve-log:
+      enabled: yes
+      filetype: regular
+      filename: /var/log/suricata/xfrmi-eve.json
+      types:
+        - alert:
+            payload: yes
+            payload-buffer-size: 4kb
+            metadata: no
+        - flow
+        - dns
+        - tls
+        - http
+        - stats:
+            totals: yes
+  - fast:
+      enabled: yes
+      filename: /var/log/suricata/xfrmi-fast.log
+      append: yes
+
+stats:
+  enabled: yes
+  interval: 30
+
+logging:
+  default-log-level: notice
+  outputs:
+    - console:
+        enabled: no

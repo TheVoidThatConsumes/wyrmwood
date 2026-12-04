@@ -258,6 +258,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="PSK file location (default: <strongswan-config-dir>/../private/wyrm.psk)",
     )
+    veap.add_argument(
+        "--l7",
+        action="store_true",
+        help="route-based mode: xfrmi42 netdev so Suricata can watch the "
+        "decrypted tunnel (sets vpn.strongswan.xfrm_if_id)",
+    )
     vqr = vsub.add_parser(
         "qr",
         help="print a scannable WireGuard QR for a peer — the app configures itself",
@@ -679,6 +685,9 @@ def cmd_vpn(args) -> int:
             return 2
         config = _load(args)
         strong = config.vpn.strongswan
+        if args.l7:
+            strong.xfrm_if_id = 42
+            config.vpn.suricata_interface = "xfrmi42"
         # Silence swanctl's default plugin-list noise for every invocation
         # (the tool's compiled plugin list includes modules Debian splits
         # out, so it prints 'failed to load plugin...' before working).
@@ -731,6 +740,8 @@ def cmd_vpn(args) -> int:
             print("    identifier: anything (e.g. tablet)")
             if not which("swanctl"):
                 print("  install strongSwan first (installer flag --with-ikev2), then:")
+            if args.l7:
+                print("  L7 capture: sudo bash scripts/deploy-host.sh --with-vpn-suricata (installs the xfrmi Suricata instance)")
             print("  sudo wyrm vpn apply")
             return 0
 

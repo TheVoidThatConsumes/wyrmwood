@@ -875,6 +875,14 @@ class StrongSwanProvider(VpnProvider):
             "                local_ts = 0.0.0.0/0",
             "                remote_ts = dynamic",
             f"                esp_proposals = {strong.esp_proposal}",
+            *(
+                [
+                    f"                if_id = {strong.xfrm_if_id}",
+                    "                policies = no",
+                ]
+                if strong.xfrm_if_id
+                else []
+            ),
             "                start_action = trap",
             "            }",
             "        }",
@@ -920,6 +928,14 @@ class StrongSwanProvider(VpnProvider):
             "                local_ts = 0.0.0.0/0",
             "                remote_ts = dynamic",
             f"                esp_proposals = {strong.esp_proposal}",
+            *(
+                [
+                    f"                if_id = {strong.xfrm_if_id}",
+                    "                policies = no",
+                ]
+                if strong.xfrm_if_id
+                else []
+            ),
             "                start_action = trap",
             "            }",
             "        }",
@@ -1024,6 +1040,30 @@ class StrongSwanProvider(VpnProvider):
                 pass
         return False
 
+    def _ensure_xfrmi(self) -> str | None:
+        """Create/raise the xfrmi<id> netdev and route the VIP pool to it
+        (route-based mode, so Suricata can watch the decrypted tunnel)."""
+        strong = self.config.vpn.strongswan
+        if_id = strong.xfrm_if_id
+        if not if_id:
+            return None
+        ip = shutil.which("ip")
+        if not ip:
+            raise VpnError("iproute2 is required for vpn.strongswan.xfrm_if_id")
+        name = f"xfrmi{if_id}"
+        probe = subprocess.run(
+            [ip, "link", "show", name], capture_output=True, text=True, timeout=10
+        )
+        if probe.returncode != 0:
+            _run([ip, "link", "add", name, "type", "xfrmi", "if_id", str(if_id)])
+        _run([ip, "link", "set", name, "up"])
+        try:
+            pool = str(ipaddress.ip_network(strong.eap_pool, strict=False))
+        except (TypeError, ValueError) as exc:
+            raise VpnError(f"invalid eap_pool for xfrmi routing: {exc}") from exc
+        _run([ip, "route", "replace", pool, "dev", name])
+        return name
+
     def _run_swanctl(self, args: list[str]) -> None:
         swanctl = shutil.which("swanctl")
         if not swanctl:
@@ -1115,6 +1155,7 @@ class StrongSwanProvider(VpnProvider):
             # would unload the connection from the first (observed on the
             # host: 'removed vici connection: wyrm' right after 'updated').
             self._run_swanctl(["--load-all"])
+            self._ensure_xfrmi()
         except Exception:
             if backup is not None:
                 os.replace(backup, path)

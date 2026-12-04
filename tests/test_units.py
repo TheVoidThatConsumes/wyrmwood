@@ -195,3 +195,12 @@ def test_suricata_wg0_defines_standard_rule_vars():
                 "HTTP_PORTS", "SHELLCODE_PORTS", "SSH_PORTS"):
         assert f"{var}:" in yaml, f"{var} missing"
     assert 'HOME_NET: "[10.8.0.0/24,10.10.0.0/24]"' in yaml
+
+
+def test_suricata_xfrmi_instance_guarded_by_netdev():
+    yaml = (PACKAGING / "suricata-xfrmi.yaml").read_text(encoding="utf-8")
+    assert "interface: xfrmi42" in yaml
+    assert "xfrmi-eve.json" in yaml
+    assert "cluster-id: 97" in yaml
+    unit = (PACKAGING / "suricata-xfrmi.service").read_text(encoding="utf-8")
+    assert "ConditionPathExists=/sys/class/net/xfrmi42" in unit

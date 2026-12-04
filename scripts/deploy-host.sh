@@ -110,9 +110,17 @@ systemctl daemon-reload
 if [ "$WITH_VPN_SURICATA" = "1" ]; then
   install -m 0644 "$STAGE"/packaging/suricata-wg0.yaml /etc/suricata/suricata-wg0.yaml
   install -m 0644 "$STAGE"/packaging/suricata-wg0.service /etc/systemd/system/
+  install -m 0644 "$STAGE"/packaging/suricata-xfrmi.yaml /etc/suricata/suricata-xfrmi.yaml
+  install -m 0644 "$STAGE"/packaging/suricata-xfrmi.service /etc/systemd/system/
   systemctl daemon-reload
   systemctl enable --now suricata-wg0.service || \
     echo "  warning: suricata-wg0 did not start; check rules and wg0"
+  if [ -d /sys/class/net/xfrmi42 ]; then
+    systemctl enable --now suricata-xfrmi.service || \
+      echo "  warning: suricata-xfrmi did not start; check rules and xfrmi42"
+  else
+    echo "  (xfrmi42 not present; suricata-xfrmi installed but not started)"
+  fi
 fi
 
 echo "[5/6] migrating config (timestamped backup is automatic)"

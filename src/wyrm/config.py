@@ -242,6 +242,11 @@ class StrongSwanConfig:
     # Virtual-IP pool handed to road-warrior clients (phone gets an address
     # from this subnet when it connects).
     eap_pool: str = "10.10.0.0/24"
+    # Route-based mode: assign this XFRM interface ID to road-warrior
+    # children and create an xfrmi<id> netdev, so Suricata can watch the
+    # decrypted tunnel as a real interface. Null = policy-based (no
+    # interface; traffic is only visible post-NAT on the uplink).
+    xfrm_if_id: int | None = None
 
 
 @dataclass
@@ -890,6 +895,11 @@ class Config:
                         ipaddress.ip_network(strong.eap_pool, strict=False)
                     except (TypeError, ValueError):
                         errors.append("vpn.strongswan.eap_pool must be a valid CIDR")
+                    check(
+                        strong.xfrm_if_id is None
+                        or (_is_int(strong.xfrm_if_id) and 1 <= strong.xfrm_if_id <= 2147483647),
+                        "vpn.strongswan.xfrm_if_id must be an integer 1..2147483647 or null",
+                    )
                     if strong.eap_password_file:
                         _check_secret_file(
                             errors,

@@ -565,3 +565,40 @@ def test_charon_ready_true_when_socket_present(monkeypatch, tmp_path):
     assert StrongSwanProvider(cfg)._charon_ready() is True
 
 
+
+
+def test_road_warrior_xfrmi_render(tmp_path):
+    from wyrm.vpn import StrongSwanProvider
+
+    cfg, _ = make_strongswan(tmp_path)
+    psk = tmp_path / "wyrm.psk"
+    psk.write_text("x", encoding="ascii")
+    os.chmod(psk, 0o600)
+    cfg.vpn.strongswan.psk_file = str(psk)
+    cfg.vpn.strongswan.private_key_file = None
+    cfg.vpn.strongswan.remote_gateway = None
+    cfg.vpn.strongswan.local_ts = []
+    cfg.vpn.strongswan.remote_ts = []
+    cfg.vpn.strongswan.xfrm_if_id = 42
+
+    rendered = StrongSwanProvider(cfg).render_config()
+    assert "if_id = 42" in rendered
+    assert "policies = no" in rendered  # route-based mode
+
+
+def test_road_warrior_policy_mode_has_no_xfrmi(tmp_path):
+    from wyrm.vpn import StrongSwanProvider
+
+    cfg, _ = make_strongswan(tmp_path)
+    psk = tmp_path / "wyrm.psk"
+    psk.write_text("x", encoding="ascii")
+    os.chmod(psk, 0o600)
+    cfg.vpn.strongswan.psk_file = str(psk)
+    cfg.vpn.strongswan.private_key_file = None
+    cfg.vpn.strongswan.remote_gateway = None
+    cfg.vpn.strongswan.local_ts = []
+    cfg.vpn.strongswan.remote_ts = []
+
+    rendered = StrongSwanProvider(cfg).render_config()
+    assert "if_id" not in rendered
+    assert "policies = no" not in rendered

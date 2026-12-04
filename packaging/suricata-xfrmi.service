@@ -1,0 +1,23 @@
+[Unit]
+Description=Suricata on the Wyrmwood IPsec road-warrior tunnel (xfrmi42)
+Documentation=man:suricata(8)
+After=wyrm-vpn.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/suricata/suricata-xfrmi.yaml
+ConditionPathExists=/sys/class/net/xfrmi42
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/suricata --af-packet -c /etc/suricata/suricata-xfrmi.yaml
+ExecStop=/usr/bin/suricatasc -c shutdown /var/run/suricata/suricata-xfrmi.socket
+Restart=on-failure
+RestartSec=5
+User=root
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target
