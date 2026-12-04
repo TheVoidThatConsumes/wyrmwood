@@ -78,7 +78,7 @@ Requirements:
 - root for install and monitor-mode changes
 
 ```bash
-git clone <your-repo-url> wyrm
+git clone https://github.com/TheVoidThatConsumes/wyrmwood.git
 cd wyrm
 # One command: installs, wires the Ocelli sink and sensor identity, starts the
 # supervisor. Omit the --ocelli-* flags to wire Ocelli later with
