@@ -528,6 +528,12 @@ def test_charon_ready_false_when_daemon_down(monkeypatch, tmp_path):
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.vpn.provider = "strongswan"
+    # Restore the real method (the autouse fixture stubs it for other tests).
+    monkeypatch.setattr(
+        vpn_module.StrongSwanProvider,
+        "_charon_ready",
+        StrongSwanProvider._charon_ready,
+    )
     monkeypatch.setattr(vpn_module.Path, "exists", lambda self: False)
     monkeypatch.setattr(
         vpn_module.subprocess,
@@ -543,6 +549,11 @@ def test_charon_ready_true_when_socket_present(monkeypatch, tmp_path):
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.vpn.provider = "strongswan"
+    monkeypatch.setattr(
+        vpn_module.StrongSwanProvider,
+        "_charon_ready",
+        StrongSwanProvider._charon_ready,
+    )
     monkeypatch.setattr(vpn_module.Path, "exists", lambda self: True)
     assert StrongSwanProvider(cfg)._charon_ready() is True
 
