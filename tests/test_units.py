@@ -59,7 +59,12 @@ def test_writable_paths_are_limited():
     assert "ReadWritePaths=/etc/wireguard /etc/swanctl /var/lib/wyrm/state" in vpn
     # Docker rebuilds FORWARD with policy drop; apply must run after it so
     # the forward-accept rules land in DOCKER-USER.
-    assert "After=network-online.target docker.service" in vpn
+    assert (
+        "After=NetworkManager-wait-online.service network-online.target "
+        "docker.service" in vpn
+    )
+    # DHCP/LAN must be established before the firewall is scoped to the LAN.
+    assert "NetworkManager-wait-online.service" in vpn
     honeypot = unit_text("wyrm-honeypot.service")
     assert "ReadWritePaths=/var/lib/wyrm/state" in honeypot
 
