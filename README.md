@@ -521,6 +521,11 @@ identity in the agent config:
 ]
 ```
 
+For the active strongSwan/xfrmi42 path, use
+`/var/log/suricata/xfrmi-eve.json` with `sensor_id: sensor-vpn-l7` instead.
+Keep the wg0 entry only while that instance is producing events; a static
+file otherwise appears as a stale source.
+
 Split-tunnel keeps the failure mode small: instead of full-tunnel
 (`AllowedIPs = 0.0.0.0/0`), give each peer only the subnets it needs — if
 the sensor goes down, VPN devices keep their normal internet path. Doctor

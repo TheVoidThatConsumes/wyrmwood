@@ -65,7 +65,7 @@ outputs:
   # tails multiple paths; assign the sensor identity in the agent config:
   #   "suricata_eve": [
   #     "/var/log/suricata/eve.json",
-  #     {"path": "/var/log/suricata/xfrmi-eve.json", "sensor_id": "sensor-wg0"}
+  #     {"path": "/var/log/suricata/xfrmi-eve.json", "sensor_id": "sensor-vpn-l7"}
   #   ]
   - eve-log:
       enabled: yes
