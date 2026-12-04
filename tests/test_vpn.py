@@ -640,11 +640,14 @@ def test_apply_vpn_firewall_scopes_ikev2_to_lan(monkeypatch, tmp_path):
     monkeypatch.setattr(vpn_module, "_run_nft", lambda args: calls.append(list(args)))
 
     detail = vpn_module._apply_vpn_firewall(cfg)
-    assert detail == "inet filter input: udp 500/4500 from 192.0.2.0/24"
+    assert detail == (
+        "inet filter input: udp 500/4500 from 192.0.2.0/24 (IPv6 closed)"
+    )
     assert deleted
     joined = [" ".join(c) for c in calls]
     assert sum("accept" in c and "192.0.2.0/24" in c for c in joined) == 2
-    assert sum("drop" in c for c in joined) == 2
+    assert sum("drop" in c for c in joined) == 4
+    assert sum("nfproto ipv6" in c for c in joined) == 2
     assert any("dport 500" in c for c in joined)
     assert any("dport 4500" in c for c in joined)
 

@@ -536,3 +536,28 @@ def test_vpn_exposure_strongswan_checks_ikev2_ports(monkeypatch):
     assert check.status == "WARN"
     assert "500" in check.detail and "4500" in check.detail
     assert "LAN-only" in check.detail
+
+
+def test_vpn_exposure_strongswan_parses_no_netid(monkeypatch):
+    import subprocess
+
+    from wyrm import doctor as doctor_module
+
+    cfg = Config()
+    cfg.vpn.provider = "strongswan"
+    cfg.vpn.enabled = True
+    monkeypatch.setattr(doctor_module, "which", lambda name: f"/usr/bin/{name}")
+    ss_out = (
+        "UNCONN 0 0 0.0.0.0:500 0.0.0.0:*\n"
+        "UNCONN 0 0 0.0.0.0:4500 0.0.0.0:*\n"
+    )
+    monkeypatch.setattr(
+        doctor_module,
+        "run",
+        lambda *a, **k: subprocess.CompletedProcess(a, 0, ss_out, ""),
+    )
+    monkeypatch.setattr(doctor_module, "_firewall_covers_port", lambda port: "drop")
+
+    check = doctor_module._check_vpn_exposure(cfg)
+    assert check.status == "PASS"
+    assert "500" in check.detail and "4500" in check.detail

@@ -1147,7 +1147,12 @@ def _check_vpn_exposure(config: Config) -> Check:
         parts = line.split()
         if len(parts) < 5:
             continue
-        local = parts[4]
+        # `ss -H -uln` omits the netid column in some iproute2 versions and
+        # includes it in others; local address is index 3 or 4 accordingly.
+        offset = 1 if parts[0] in {"udp", "tcp"} else 0
+        if len(parts) < 5 + offset:
+            continue
+        local = parts[3 + offset]
         for port in ports:
             if local.endswith(f":{port}") and (
                 local.startswith("0.0.0.0:") or local.startswith("[::]:")

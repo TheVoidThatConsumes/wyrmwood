@@ -1750,7 +1750,27 @@ def _apply_vpn_firewall(config: Config) -> str | None:
                 "wyrm-ikev2",
             ]
         )
-    return f"inet filter input: udp 500/4500 from {cidr}"
+        # The pool/NAT path is IPv4-only; close the IPv6 wildcard listener
+        # too so the bind is not reachable on an IPv6 path we do not serve.
+        _run_nft(
+            [
+                "insert",
+                "rule",
+                "inet",
+                "filter",
+                "input",
+                "meta",
+                "nfproto",
+                "ipv6",
+                "udp",
+                "dport",
+                str(port),
+                "drop",
+                "comment",
+                "wyrm-ikev2",
+            ]
+        )
+    return f"inet filter input: udp 500/4500 from {cidr} (IPv6 closed)"
 
 
 def apply_nat(config: Config) -> dict:
