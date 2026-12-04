@@ -34,7 +34,26 @@ OUT="$DIST/wyrm-$VERSION.tar.gz"
 git -C "$SRC_REPO" archive --format=tar --prefix="wyrm-$VERSION/" "$REF" \
   | gzip -n > "$OUT"
 
-minisign -S -s "$SECRET_KEY" -m "$OUT" ${MINISIGN_PASSWORD:+-p "$MINISIGN_PASSWORD"}
+if [ -n "${MINISIGN_PASSWORD:-}" ]; then
+  if ! command -v expect >/dev/null 2>&1; then
+    echo "release: expect is required to sign non-interactively with minisign 0.12" >&2
+    exit 1
+  fi
+  export MINISIGN_SECRET="$SECRET_KEY" MINISIGN_MESSAGE="$OUT" MINISIGN_PASSWORD
+  expect <<'EOF'
+set timeout 120
+log_user 0
+spawn minisign -S -s $env(MINISIGN_SECRET) -m $env(MINISIGN_MESSAGE)
+expect "Password:"
+send -- "$env(MINISIGN_PASSWORD)\r"
+expect eof
+log_user 1
+catch wait result
+exit [lindex $result 3]
+EOF
+else
+  minisign -S -s "$SECRET_KEY" -m "$OUT"
+fi
 
 cat <<EOF
 release:
