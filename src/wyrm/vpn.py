@@ -1272,13 +1272,17 @@ class StrongSwanProvider(VpnProvider):
         strong = cfg.strongswan
         private = _secret_status(strong.private_key_file)
         psk = _secret_status(strong.psk_file)
+        applied = self._config_path().exists()
         return {
             "enabled": cfg.enabled,
             "provider": self.engine,
             "engine": self.engine,
             "state": "disabled" if not cfg.enabled else "configured",
-            "listening": False,
-            "applied": self._config_path().exists(),
+            # No process/socket calls in status (health runs frequently).
+            # "listening" means the managed connection is applied; charon
+            # liveness is a separate doctor check.
+            "listening": bool(cfg.enabled and applied),
+            "applied": applied,
             "apply_supported": True,
             "swanctl_available": shutil.which("swanctl") is not None,
             "ipsec_available": shutil.which("ipsec") is not None,

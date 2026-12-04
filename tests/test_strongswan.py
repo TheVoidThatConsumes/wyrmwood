@@ -638,3 +638,18 @@ def test_ensure_xfrmi_uses_xfrm_link_kind(monkeypatch, tmp_path):
     assert "if_id" in add and "42" in add
     assert any(c[1:4] == ["link", "set", "xfrmi42"] and "1400" in c for c in calls)
     assert any(c[1:3] == ["route", "replace"] and "10.10.0.0/24" in c for c in calls)
+
+
+def test_strongswan_status_listening_when_connection_applied(tmp_path):
+    from wyrm.vpn import StrongSwanProvider
+
+    cfg, _ = make_strongswan(tmp_path)
+    cfg.vpn.strongswan.config_dir = str(tmp_path / "swanctl" / "conf.d")
+    provider = StrongSwanProvider(cfg)
+    path = provider._config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(provider.marker + "\n", encoding="utf-8")
+
+    status = provider.status()
+    assert status["applied"] is True
+    assert status["listening"] is True
