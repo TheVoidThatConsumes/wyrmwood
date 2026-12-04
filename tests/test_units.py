@@ -56,7 +56,7 @@ def test_writable_paths_are_limited():
         assert path in retention
 
     vpn = unit_text("wyrm-vpn.service")
-    assert "ReadWritePaths=/etc/wireguard /var/lib/wyrm/state" in vpn
+    assert "ReadWritePaths=/etc/wireguard /etc/swanctl /var/lib/wyrm/state" in vpn
     honeypot = unit_text("wyrm-honeypot.service")
     assert "ReadWritePaths=/var/lib/wyrm/state" in honeypot
 
