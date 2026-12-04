@@ -292,3 +292,33 @@ def test_mirror_role_stale_status(monkeypatch, tmp_path):
     assert by_role["wifi"]["data"]["status"] == "ok"
     assert by_role["mirror"]["data"]["status"] == "degraded"
     assert "not promiscuous" in by_role["mirror"]["data"]["health"]["reasons"][0]
+
+
+def test_capture_loss_and_coverage_metrics(tmp_path):
+    from wyrm import health
+
+    cfg = Config(state_dir=str(tmp_path / "state"), spool_dir=str(tmp_path / "spool"))
+    cfg.interface = "wlan1"
+    cfg.channel = 6
+    cfg.capture.interfaces = ["wlan1", "wlan2"]
+    cfg.capture.hop_channels = [1, 6, 11]
+    cfg.capture.hop_seconds = 5
+    cfg.capture.channel_plans = {"wlan2": [36]}
+
+    loss = health._capture_loss(
+        {
+            "received_total": 90,
+            "drops_kernel_total": 8,
+            "drops_interface_total": 2,
+        }
+    )
+    assert loss == {"drops_total": 10, "seen_total": 100, "drop_pct": 10.0}
+
+    coverage = health._capture_coverage(cfg)
+    assert coverage["radio_count"] == 2
+    by_iface = {r["interface"]: r for r in coverage["radios"]}
+    assert by_iface["wlan1"]["channels"] == [1, 6, 11]
+    assert by_iface["wlan1"]["sweep_seconds"] == 15
+    assert by_iface["wlan1"]["per_channel_duty_pct"] == 33.33
+    assert by_iface["wlan2"]["channels"] == [36]
+    assert by_iface["wlan2"]["per_channel_duty_pct"] == 100.0

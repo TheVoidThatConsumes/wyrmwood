@@ -22,7 +22,7 @@ from .contracts import (
 )
 from .honeypot import collect_honeypot_health
 from .outbox import Outbox
-from .system import mirror_status
+from .system import capture_interfaces, hop_plan_for, mirror_status
 from .util import run, which
 from .vpn import collect_vpn_health
 from .wyrmd import component_states as daemon_component_states
@@ -115,6 +115,50 @@ def _capture_stats(config: Config) -> dict:
                 totals["last_exit_at"] = entry.get("last_exit_at")
                 totals["last_exit_code"] = entry.get("last_exit_code")
     return totals
+
+
+def _capture_loss(stats: dict) -> dict:
+    """Derived loss counters for the R0 capture budget.
+
+    tcpdump reports received packets plus kernel/interface drops; the drop
+    percentage is computed over everything the kernel saw.
+    """
+    received = int(stats.get("received_total", 0) or 0)
+    kernel = int(stats.get("drops_kernel_total", 0) or 0)
+    interface = int(stats.get("drops_interface_total", 0) or 0)
+    drops = kernel + interface
+    seen = received + drops
+    return {
+        "drops_total": drops,
+        "seen_total": seen,
+        "drop_pct": round(drops / seen * 100, 3) if seen else 0.0,
+    }
+
+
+def _capture_coverage(config: Config) -> dict:
+    """Modelled per-radio channel coverage (R0 measurement).
+
+    This is the configured duty cycle, not a claim of perfect coverage: a
+    hopping radio only listens to one channel at a time.
+    """
+    radios = []
+    for iface in capture_interfaces(config):
+        channels = list(
+            dict.fromkeys(hop_plan_for(config, iface) or [config.channel])
+        )
+        dwell = max(1, int(config.capture.hop_seconds))
+        radios.append(
+            {
+                "interface": iface,
+                "channels": channels,
+                "dwell_seconds": dwell,
+                "sweep_seconds": dwell * len(channels),
+                "per_channel_duty_pct": round(100 / len(channels), 2)
+                if channels
+                else 0.0,
+            }
+        )
+    return {"radio_count": len(radios), "radios": radios}
 
 
 def _done_stats(config: Config) -> dict:
@@ -294,6 +338,8 @@ def collect_health(config: Config) -> dict:
         severity = "warning" if severity == "info" else severity
         reasons.append("outbox backlog/dead")
 
+    loss = _capture_loss(capture_stats)
+    coverage = _capture_coverage(config)
     health = {
         "capture": {
             "state": capture_state,
@@ -304,7 +350,11 @@ def collect_health(config: Config) -> dict:
             "fresh": fresh,
             "drops_kernel_total": capture_stats.get("drops_kernel_total", 0),
             "drops_interface_total": capture_stats.get("drops_interface_total", 0),
+            "drops_total": loss["drops_total"],
             "received_total": capture_stats.get("received_total", 0),
+            "seen_total": loss["seen_total"],
+            "drop_pct": loss["drop_pct"],
+            "coverage": coverage,
             "restarts": capture_stats.get("restarts", 0),
             "last_exit_code": capture_stats.get("last_exit_code"),
             "last_exit_at": capture_stats.get("last_exit_at"),

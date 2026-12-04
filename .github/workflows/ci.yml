@@ -21,7 +21,7 @@ jobs:
       - run: python -m pip install --upgrade pip
       - run: pip install -e ".[test]"
       - run: pytest -q
-      - run: python scripts/attack-suite.py
+      - run: python scripts/attack-suite.py --json /tmp/wyrm-attack-scorecard.json
 
   lint:
     runs-on: ubuntu-latest

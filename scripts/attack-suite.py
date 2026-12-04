@@ -11,8 +11,11 @@ Usage:
 """
 from __future__ import annotations
 
+import argparse
+import json
 import sys
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 from scapy.all import (
@@ -143,13 +146,43 @@ def scenario(name, cfg, packets, expected, known=None):
             str(path), cfg, default_channel=6, known_devices=known
         )
         types = {a.type for a in result["alerts"]}
-        ok = expected in types
+        expected_list = [] if expected is None else [expected]
+        ok = not types if expected is None else expected in types
         print(f"{'PASS' if ok else 'FAIL'}  {name:36s} -> {sorted(types)}")
-        return ok
+        return {
+            "name": name,
+            "expected": expected_list,
+            "actual": sorted(types),
+            "ok": ok,
+        }
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--json",
+        metavar="PATH",
+        default=None,
+        help="write a machine-readable scorecard to PATH",
+    )
+    args = parser.parse_args()
+
     scenarios = []
+
+    # Negative baseline: ordinary management traffic must not produce an
+    # alert. This guards against "every packet is an attack" regressions.
+    scenarios.append(
+        scenario(
+            "benign-baseline",
+            DetectionConfig(),
+            [
+                beacon("HomeNet", ts=1000),
+                probe_multi(STA, ["HomeNet"], ts=1001),
+                mgmt(0, src=STA, dst=AP, bssid=AP, ts=1002),
+            ],
+            None,
+        )
+    )
 
     cfg = DetectionConfig(window_seconds=10, deauth_threshold=10)
     scenarios.append(
@@ -294,9 +327,27 @@ def main() -> int:
         )
     )
 
-    failed = scenarios.count(False)
+    failed = sum(1 for result in scenarios if not result["ok"])
     total = len(scenarios)
-    print(f"\n{total - failed}/{total} scenarios passed")
+    passed = total - failed
+    print(f"\n{passed}/{total} scenarios passed")
+    if args.json:
+        payload = {
+            "schema": 1,
+            "suite": "wyrm-attack-suite",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "summary": {
+                "total": total,
+                "passed": passed,
+                "failed": failed,
+                "scenario_recall": round(passed / total, 4) if total else 0.0,
+            },
+            "scenarios": scenarios,
+        }
+        target = Path(args.json)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        print(f"scorecard: {target}")
     return 1 if failed else 0
 
 
