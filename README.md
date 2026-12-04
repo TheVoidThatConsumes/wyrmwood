@@ -463,15 +463,21 @@ sudo wyrm vpn status
 - Peer private keys are `0600` inside a `0700` directory. They are never
   printed, passed in argv, sent to Ocelli, or included in events.
 - `apply` uses explicit `ip` and `wg` operations only. It does not use
-  `wg-quick`, add routes, or change NAT/firewall/DNS. Assigning the interface
-  address creates only the kernel's connected-subnet link route.
+  `wg-quick` or change routes/DNS. Assigning the interface address creates
+  only the kernel's connected-subnet link route. With `vpn.nat=true`, apply
+  additionally enables IPv4 forwarding, installs scoped forward accepts and
+  TCP MSS clamping, and masquerades the tunnel client subnets.
 - `vpn watch` polls `wg show` only while `vpn.enabled=true` and sends
   `peer_connected`, `peer_disconnected`, and completed-handshake
-  `auth_success` events through the existing outbox.
+  `auth_success` events through the existing outbox. It is WireGuard-only;
+  strongSwan/charon owns SA lifecycle and the watcher stays disabled.
 - **`auth_failure` is not emitted.** WireGuard does not expose failed
   handshakes through `wg` or a kernel log source. Wyrm will not open a listener
   or capture packets to fabricate one.
-- `wyrm-vpn.service` and `wyrm-vpn-watch.service` are installed disabled.
+- For WireGuard, both units are installed disabled and `vpn up` enables
+  them. For strongSwan, the deploy enables `wyrm-vpn.service` (it recreates
+  `xfrmi42` and the forwarding/NAT state at boot) and disables the
+  WireGuard-only watcher.
 
 Rollback:
 
@@ -551,11 +557,17 @@ sudo wyrm config set vpn.nat true         # route clients' traffic through this 
 sudo wyrm vpn apply
 ```
 
+`enable-ikev2` defaults to route-based mode: it creates `xfrmi42`, routes
+the client pool to it, and `vpn apply` installs the XFRM policies plus
+forwarding/MSS clamping. Add `--l7` to point the dedicated Suricata
+instance at `xfrmi42` (deploy with `--with-vpn-suricata`).
+
 Android (Settings → VPN → + → **IKEv2/IPsec PSK**): Server = this PC's
 address, **IPsec identifier = anything (e.g. `android-client` — required or
-Save stays greyed)**, PSK = the printed value. iOS (Settings → VPN → Add
-Configuration → IKEv2): Server, **Remote ID = `wyrm`**, User Authentication
-= None, Shared Secret = the PSK. No apps, no certs.
+Save stays greyed; the server does not pin it)**, PSK = the printed value.
+iOS (Settings → VPN → Add Configuration → IKEv2): Server, **Remote ID =
+leave blank** (the server identity is its address), User Authentication =
+None, Shared Secret = the PSK. No apps, no certs.
 
 EAP mode (`sudo wyrm vpn enable-ikev2 --username phone`) gives per-user
 passwords instead: it generates a self-signed server cert + password; the

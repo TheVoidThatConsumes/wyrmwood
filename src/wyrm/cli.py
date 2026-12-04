@@ -1089,6 +1089,9 @@ def cmd_vpn(args) -> int:
                 )
             else:
                 print("no routes, NAT, forwarding, DNS, or firewall rules changed")
+            firewall = result.get("firewall")
+            if firewall:
+                print(f"firewall: {firewall}")
         else:
             print(
                 f"vpn applied: {result['interface']} {result['address']} "

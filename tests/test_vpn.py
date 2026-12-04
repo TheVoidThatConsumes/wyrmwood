@@ -600,3 +600,73 @@ def test_swanctl_errors_are_redacted(monkeypatch, tmp_path):
     assert "TOP-SECRET" not in message
     assert "hunter2" not in message
     assert "valid parse error line" in message
+
+
+def test_lan_cidr_reads_kernel_prefix(monkeypatch):
+    import subprocess
+
+    from wyrm import vpn as vpn_module
+
+    monkeypatch.setattr(vpn_module.shutil, "which", lambda name: "/usr/sbin/ip")
+
+    def fake_run(cmd, *a, **k):
+        if "route" in cmd:
+            return subprocess.CompletedProcess(
+                cmd, 0, "1.1.1.1 via 192.0.2.1 dev eth0 src 192.0.2.77 uid 1000\n", ""
+            )
+        return subprocess.CompletedProcess(
+            cmd, 0, "2: eth0    inet 192.0.2.77/24 brd 192.0.2.255 scope global eth0\n", ""
+        )
+
+    monkeypatch.setattr(vpn_module.subprocess, "run", fake_run)
+    assert vpn_module.lan_cidr() == "192.0.2.0/24"
+
+
+def test_apply_vpn_firewall_scopes_ikev2_to_lan(monkeypatch, tmp_path):
+    from wyrm import vpn as vpn_module
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.vpn.provider = "strongswan"
+    cfg.vpn.public_endpoint = None
+    calls = []
+    deleted = []
+    monkeypatch.setattr(vpn_module, "_nft_chain_exists", lambda *a: True)
+    monkeypatch.setattr(
+        vpn_module,
+        "_nft_delete_commented",
+        lambda *a: deleted.append(a),
+    )
+    monkeypatch.setattr(vpn_module, "lan_cidr", lambda: "192.0.2.0/24")
+    monkeypatch.setattr(vpn_module, "_run_nft", lambda args: calls.append(list(args)))
+
+    detail = vpn_module._apply_vpn_firewall(cfg)
+    assert detail == "inet filter input: udp 500/4500 from 192.0.2.0/24"
+    assert deleted
+    joined = [" ".join(c) for c in calls]
+    assert sum("accept" in c and "192.0.2.0/24" in c for c in joined) == 2
+    assert sum("drop" in c for c in joined) == 2
+    assert any("dport 500" in c for c in joined)
+    assert any("dport 4500" in c for c in joined)
+
+
+def test_apply_vpn_firewall_public_endpoint_opens_and_cleans(monkeypatch, tmp_path):
+    from wyrm import vpn as vpn_module
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.vpn.provider = "strongswan"
+    cfg.vpn.public_endpoint = "vpn.example.net"
+    deleted = []
+    monkeypatch.setattr(vpn_module, "_nft_chain_exists", lambda *a: True)
+    monkeypatch.setattr(
+        vpn_module,
+        "_nft_delete_commented",
+        lambda *a: deleted.append(a),
+    )
+    monkeypatch.setattr(vpn_module, "lan_cidr", lambda: "192.0.2.0/24")
+    monkeypatch.setattr(
+        vpn_module, "_run_nft", lambda args: (_ for _ in ()).throw(AssertionError())
+    )
+
+    detail = vpn_module._apply_vpn_firewall(cfg)
+    assert detail == "open (vpn.public_endpoint configured)"
+    assert deleted

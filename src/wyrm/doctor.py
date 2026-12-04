@@ -1117,57 +1117,81 @@ def _check_vpn_suricata(config: Config) -> Check:
 
 
 def _check_vpn_exposure(config: Config) -> Check:
-    """The WireGuard listener must not be reachable from outside the LAN.
+    """The VPN listener must not be reachable from outside the LAN.
 
-    The kernel binds WireGuard to all interfaces regardless of the firewall,
-    so this check reads the bind from `ss` AND looks for an explicit
-    firewall rule covering the port — a wildcard bind with a drop rule is
-    the normal, correct state.
+    WireGuard uses ``vpn.listen_port``; strongSwan uses UDP 500/4500. A
+    wildcard bind is normal only when the firewall covers the port (or the
+    operator explicitly configured a public endpoint).
     """
     cfg = config.vpn
     if not cfg.enabled:
         return Check("vpn exposure", "PASS", "disabled (vpn.enabled=false)")
+    strongswan = cfg.provider == "strongswan"
+    ports = [500, 4500] if strongswan else [cfg.listen_port]
     if not which("ss"):
         return Check(
             "vpn exposure",
             "WARN",
             "ss not available; verify the listener manually",
-            f"sudo ss -tuln | grep {cfg.listen_port}",
+            "sudo ss -tuln | grep -E ':(500|4500)'"
+            if strongswan
+            else f"sudo ss -tuln | grep {cfg.listen_port}",
         )
     try:
-        proc = run(["ss", "-H", "-tuln"])
+        proc = run(["ss", "-H", "-uln"])
     except Exception as exc:
         return Check("vpn exposure", "WARN", str(exc), "")
-    wildcard = []
+
+    wildcard: dict[int, list[str]] = {}
     for line in proc.stdout.splitlines():
         parts = line.split()
-        if len(parts) >= 5 and parts[4].endswith(f":{cfg.listen_port}"):
-            if parts[4].startswith("0.0.0.0:") or parts[4].startswith("[::]:"):
-                wildcard.append(parts[4])
+        if len(parts) < 5:
+            continue
+        local = parts[4]
+        for port in ports:
+            if local.endswith(f":{port}") and (
+                local.startswith("0.0.0.0:") or local.startswith("[::]:")
+            ):
+                wildcard.setdefault(port, []).append(local)
     if not wildcard:
         return Check("vpn exposure", "PASS", "not bound to wildcard addresses")
 
-    port_rule = _firewall_covers_port(cfg.listen_port)
-    if port_rule == "drop":
+    if strongswan and cfg.public_endpoint:
         return Check(
             "vpn exposure",
             "PASS",
-            "wildcard bind but an explicit firewall rule covers "
-            f"port {cfg.listen_port}",
+            "public endpoint configured; wildcard IKEv2 bind is intentional",
         )
-    if port_rule == "allow-only":
+
+    uncovered: list[int] = []
+    covered: list[int] = []
+    for port in sorted(wildcard):
+        if _firewall_covers_port(port) == "drop":
+            covered.append(port)
+        else:
+            uncovered.append(port)
+    binds = ", ".join(sorted({b for values in wildcard.values() for b in values}))
+    if not uncovered:
+        return Check(
+            "vpn exposure",
+            "PASS",
+            "wildcard bind but explicit firewall rules cover port(s) "
+            + ", ".join(str(port) for port in covered),
+        )
+    if strongswan:
         return Check(
             "vpn exposure",
             "WARN",
-            f"firewall rule allows port {cfg.listen_port} but no drop/reject "
-            "rule for other sources",
-            f"sudo ufw deny {cfg.listen_port}/udp",
+            f"IKEv2 wildcard bind ({binds}) without a LAN-only firewall rule "
+            f"for port(s) {', '.join(str(port) for port in uncovered)}",
+            "wyrm vpn apply installs LAN-scoped udp 500/4500 rules when "
+            "vpn.public_endpoint is unset; otherwise restrict them manually",
         )
     return Check(
         "vpn exposure",
         "WARN",
-        f"listening on {', '.join(sorted(wildcard))} with no firewall rule "
-        f"covering port {cfg.listen_port}",
+        f"listening on {binds} with no firewall rule covering port "
+        f"{cfg.listen_port}",
         "sudo ufw allow from <LAN-subnet> to any port "
         f"{cfg.listen_port} proto udp && sudo ufw deny {cfg.listen_port}/udp",
     )

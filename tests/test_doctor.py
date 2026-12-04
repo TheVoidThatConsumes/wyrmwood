@@ -510,3 +510,29 @@ def test_strongswan_doctor_flags_wireguard_watcher(monkeypatch):
     )
     assert watch.status == "WARN"
     assert "disable --now wyrm-vpn-watch.service" in watch.fix
+
+
+def test_vpn_exposure_strongswan_checks_ikev2_ports(monkeypatch):
+    import subprocess
+
+    from wyrm import doctor as doctor_module
+
+    cfg = Config()
+    cfg.vpn.provider = "strongswan"
+    cfg.vpn.enabled = True
+    monkeypatch.setattr(doctor_module, "which", lambda name: f"/usr/bin/{name}")
+    ss_out = (
+        "udp UNCONN 0 0 0.0.0.0:500 0.0.0.0:*\n"
+        "udp UNCONN 0 0 0.0.0.0:4500 0.0.0.0:*\n"
+    )
+
+    def fake_run(cmd, *a, **k):
+        if cmd and cmd[0] == "ss":
+            return subprocess.CompletedProcess(cmd, 0, ss_out, "")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(doctor_module, "run", fake_run)
+    check = doctor_module._check_vpn_exposure(cfg)
+    assert check.status == "WARN"
+    assert "500" in check.detail and "4500" in check.detail
+    assert "LAN-only" in check.detail

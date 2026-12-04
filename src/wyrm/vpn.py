@@ -1218,6 +1218,7 @@ class StrongSwanProvider(VpnProvider):
                     pass
             raise
         nat = apply_nat(self.config) if cfg.nat else None
+        firewall = _apply_vpn_firewall(self.config)
         return {
             "status": "applied",
             "provider": "strongswan",
@@ -1225,6 +1226,7 @@ class StrongSwanProvider(VpnProvider):
             "eap": cfg.strongswan.eap_username,
             "psk": bool(cfg.strongswan.psk_file),
             "nat": nat,
+            "firewall": firewall,
         }
 
     def down(self) -> dict:
@@ -1428,6 +1430,38 @@ def lan_ip() -> str | None:
         return parts[parts.index("src") + 1]
     except (ValueError, IndexError):
         return None
+
+
+def lan_cidr() -> str | None:
+    """The LAN subnet containing :func:`lan_ip`, read from the kernel.
+
+    Used to scope IKEv2 firewall rules to the local network instead of
+    assuming a /24 or a particular interface name.
+    """
+    ip_bin = shutil.which("ip")
+    if not ip_bin:
+        return None
+    address = lan_ip()
+    if not address:
+        return None
+    try:
+        proc = subprocess.run(
+            [ip_bin, "-4", "-o", "addr", "show"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    for line in proc.stdout.splitlines():
+        for token in line.split():
+            if not token.startswith(address + "/"):
+                continue
+            try:
+                return str(ipaddress.ip_interface(token).network)
+            except ValueError:
+                continue
+    return None
 
 
 def build_peer_conf(
@@ -1661,6 +1695,62 @@ def _apply_mss_clamp(subnets: list[str]) -> None:
                     "1360",
                 ]
             )
+
+
+def _apply_vpn_firewall(config: Config) -> str | None:
+    """Restrict strongSwan IKEv2 (UDP 500/4500) to the LAN by default.
+
+    Only extends an existing ``inet filter input`` chain; it never creates a
+    firewall or touches unrelated rules. ``vpn.public_endpoint`` opts out
+    (intentional WAN exposure) and removes any rules we previously added.
+    """
+    if config.vpn.provider != "strongswan":
+        return None
+    if not _nft_chain_exists("inet", "filter", "input"):
+        return None
+    _nft_delete_commented("inet", "filter", "input", "wyrm-ikev2")
+    if config.vpn.public_endpoint:
+        return "open (vpn.public_endpoint configured)"
+    cidr = lan_cidr()
+    if not cidr:
+        return None
+    for port in (500, 4500):
+        # Insert the drop first, then the accept: each insert prepends, so
+        # the final order is accept-from-LAN, drop-everything-else.
+        _run_nft(
+            [
+                "insert",
+                "rule",
+                "inet",
+                "filter",
+                "input",
+                "udp",
+                "dport",
+                str(port),
+                "drop",
+                "comment",
+                "wyrm-ikev2",
+            ]
+        )
+        _run_nft(
+            [
+                "insert",
+                "rule",
+                "inet",
+                "filter",
+                "input",
+                "udp",
+                "dport",
+                str(port),
+                "ip",
+                "saddr",
+                cidr,
+                "accept",
+                "comment",
+                "wyrm-ikev2",
+            ]
+        )
+    return f"inet filter input: udp 500/4500 from {cidr}"
 
 
 def apply_nat(config: Config) -> dict:
