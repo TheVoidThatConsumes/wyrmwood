@@ -34,7 +34,7 @@ OUT="$DIST/wyrm-$VERSION.tar.gz"
 git -C "$SRC_REPO" archive --format=tar --prefix="wyrm-$VERSION/" "$REF" \
   | gzip -n > "$OUT"
 
-minisign -S -s "$SECRET_KEY" -m "$OUT"
+minisign -S -s "$SECRET_KEY" -m "$OUT" ${MINISIGN_PASSWORD:+-p "$MINISIGN_PASSWORD"}
 
 cat <<EOF
 release:
