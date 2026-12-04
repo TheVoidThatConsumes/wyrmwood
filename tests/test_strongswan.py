@@ -80,6 +80,7 @@ def test_provider_selection_and_default():
 
 def test_strongswan_status_makes_no_network_calls(tmp_path, monkeypatch):
     cfg, _ = make_strongswan(tmp_path)
+    cfg.vpn.strongswan.config_dir = str(tmp_path / "swanctl" / "conf.d")
 
     def forbidden(*args, **kwargs):
         raise AssertionError("strongSwan status must not execute processes or open sockets")
