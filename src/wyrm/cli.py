@@ -46,12 +46,21 @@ def _write_swanctl_tool_config(path: Path | None = None) -> None:
 
     swanctl's compiled default plugin list includes modules Debian ships
     statically/elsewhere, so every invocation prints 'failed to load
-    plugin...' lines before working. A per-tool load list fixes it; only
-    written when the operator has no config already.
+    plugin...' lines before working. Debian ships
+    /etc/strongswan.d/swanctl.conf as a comment-only template; a per-tool
+    load list fixes it. Operator-provided config (an active load line) is
+    never touched.
     """
+    import re
+
     target = path or Path("/etc/strongswan.d/swanctl.conf")
     if target.exists():
-        return
+        try:
+            text = target.read_text(encoding="utf-8")
+        except OSError:
+            return
+        if re.search(r"^\s*load\s*=", text, re.MULTILINE):
+            return  # explicitly configured; leave it alone
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(

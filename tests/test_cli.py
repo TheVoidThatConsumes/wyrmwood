@@ -277,7 +277,20 @@ def test_write_swanctl_tool_config(tmp_path):
     assert "swanctl {" in content
     assert "load = pem pkcs1 x509 revocation constraints pubkey openssl random" in content
 
-    # Operator-provided config is never overwritten.
-    target.write_text("operator-config\n")
-    _write_swanctl_tool_config(target)
-    assert target.read_text() == "operator-config\n"
+    # A comment-only template (Debian's default) is replaced.
+    template = tmp_path / "template" / "swanctl.conf"
+    template.parent.mkdir()
+    template.write_text(
+        "swanctl {\n\n    # load =\n\n}\n"
+    )
+    _write_swanctl_tool_config(template)
+    assert "load = pem" in template.read_text()
+
+    # Operator-provided config with an active load line is never overwritten.
+    operator = tmp_path / "operator" / "swanctl.conf"
+    operator.parent.mkdir()
+    operator.write_text(
+        "swanctl {\n    load = pem\n}\n"
+    )
+    _write_swanctl_tool_config(operator)
+    assert operator.read_text() == "swanctl {\n    load = pem\n}\n"
