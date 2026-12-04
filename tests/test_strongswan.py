@@ -636,7 +636,7 @@ def test_ensure_xfrmi_uses_xfrm_link_kind(monkeypatch, tmp_path):
     assert add[3] == "xfrmi42"
     assert add[4:6] == ["type", "xfrm"]  # iproute2 rejects "type xfrmi"
     assert "if_id" in add and "42" in add
-    assert any(c[1:4] == ["link", "set", "xfrmi42"] and "1400" in c for c in calls)
+    assert any(c[1:4] == ["link", "set", "xfrmi42"] and "1360" in c for c in calls)
     assert any(c[1:3] == ["route", "replace"] and "10.10.0.0/24" in c for c in calls)
 
 

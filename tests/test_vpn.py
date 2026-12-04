@@ -567,6 +567,8 @@ def test_apply_nat_sets_forwarding_and_masquerade(monkeypatch, tmp_path):
     assert any("insert" in c and "accept" in " ".join(c) for c in calls)
     assert any("flush" in c for c in calls)
     assert any("maxseg" in " ".join(c) for c in calls)
+    assert any("gt" in c and "1320" in c for c in calls)
+    assert any("set" in c and "1320" in c for c in calls)
     assert result["forward_chain"] == "ip filter DOCKER-USER"
     assert result["mss_clamped"] is True
 

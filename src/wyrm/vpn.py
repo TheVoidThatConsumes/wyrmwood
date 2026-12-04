@@ -1064,7 +1064,7 @@ class StrongSwanProvider(VpnProvider):
         if probe.returncode != 0:
             _run([ip, "link", "add", name, "type", "xfrm", "if_id", str(if_id)])
             self._xfrmi_created = True
-        _run([ip, "link", "set", name, "mtu", "1400", "up"])
+        _run([ip, "link", "set", name, "mtu", "1360", "up"])
         # Loose reverse-path filtering: the VIP pool is routed via the xfrm
         # netdev; strict rp_filter can reject the decrypted return direction
         # on distros that default it to 1.
@@ -1660,7 +1660,11 @@ def _apply_forward_accept(subnets: list[str]) -> str:
 
 
 def _apply_mss_clamp(subnets: list[str]) -> None:
-    """Clamp TCP MSS in both tunnel directions (IPsec/MTU blackhole)."""
+    """Clamp TCP MSS downward in both tunnel directions.
+
+    Only lower an advertised MSS; raising one breaks clients whose TUN MTU
+    is smaller (Android commonly advertises 1320 for a 1360-byte MTU).
+    """
     chain = "inet wyrmnat mss"
     try:
         _run_nft(
@@ -1691,8 +1695,14 @@ def _apply_mss_clamp(subnets: list[str]) -> None:
                     "option",
                     "maxseg",
                     "size",
+                    "gt",
+                    "1320",
+                    "tcp",
+                    "option",
+                    "maxseg",
+                    "size",
                     "set",
-                    "1360",
+                    "1320",
                 ]
             )
 
