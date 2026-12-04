@@ -113,8 +113,15 @@ if [ "$WITH_VPN_SURICATA" = "1" ]; then
   install -m 0644 "$STAGE"/packaging/suricata-xfrmi.yaml /etc/suricata/suricata-xfrmi.yaml
   install -m 0644 "$STAGE"/packaging/suricata-xfrmi.service /etc/systemd/system/
   systemctl daemon-reload
-  systemctl enable --now suricata-wg0.service || \
-    echo "  warning: suricata-wg0 did not start; check rules and wg0"
+  # wg0 Suricata is only meaningful for the WireGuard provider. On strongSwan
+  # hosts it loads a full ruleset for an unused interface and starves the
+  # xfrmi/main capture rings. Keep it disabled there.
+  if "$VENV/bin/python" -c 'import json,sys; cfg=json.load(open(sys.argv[1])); sys.exit(0 if cfg.get("vpn", {}).get("provider") == "wireguard" else 1)' "$CONFIG" 2>/dev/null; then
+    systemctl enable --now suricata-wg0.service || \
+      echo "  warning: suricata-wg0 did not start; check rules and wg0"
+  else
+    systemctl disable --now suricata-wg0.service >/dev/null 2>&1 || true
+  fi
   # xfrmi42 is created by `wyrm vpn apply` in [6/6]; suricata-xfrmi is
   # installed here and started there, once the netdev exists.
 fi

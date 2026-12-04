@@ -40,7 +40,7 @@ unix-command:
   enabled: yes
   filename: /var/run/suricata/suricata-xfrmi.socket
 
-pid-file: /var/run/suricata/suricata-wg0.pid
+pid-file: /var/run/suricata/suricata-xfrmi.pid
 
 af-packet:
   - interface: xfrmi42
@@ -50,8 +50,11 @@ af-packet:
     cluster-type: cluster_flow
     defrag: yes
     use-mmap: yes
+    tpacket-v3: yes
     ring-size: 32768
-    buffer-size: 65535
+    block-size: 1048576
+    block-timeout: 10
+    threads: 2
     checksum-checks: no
 
 # Ocelli correlation requires community-id. Use the SAME seed across every

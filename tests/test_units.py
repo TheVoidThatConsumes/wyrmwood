@@ -205,5 +205,20 @@ def test_suricata_xfrmi_instance_guarded_by_netdev():
     assert "interface: xfrmi42" in yaml
     assert "xfrmi-eve.json" in yaml
     assert "cluster-id: 97" in yaml
+    # Capture tuning: tpacket_v3 + large blocks + two threads, and do not
+    # reuse the wg0 pid/socket path.
+    assert "tpacket-v3: yes" in yaml
+    assert "block-size: 1048576" in yaml
+    assert "threads: 2" in yaml
+    assert "pid-file: /var/run/suricata/suricata-xfrmi.pid" in yaml
+    assert "suricata-wg0.pid" not in yaml
     unit = (PACKAGING / "suricata-xfrmi.service").read_text(encoding="utf-8")
     assert "ConditionPathExists=/sys/class/net/xfrmi42" in unit
+
+
+def test_deploy_skips_wg0_suricata_for_strongswan():
+    deploy = (PACKAGING.parent / "scripts" / "deploy-host.sh").read_text(
+        encoding="utf-8"
+    )
+    assert 'provider") == "wireguard"' in deploy
+    assert "systemctl disable --now suricata-wg0.service" in deploy
