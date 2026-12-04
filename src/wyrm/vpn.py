@@ -1663,7 +1663,8 @@ def _apply_mss_clamp(subnets: list[str]) -> None:
     """Clamp TCP MSS downward in both tunnel directions.
 
     Only lower an advertised MSS; raising one breaks clients whose TUN MTU
-    is smaller (Android commonly advertises 1320 for a 1360-byte MTU).
+    is smaller. 1200 leaves room for TCP timestamps and a 1280-byte client
+    tunnel without IP fragmentation (observed Android behavior).
     """
     chain = "inet wyrmnat mss"
     try:
@@ -1696,13 +1697,13 @@ def _apply_mss_clamp(subnets: list[str]) -> None:
                     "maxseg",
                     "size",
                     "gt",
-                    "1320",
+                    "1200",
                     "tcp",
                     "option",
                     "maxseg",
                     "size",
                     "set",
-                    "1320",
+                    "1200",
                 ]
             )
 
