@@ -458,3 +458,55 @@ def test_vpn_exposure_passes_when_bound_specifically(tmp_path, monkeypatch):
     )
     check = doctor_module._check_vpn_exposure(cfg)
     assert check.status == "PASS"
+
+
+def test_strongswan_doctor_accepts_active_apply_unit(monkeypatch):
+    from wyrm.doctor import _check_strongswan
+
+    cfg = Config()
+    cfg.vpn.provider = "strongswan"
+    cfg.vpn.enabled = True
+    cfg.vpn.strongswan.xfrm_if_id = 42
+
+    monkeypatch.setattr("wyrm.doctor.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(
+        "wyrm.doctor._unit_enabled",
+        lambda unit: "enabled" if unit == "wyrm-vpn.service" else "disabled",
+    )
+    monkeypatch.setattr(
+        "wyrm.doctor._service_state",
+        lambda unit: ("PASS", "active")
+        if unit == "wyrm-vpn.service"
+        else ("FAIL", "inactive"),
+    )
+    monkeypatch.setattr("wyrm.vpn.interface_state", lambda name: (True, True))
+
+    checks = _check_strongswan(cfg)
+    assert all(check.status != "FAIL" for check in checks)
+    interface = next(c for c in checks if c.name == "vpn interface")
+    assert "xfrmi42 up" in interface.detail
+    service = next(
+        c for c in checks if c.name == "vpn service" and "wyrm-vpn.service" in c.detail
+    )
+    assert service.status == "PASS"
+
+
+def test_strongswan_doctor_flags_wireguard_watcher(monkeypatch):
+    from wyrm.doctor import _check_strongswan
+
+    cfg = Config()
+    cfg.vpn.provider = "strongswan"
+    cfg.vpn.enabled = True
+    cfg.vpn.strongswan.xfrm_if_id = 42
+
+    monkeypatch.setattr("wyrm.doctor.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("wyrm.doctor._unit_enabled", lambda unit: "enabled")
+    monkeypatch.setattr("wyrm.doctor._service_state", lambda unit: ("PASS", "active"))
+    monkeypatch.setattr("wyrm.vpn.interface_state", lambda name: (True, True))
+
+    checks = _check_strongswan(cfg)
+    watch = next(
+        c for c in checks if c.name == "vpn service" and "wyrm-vpn-watch" in c.detail
+    )
+    assert watch.status == "WARN"
+    assert "disable --now wyrm-vpn-watch.service" in watch.fix

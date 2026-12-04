@@ -491,6 +491,7 @@ def _check_ocelli_ca(config: Config) -> Check:
 
 def _check_strongswan(config: Config) -> list[Check]:
     from .config import _check_secret_file
+    from .vpn import interface_state
 
     cfg = config.vpn
     strong = cfg.strongswan
@@ -520,33 +521,79 @@ def _check_strongswan(config: Config) -> list[Check]:
             "fix strongSwan secret file permissions/ownership",
         )
     )
-    for unit in ("wyrm-vpn.service", "wyrm-vpn-watch.service"):
-        enabled = _unit_enabled(unit)
-        active = _service_state(unit)[0] == "PASS"
-        if enabled == "enabled" or active:
-            checks.append(
-                Check(
-                    "vpn service",
-                    "FAIL",
-                    f"{unit} enabled={enabled} active={active}; use explicit wyrm vpn apply",
-                    f"sudo systemctl disable --now {unit}",
-                )
-            )
-        else:
-            checks.append(
-                Check(
-                    "vpn service",
-                    "PASS",
-                    f"{unit} disabled/inactive; explicit apply only",
-                )
-            )
-    checks.append(
-        Check(
-            "vpn interface",
-            "PASS",
-            "strongSwan M6.1 is config-only; no interface/listener/route changes",
+
+    # strongSwan needs the oneshot apply unit enabled/active: it recreates the
+    # xfrm netdev, loads the connection and installs NAT/forwarding at boot.
+    enabled = _unit_enabled("wyrm-vpn.service")
+    active = _service_state("wyrm-vpn.service")[0] == "PASS"
+    if active and enabled == "enabled":
+        checks.append(
+            Check("vpn service", "PASS", "wyrm-vpn.service enabled, active")
         )
-    )
+    elif active:
+        checks.append(
+            Check(
+                "vpn service",
+                "WARN",
+                f"wyrm-vpn.service active but {enabled}; will not survive reboot",
+                "sudo systemctl enable wyrm-vpn.service",
+            )
+        )
+    else:
+        checks.append(
+            Check(
+                "vpn service",
+                "FAIL",
+                f"wyrm-vpn.service {enabled}, inactive; tunnel not applied",
+                "sudo systemctl enable --now wyrm-vpn.service",
+            )
+        )
+
+    # The handshake watcher is WireGuard-only. It must not be enabled for
+    # strongSwan (charon owns SA lifecycle); an enabled unit restarts forever
+    # because there is no WireGuard handshake to observe.
+    watch_enabled = _unit_enabled("wyrm-vpn-watch.service")
+    watch_active = _service_state("wyrm-vpn-watch.service")[0] == "PASS"
+    if watch_enabled == "enabled" or watch_active:
+        checks.append(
+            Check(
+                "vpn service",
+                "WARN",
+                f"wyrm-vpn-watch.service {watch_enabled}, active={watch_active}; "
+                "WireGuard-only",
+                "sudo systemctl disable --now wyrm-vpn-watch.service",
+            )
+        )
+    else:
+        checks.append(
+            Check(
+                "vpn service",
+                "PASS",
+                "wyrm-vpn-watch.service disabled/inactive "
+                "(strongSwan manages SA lifecycle)",
+            )
+        )
+
+    if strong.xfrm_if_id:
+        name = f"xfrmi{strong.xfrm_if_id}"
+        present, up = interface_state(name)
+        checks.append(
+            Check(
+                "vpn interface",
+                "PASS" if present and up else "FAIL",
+                f"{name} {'up' if present and up else 'missing or down'}; "
+                "route-based IPsec capture",
+                "sudo wyrm vpn apply",
+            )
+        )
+    else:
+        checks.append(
+            Check(
+                "vpn interface",
+                "PASS",
+                "policy-based IPsec (no xfrmi configured)",
+            )
+        )
     return checks
 
 

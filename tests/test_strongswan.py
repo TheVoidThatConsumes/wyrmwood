@@ -373,7 +373,10 @@ def test_strongswan_health_and_doctor(tmp_path, monkeypatch):
     )
     checks = _check_strongswan(cfg)
     assert any(c.name == "vpn secrets" and c.status == "PASS" for c in checks)
-    assert all(c.status != "FAIL" for c in checks)
+    # With the apply unit disabled, the doctor must flag the missing service
+    # (the old code did the inverse and failed an active, healthy service).
+    assert any(c.name == "vpn service" and c.status == "FAIL" for c in checks)
+    assert all(c.status != "FAIL" for c in checks if c.name != "vpn service")
 
     cfg, _ = make_strongswan(tmp_path, key_mode=0o644)
     checks = _check_strongswan(cfg)
