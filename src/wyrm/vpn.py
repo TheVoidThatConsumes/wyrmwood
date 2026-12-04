@@ -908,7 +908,9 @@ class StrongSwanProvider(VpnProvider):
             "        dpd_delay = 30s",
             "        pools = wyrm-road-warriors",
             "        local {",
-            f"            id = {strong.connection}",
+            # No explicit local id: built-in clients (Android) derive the
+            # server identity from the address, so IDr = the server IP must
+            # match; an explicit id here rejects every such client.
             "            auth = psk",
             "        }",
             "        remote {",
