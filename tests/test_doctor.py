@@ -425,7 +425,7 @@ def test_vpn_exposure_passes_with_drop_rule(tmp_path, monkeypatch):
     cfg.vpn.enabled = True
     monkeypatch.setattr(doctor_module, "which", lambda name: f"/usr/bin/{name}")
     ss_out = "udp UNCONN 0 0 0.0.0.0:51820 0.0.0.0:*\n"
-    nft_out = "table inet filter {\n  chain input {\n    udp dport 51820 ip saddr 192.168.1.0/24 accept\n    udp dport 51820 drop\n  }\n}\n"
+    nft_out = "table inet filter {\n  chain input {\n    udp dport 51820 ip saddr 192.0.2.0/24 accept\n    udp dport 51820 drop\n  }\n}\n"
 
     def fake_run(cmd, *a, **k):
         joined = " ".join(cmd)
@@ -453,7 +453,7 @@ def test_vpn_exposure_passes_when_bound_specifically(tmp_path, monkeypatch):
         doctor_module,
         "run",
         lambda *a, **k: subprocess.CompletedProcess(
-            a, 0, "udp UNCONN 0 0 192.168.1.5:51820 0.0.0.0:*\n", ""
+            a, 0, "udp UNCONN 0 0 192.0.2.5:51820 0.0.0.0:*\n", ""
         ),
     )
     check = doctor_module._check_vpn_exposure(cfg)

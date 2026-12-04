@@ -152,8 +152,8 @@ sudo wyrm test --bssid <YOUR-AP-BSSID> --i-own-this-ap
 
 The command starts a short capture, sends one deauth frame with `aireplay-ng`,
 runs the detector over the capture, and prints PASS/FAIL with the evidence path.
-`--bssid` is a MAC address such as `86:af:ca:76:d1:bf`; passing an SSID such as
-`Anukh'ite` is rejected/never matches.
+`--bssid` is a MAC address such as `AA:BB:CC:DD:EE:FF`; passing an SSID such as
+`the-site-SSID` is rejected/never matches.
 
 ## CLI
 
@@ -665,7 +665,7 @@ assocs, beacons, deauth/disassoc sent/received).
 ## Enterprise: AP mirror-port / SPAN capture (full L7)
 
 Wyrmwood owns the sensor planes; Ocelli owns the platform planes (see
-[`docs/ocelli-enterprise-response-2026-12-03.md`](docs/ocelli-enterprise-response-2026-12-03.md)
+[`docs/enterprise-topology.md`](docs/enterprise-topology.md)
 for the five-plane split). The mirror path captures a mirrored Ethernet feed
 — AP mirror port or switch SPAN — to a separate spool that the 802.11
 detector never parses:

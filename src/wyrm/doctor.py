@@ -1121,7 +1121,7 @@ def _check_vpn_exposure(config: Config) -> Check:
         "WARN",
         f"listening on {', '.join(sorted(wildcard))} with no firewall rule "
         f"covering port {cfg.listen_port}",
-        "sudo ufw allow from 192.168.1.0/24 to any port "
+        "sudo ufw allow from <LAN-subnet> to any port "
         f"{cfg.listen_port} proto udp && sudo ufw deny {cfg.listen_port}/udp",
     )
 

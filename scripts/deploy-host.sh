@@ -41,7 +41,7 @@ done
 if [ -z "$REF" ]; then
   REF="HEAD"
 fi
-SRC_REPO="${WYRM_SRC_REPO:-/home/harbinger/Documents/GitHub/wyrm}"
+SRC_REPO="${WYRM_SRC_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 STAGE="$(mktemp -d /tmp/wyrm-deploy.XXXXXX)"
 VENV="/opt/wyrm/venv"
 CONFIG="/etc/wyrm/config.json"
