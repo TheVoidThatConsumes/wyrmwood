@@ -1,7 +1,7 @@
 [Unit]
 Description=wyrm: opt-in VPN apply (WireGuard or strongSwan)
 Documentation=man:wg(8) man:swanctl(8)
-After=network-online.target
+After=network-online.target docker.service nftables.service ufw.service firewalld.service
 Wants=network-online.target
 ConditionPathExists=/etc/wyrm/config.json
 
