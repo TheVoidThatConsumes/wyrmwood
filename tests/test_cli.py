@@ -265,3 +265,19 @@ def test_vpn_apply_prints_strongswan_result(monkeypatch, tmp_path, capsys):
     assert rc == 0
     out = capsys.readouterr().out
     assert "wyrm" in out
+
+
+def test_write_swanctl_tool_config(tmp_path):
+    from wyrm.cli import _write_swanctl_tool_config
+
+    target = tmp_path / "strongswan.d" / "swanctl.conf"
+    _write_swanctl_tool_config(target)
+    assert target.exists()
+    content = target.read_text()
+    assert "swanctl {" in content
+    assert "load = pem pkcs1 x509 revocation constraints pubkey openssl random" in content
+
+    # Operator-provided config is never overwritten.
+    target.write_text("operator-config\n")
+    _write_swanctl_tool_config(target)
+    assert target.read_text() == "operator-config\n"

@@ -41,6 +41,30 @@ def _add_config(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _write_swanctl_tool_config(path: Path | None = None) -> None:
+    """Silence swanctl's default plugin-list noise.
+
+    swanctl's compiled default plugin list includes modules Debian ships
+    statically/elsewhere, so every invocation prints 'failed to load
+    plugin...' lines before working. A per-tool load list fixes it; only
+    written when the operator has no config already.
+    """
+    target = path or Path("/etc/strongswan.d/swanctl.conf")
+    if target.exists():
+        return
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
+            "swanctl {\n"
+            "    load = pem pkcs1 x509 revocation constraints pubkey openssl random\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        os.chmod(target, 0o644)
+    except OSError:
+        pass
+
+
 def _make_wyrm_readable_dir(path: Path) -> None:
     """0750 root:wyrm: the wyrm service user must be able to stat secret
     files inside during config validation (0700 root breaks every wyrm
@@ -646,6 +670,10 @@ def cmd_vpn(args) -> int:
             return 2
         config = _load(args)
         strong = config.vpn.strongswan
+        # Silence swanctl's default plugin-list noise for every invocation
+        # (the tool's compiled plugin list includes modules Debian splits
+        # out, so it prints 'failed to load plugin...' before working).
+        _write_swanctl_tool_config()
         swan_dir = Path(strong.config_dir)
         private_dir = swan_dir.parent / "private"
         x509_dir = swan_dir.parent / "x509"
