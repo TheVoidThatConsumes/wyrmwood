@@ -21,6 +21,11 @@ from wyrm.vpn import (
 )
 
 
+import wyrm.vpn as _vpn_module
+
+_REAL_CHARON_READY = _vpn_module.StrongSwanProvider._charon_ready
+
+
 @pytest.fixture(autouse=True)
 def _charon_ok(monkeypatch):
     """Most tests exercise config rendering, not the daemon pre-check."""
@@ -29,6 +34,11 @@ def _charon_ok(monkeypatch):
     monkeypatch.setattr(
         vpn_module.StrongSwanProvider, "_charon_ready", lambda self: True
     )
+
+
+import wyrm.vpn as _vpn_module
+
+_REAL_CHARON_READY = _vpn_module.StrongSwanProvider._charon_ready
 
 
 @pytest.fixture(autouse=True)
@@ -530,9 +540,7 @@ def test_charon_ready_false_when_daemon_down(monkeypatch, tmp_path):
     cfg.vpn.provider = "strongswan"
     # Restore the real method (the autouse fixture stubs it for other tests).
     monkeypatch.setattr(
-        vpn_module.StrongSwanProvider,
-        "_charon_ready",
-        StrongSwanProvider._charon_ready,
+        vpn_module.StrongSwanProvider, "_charon_ready", _REAL_CHARON_READY
     )
     monkeypatch.setattr(vpn_module.Path, "exists", lambda self: False)
     monkeypatch.setattr(
@@ -550,9 +558,7 @@ def test_charon_ready_true_when_socket_present(monkeypatch, tmp_path):
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.vpn.provider = "strongswan"
     monkeypatch.setattr(
-        vpn_module.StrongSwanProvider,
-        "_charon_ready",
-        StrongSwanProvider._charon_ready,
+        vpn_module.StrongSwanProvider, "_charon_ready", _REAL_CHARON_READY
     )
     monkeypatch.setattr(vpn_module.Path, "exists", lambda self: True)
     assert StrongSwanProvider(cfg)._charon_ready() is True
