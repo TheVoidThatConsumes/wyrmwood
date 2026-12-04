@@ -115,12 +115,8 @@ if [ "$WITH_VPN_SURICATA" = "1" ]; then
   systemctl daemon-reload
   systemctl enable --now suricata-wg0.service || \
     echo "  warning: suricata-wg0 did not start; check rules and wg0"
-  if [ -d /sys/class/net/xfrmi42 ]; then
-    systemctl enable --now suricata-xfrmi.service || \
-      echo "  warning: suricata-xfrmi did not start; check rules and xfrmi42"
-  else
-    echo "  (xfrmi42 not present; suricata-xfrmi installed but not started)"
-  fi
+  # xfrmi42 is created by `wyrm vpn apply` in [6/6]; suricata-xfrmi is
+  # installed here and started there, once the netdev exists.
 fi
 
 echo "[5/6] migrating config (timestamped backup is automatic)"
@@ -128,6 +124,12 @@ echo "[5/6] migrating config (timestamped backup is automatic)"
 
 echo "[6/6] restarting wyrmd and verifying"
 systemctl restart wyrmd.service
+# strongSwan has no WireGuard handshake state to watch; leaving the
+# WireGuard-only watcher enabled makes it restart-loop. Disable it for this
+# provider (the unit stays installed for WireGuard installs).
+if "$VENV/bin/python" -c 'import json,sys; cfg=json.load(open(sys.argv[1])); sys.exit(0 if cfg.get("vpn", {}).get("provider") == "strongswan" else 1)' "$CONFIG" 2>/dev/null; then
+  systemctl disable --now wyrm-vpn-watch.service >/dev/null 2>&1 || true
+fi
 # Restart the standalone opt-in workers too — but only those that are active
 # OR enabled (try-restart alone skips a crashed/cleanly-exited unit, which is
 # exactly the version-skew failure mode seen on the host).
@@ -139,6 +141,14 @@ done
 if [ "$WITH_VPN_SURICATA" = "1" ]; then
   if systemctl is-active suricata-wg0.service >/dev/null 2>&1 || systemctl is-enabled suricata-wg0.service >/dev/null 2>&1; then
     systemctl restart suricata-wg0.service || true
+  fi
+  # The netdev is created by the vpn apply above; starting earlier makes
+  # systemd evaluate ConditionPathExists before the interface exists.
+  if [ -d /sys/class/net/xfrmi42 ]; then
+    systemctl enable --now suricata-xfrmi.service || \
+      echo "  warning: suricata-xfrmi did not start; check rules and xfrmi42"
+  else
+    echo "  (xfrmi42 not present; suricata-xfrmi installed but not started)"
   fi
 fi
 sleep 5

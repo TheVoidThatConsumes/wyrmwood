@@ -261,8 +261,8 @@ def build_parser() -> argparse.ArgumentParser:
     veap.add_argument(
         "--l7",
         action="store_true",
-        help="route-based mode: xfrmi42 netdev so Suricata can watch the "
-        "decrypted tunnel (sets vpn.strongswan.xfrm_if_id)",
+        help="also point Suricata at the route-based xfrmi42 netdev "
+        "(route-based mode is the default)",
     )
     vqr = vsub.add_parser(
         "qr",
@@ -685,9 +685,13 @@ def cmd_vpn(args) -> int:
             return 2
         config = _load(args)
         strong = config.vpn.strongswan
-        if args.l7:
+        # Route-based mode is the official built-in-client recipe and gives
+        # reliable forwarding plus an interface Suricata can watch. Default
+        # it for every road-warrior setup; --l7 only points L7 capture at it.
+        if strong.xfrm_if_id is None:
             strong.xfrm_if_id = 42
-            config.vpn.suricata_interface = "xfrmi42"
+        if args.l7:
+            config.vpn.suricata_interface = f"xfrmi{strong.xfrm_if_id}"
         # Silence swanctl's default plugin-list noise for every invocation
         # (the tool's compiled plugin list includes modules Debian splits
         # out, so it prints 'failed to load plugin...' before working).
@@ -740,8 +744,9 @@ def cmd_vpn(args) -> int:
             print("    identifier: anything (e.g. tablet)")
             if not which("swanctl"):
                 print("  install strongSwan first (installer flag --with-ikev2), then:")
+            print(f"  route-based: xfrmi{strong.xfrm_if_id} (Suricata can inspect the decrypted tunnel)")
             if args.l7:
-                print("  L7 capture: sudo bash scripts/deploy-host.sh --with-vpn-suricata (installs the xfrmi Suricata instance)")
+                print("  L7 capture: deploy with --with-vpn-suricata to install the xfrmi Suricata instance")
             print("  sudo wyrm vpn apply")
             return 0
 
@@ -1076,13 +1081,27 @@ def cmd_vpn(args) -> int:
                 f"vpn applied: {result.get('connection')} "
                 f"(provider=strongswan{', ' + ', '.join(extras) if extras else ''})"
             )
-            print("no routes, NAT, forwarding, DNS, or firewall rules changed")
+            nat = result.get("nat")
+            if nat:
+                print(
+                    "nat: forwarding enabled, MSS clamped, masqueraded "
+                    + ", ".join(nat.get("masqueraded_subnets", []))
+                )
+            else:
+                print("no routes, NAT, forwarding, DNS, or firewall rules changed")
         else:
             print(
                 f"vpn applied: {result['interface']} {result['address']} "
                 f"listen={result['listen_port']}, {result['peers']} peer(s)"
             )
-            print("no routes, NAT, forwarding, DNS, or firewall rules changed")
+            nat = result.get("nat")
+            if nat:
+                print(
+                    "nat: forwarding enabled, MSS clamped, masqueraded "
+                    + ", ".join(nat.get("masqueraded_subnets", []))
+                )
+            else:
+                print("no routes, NAT, forwarding, DNS, or firewall rules changed")
             if event:
                 detail = event.get("id") or event.get("reason", "")
                 print(f"event: {event.get('status')} {detail}".rstrip())
@@ -1107,9 +1126,24 @@ def cmd_vpn(args) -> int:
 
     if args.action == "watch":
         if config.vpn.provider != "wireguard":
-            from .vpn import VpnError
-
-            raise VpnError("vpn watch is WireGuard-only until M6.2")
+            # strongSwan/charon owns SA establishment, rekeying and DPD;
+            # there is no WireGuard handshake state to watch. Exit cleanly
+            # so the opt-in watch unit does not crash-loop on these hosts.
+            result = {
+                "status": "disabled",
+                "reason": (
+                    f"provider={config.vpn.provider}; "
+                    "strongSwan manages SA lifecycle internally"
+                ),
+                "events": 0,
+                "queued": 0,
+                "auth_failure": None,
+            }
+            if args.json:
+                print(json.dumps(result, indent=2, sort_keys=True))
+            else:
+                print(f"vpn watch: disabled ({result['reason']})")
+            return 0
         from .vpn_watch import run_watch
 
         result = run_watch(

@@ -562,6 +562,13 @@ def test_apply_nat_sets_forwarding_and_masquerade(monkeypatch, tmp_path):
     assert any("ip_forward" in path for path, _ in writes)
     assert any("masquerade" in " ".join(c) for c in calls)
     assert any("10.8.0.0/24" in " ".join(c) for c in calls)
+    # Forwarding must be accepted in the host's real forward chain (Docker
+    # sets FORWARD policy drop), and repeated applies must flush old rules.
+    assert any("insert" in c and "accept" in " ".join(c) for c in calls)
+    assert any("flush" in c for c in calls)
+    assert any("maxseg" in " ".join(c) for c in calls)
+    assert result["forward_chain"] == "ip filter DOCKER-USER"
+    assert result["mss_clamped"] is True
 
 
 def test_swanctl_errors_are_redacted(monkeypatch, tmp_path):

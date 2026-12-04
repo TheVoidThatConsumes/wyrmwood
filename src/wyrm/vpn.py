@@ -657,8 +657,7 @@ class WireGuardProvider(VpnProvider):
                     pass
             raise
 
-        if cfg.nat:
-            apply_nat(config)
+        nat = apply_nat(config) if cfg.nat else None
 
         return {
             "status": "applied",
@@ -669,6 +668,7 @@ class WireGuardProvider(VpnProvider):
             "peers": len(peers),
             "created_interface": created,
             "server_key_generated": key_generated,
+            "nat": nat,
         }
 
     def down(self) -> dict:
@@ -877,8 +877,8 @@ class StrongSwanProvider(VpnProvider):
             f"                esp_proposals = {strong.esp_proposal}",
             *(
                 [
-                    f"                if_id = {strong.xfrm_if_id}",
-                    "                policies = no",
+                    f"                if_id_in = {strong.xfrm_if_id}",
+                    f"                if_id_out = {strong.xfrm_if_id}",
                 ]
                 if strong.xfrm_if_id
                 else []
@@ -930,8 +930,8 @@ class StrongSwanProvider(VpnProvider):
             f"                esp_proposals = {strong.esp_proposal}",
             *(
                 [
-                    f"                if_id = {strong.xfrm_if_id}",
-                    "                policies = no",
+                    f"                if_id_in = {strong.xfrm_if_id}",
+                    f"                if_id_out = {strong.xfrm_if_id}",
                 ]
                 if strong.xfrm_if_id
                 else []
@@ -1041,8 +1041,14 @@ class StrongSwanProvider(VpnProvider):
         return False
 
     def _ensure_xfrmi(self) -> str | None:
-        """Create/raise the xfrmi<id> netdev and route the VIP pool to it
-        (route-based mode, so Suricata can watch the decrypted tunnel)."""
+        """Create/raise the xfrmi<id> netdev and route the VIP pool to it.
+
+        Route-based mode: the official strongSwan recipe is
+        ``ip link add xfrmiN type xfrm if_id N`` (the netdev kind is
+        ``xfrm``; iproute2 does not accept ``type xfrmi``), then a route
+        for the VIP pool. XFRM policies are still installed by charon —
+        the interface does not replace them.
+        """
         strong = self.config.vpn.strongswan
         if_id = strong.xfrm_if_id
         if not if_id:
@@ -1051,18 +1057,53 @@ class StrongSwanProvider(VpnProvider):
         if not ip:
             raise VpnError("iproute2 is required for vpn.strongswan.xfrm_if_id")
         name = f"xfrmi{if_id}"
+        self._xfrmi_created = False
         probe = subprocess.run(
             [ip, "link", "show", name], capture_output=True, text=True, timeout=10
         )
         if probe.returncode != 0:
-            _run([ip, "link", "add", name, "type", "xfrmi", "if_id", str(if_id)])
-        _run([ip, "link", "set", name, "up"])
+            _run([ip, "link", "add", name, "type", "xfrm", "if_id", str(if_id)])
+            self._xfrmi_created = True
+        _run([ip, "link", "set", name, "mtu", "1400", "up"])
+        # Loose reverse-path filtering: the VIP pool is routed via the xfrm
+        # netdev; strict rp_filter can reject the decrypted return direction
+        # on distros that default it to 1.
+        try:
+            Path(f"/proc/sys/net/ipv4/conf/{name}/rp_filter").write_text(
+                "2\n", encoding="ascii"
+            )
+        except OSError:
+            pass
         try:
             pool = str(ipaddress.ip_network(strong.eap_pool, strict=False))
         except (TypeError, ValueError) as exc:
             raise VpnError(f"invalid eap_pool for xfrmi routing: {exc}") from exc
         _run([ip, "route", "replace", pool, "dev", name])
         return name
+
+    def _remove_xfrmi(self) -> None:
+        """Remove our xfrm netdev (and its connected route) on vpn down."""
+        strong = self.config.vpn.strongswan
+        if not strong.xfrm_if_id:
+            return
+        ip = shutil.which("ip")
+        if not ip:
+            return
+        name = f"xfrmi{strong.xfrm_if_id}"
+        probe = subprocess.run(
+            [ip, "-d", "link", "show", name],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if probe.returncode != 0 or "xfrm" not in probe.stdout:
+            return
+        subprocess.run(
+            [ip, "link", "del", name],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
 
     def _run_swanctl(self, args: list[str]) -> None:
         swanctl = shutil.which("swanctl")
@@ -1151,12 +1192,14 @@ class StrongSwanProvider(VpnProvider):
         rendered = self.render_config()
         had_previous, backup = self._write_managed(path, rendered)
         try:
-            # One --load-all over the whole conf.d: a second "--file" call
-            # would unload the connection from the first (observed on the
-            # host: 'removed vici connection: wyrm' right after 'updated').
-            self._run_swanctl(["--load-all"])
+            # The xfrm netdev must exist before charon installs SAs/policies
+            # with if_id; then one --load-all over the whole conf.d (a second
+            # "--file" call would unload the connection from the first).
             self._ensure_xfrmi()
+            self._run_swanctl(["--load-all"])
         except Exception:
+            if getattr(self, "_xfrmi_created", False):
+                self._remove_xfrmi()
             if backup is not None:
                 os.replace(backup, path)
                 os.chmod(path, 0o600)
@@ -1174,14 +1217,14 @@ class StrongSwanProvider(VpnProvider):
                 except OSError:
                     pass
             raise
-        if cfg.nat:
-            apply_nat(self.config)
+        nat = apply_nat(self.config) if cfg.nat else None
         return {
             "status": "applied",
             "provider": "strongswan",
             "connection": cfg.strongswan.connection,
             "eap": cfg.strongswan.eap_username,
             "psk": bool(cfg.strongswan.psk_file),
+            "nat": nat,
         }
 
     def down(self) -> dict:
@@ -1194,6 +1237,7 @@ class StrongSwanProvider(VpnProvider):
             raise VpnError("strongSwan down requires root")
         path = self._config_path()
         if not path.exists():
+            self._remove_xfrmi()
             return {"status": "absent", "provider": "strongswan"}
         if path.is_symlink():
             raise VpnError("refusing to remove a symlinked Wyrm strongSwan config")
@@ -1216,6 +1260,7 @@ class StrongSwanProvider(VpnProvider):
             if first != self.marker:
                 raise VpnError("refusing to remove a non-Wyrm secrets file")
             secrets_path.unlink()
+        self._remove_xfrmi()
         return {
             "status": "down",
             "provider": "strongswan",
@@ -1474,9 +1519,150 @@ def _tunnel_subnets(config: Config) -> list[str]:
     return sorted(set(subnets))
 
 
+def _nft_chain_exists(family: str, table: str, chain: str) -> bool:
+    nft = shutil.which("nft")
+    if not nft:
+        return False
+    proc = subprocess.run(
+        [nft, "list", "chain", family, table, chain],
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    return proc.returncode == 0
+
+
+def _nft_delete_commented(family: str, table: str, chain: str, comment: str) -> None:
+    """Remove rules previously added by apply_nat (comment-tagged).
+
+    nft has no replace-rule primitive; handles from ``nft -a list chain``
+    are the stable way to keep repeated applies idempotent.
+    """
+    nft = shutil.which("nft")
+    if not nft:
+        return
+    proc = subprocess.run(
+        [nft, "-a", "list", "chain", family, table, chain],
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    if proc.returncode != 0:
+        return
+    handles: list[str] = []
+    for line in proc.stdout.splitlines():
+        if f'comment "{comment}"' not in line:
+            continue
+        match = re.search(r"# handle (\d+)", line)
+        if match:
+            handles.append(match.group(1))
+    for handle in handles:
+        _run_nft(["delete", "rule", family, table, chain, "handle", handle])
+
+
+def _forward_chain() -> tuple[str, str, str]:
+    """Pick the chain where VPN forward accepts must live.
+
+    Docker sets the host FORWARD policy to drop and evaluates DOCKER-USER
+    first. Accepts added there let VPN forwarding work without disabling
+    Docker's isolation. Without Docker, use the host's existing filter
+    table. If no filter table exists, create a dedicated accept chain.
+    """
+    for family, table, chain in (
+        ("ip", "filter", "DOCKER-USER"),
+        ("ip", "filter", "FORWARD"),
+        ("inet", "filter", "forward"),
+        ("inet", "filter", "FORWARD"),
+    ):
+        if _nft_chain_exists(family, table, chain):
+            return family, table, chain
+    try:
+        _run_nft(
+            [
+                "add",
+                "chain",
+                "inet wyrmnat forward",
+                "{ type filter hook forward priority filter; policy accept; }",
+            ]
+        )
+    except VpnError:
+        pass
+    return "inet", "wyrmnat", "forward"
+
+
+def _apply_forward_accept(subnets: list[str]) -> str:
+    """Accept forwarded tunnel traffic in both directions.
+
+    A separate nft base chain with ``policy accept`` cannot override a
+    later drop in Docker's/iptables' FORWARD chain (accept is not final
+    across base chains), so insert the rules into the chain that already
+    owns forwarding. Comment-tag them for idempotent re-apply.
+    """
+    family, table, chain = _forward_chain()
+    comment = "wyrm-vpn-forward"
+    _nft_delete_commented(family, table, chain, comment)
+    for subnet in subnets:
+        for direction in ("saddr", "daddr"):
+            _run_nft(
+                [
+                    "insert",
+                    "rule",
+                    family,
+                    table,
+                    chain,
+                    "ip",
+                    direction,
+                    subnet,
+                    "accept",
+                    "comment",
+                    comment,
+                ]
+            )
+    return f"{family} {table} {chain}"
+
+
+def _apply_mss_clamp(subnets: list[str]) -> None:
+    """Clamp TCP MSS in both tunnel directions (IPsec/MTU blackhole)."""
+    chain = "inet wyrmnat mss"
+    try:
+        _run_nft(
+            [
+                "add",
+                "chain",
+                chain,
+                "{ type filter hook forward priority mangle; policy accept; }",
+            ]
+        )
+    except VpnError:
+        pass
+    _run_nft(["flush", "chain", chain])
+    for subnet in subnets:
+        for direction in ("saddr", "daddr"):
+            _run_nft(
+                [
+                    "add",
+                    "rule",
+                    chain,
+                    "ip",
+                    direction,
+                    subnet,
+                    "tcp",
+                    "flags",
+                    "syn",
+                    "tcp",
+                    "option",
+                    "maxseg",
+                    "size",
+                    "set",
+                    "1360",
+                ]
+            )
+
+
 def apply_nat(config: Config) -> dict:
-    """Opt-in (vpn.nat): enable IPv4 forwarding and masquerade the tunnel
-    subnets so VPN clients can reach the internet through this host."""
+    """Opt-in (vpn.nat): enable IPv4 forwarding, accept forwarded tunnel
+    traffic, clamp MSS, and masquerade the tunnel subnets so VPN clients
+    can reach the internet through this host."""
     subnets = _tunnel_subnets(config)
     if not subnets:
         raise VpnError("vpn.nat requires a vpn.address subnet")
@@ -1489,7 +1675,9 @@ def apply_nat(config: Config) -> dict:
     for args in (
         ["add", "table", table],
         [
-            "add", "chain", chain,
+            "add",
+            "chain",
+            chain,
             "{ type nat hook postrouting priority srcnat; policy accept; }",
         ],
     ):
@@ -1497,8 +1685,18 @@ def apply_nat(config: Config) -> dict:
             _run_nft(args)
         except VpnError:
             pass  # table/chain already exist
+    # Flush our own NAT chain first: repeated applies used to append a
+    # duplicate masquerade rule per subnet on every run.
+    _run_nft(["flush", "chain", chain])
     for subnet in subnets:
         _run_nft(
             ["add", "rule", chain, "ip", "saddr", subnet, "masquerade"]
         )
-    return {"ip_forward": True, "masqueraded_subnets": subnets}
+    forward_chain = _apply_forward_accept(subnets)
+    _apply_mss_clamp(subnets)
+    return {
+        "ip_forward": True,
+        "masqueraded_subnets": subnets,
+        "forward_chain": forward_chain,
+        "mss_clamped": True,
+    }

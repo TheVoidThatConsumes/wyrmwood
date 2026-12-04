@@ -393,8 +393,9 @@ def test_cli_strongswan_status_and_fail_closed(tmp_path, capsys):
     assert "public-key" in capsys.readouterr().err
     assert main(["--config", str(path), "vpn", "apply"]) == 2
     assert "root" in capsys.readouterr().err
-    assert main(["--config", str(path), "vpn", "watch"]) == 2
-    assert "M6.2" in capsys.readouterr().err
+    assert main(["--config", str(path), "vpn", "watch"]) == 0
+    out = capsys.readouterr().out
+    assert "disabled" in out and "strongSwan" in out
 
 
 def test_health_includes_provider_and_state(monkeypatch, tmp_path):
@@ -582,8 +583,10 @@ def test_road_warrior_xfrmi_render(tmp_path):
     cfg.vpn.strongswan.xfrm_if_id = 42
 
     rendered = StrongSwanProvider(cfg).render_config()
-    assert "if_id = 42" in rendered
-    assert "policies = no" in rendered  # route-based mode
+    assert "if_id_in = 42" in rendered
+    assert "if_id_out = 42" in rendered
+    # XFRM interfaces do not replace XFRM policies; keep the default.
+    assert "policies = no" not in rendered
 
 
 def test_road_warrior_policy_mode_has_no_xfrmi(tmp_path):
@@ -602,3 +605,33 @@ def test_road_warrior_policy_mode_has_no_xfrmi(tmp_path):
     rendered = StrongSwanProvider(cfg).render_config()
     assert "if_id" not in rendered
     assert "policies = no" not in rendered
+
+
+def test_ensure_xfrmi_uses_xfrm_link_kind(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from wyrm import vpn as vpn_module
+    from wyrm.vpn import StrongSwanProvider
+
+    cfg, _ = make_strongswan(tmp_path)
+    cfg.vpn.strongswan.xfrm_if_id = 42
+    calls = []
+
+    monkeypatch.setattr(vpn_module.shutil, "which", lambda name: "/usr/sbin/ip")
+
+    def fake_run(cmd, *args, **kwargs):
+        calls.append(list(cmd))
+        absent = len(cmd) > 3 and cmd[1:3] == ["link", "show"]
+        return SimpleNamespace(returncode=1 if absent else 0, stdout="", stderr="")
+
+    monkeypatch.setattr(vpn_module.subprocess, "run", fake_run)
+
+    name = StrongSwanProvider(cfg)._ensure_xfrmi()
+    assert name == "xfrmi42"
+
+    add = next(c for c in calls if c[1:3] == ["link", "add"])
+    assert add[3] == "xfrmi42"
+    assert add[4:6] == ["type", "xfrm"]  # iproute2 rejects "type xfrmi"
+    assert "if_id" in add and "42" in add
+    assert any(c[1:4] == ["link", "set", "xfrmi42"] and "1400" in c for c in calls)
+    assert any(c[1:3] == ["route", "replace"] and "10.10.0.0/24" in c for c in calls)
