@@ -1018,6 +1018,17 @@ def cmd_vpn(args) -> int:
         result["event"] = event
         if args.json:
             print(json.dumps(result, indent=2, sort_keys=True))
+        elif result.get("provider") == "strongswan":
+            extras = []
+            if result.get("eap"):
+                extras.append(f"eap={result['eap']}")
+            if result.get("psk"):
+                extras.append("psk")
+            print(
+                f"vpn applied: {result.get('connection')} "
+                f"(provider=strongswan{', ' + ', '.join(extras) if extras else ''})"
+            )
+            print("no routes, NAT, forwarding, DNS, or firewall rules changed")
         else:
             print(
                 f"vpn applied: {result['interface']} {result['address']} "
@@ -1035,9 +1046,15 @@ def cmd_vpn(args) -> int:
         if args.json:
             print(json.dumps(result, indent=2, sort_keys=True))
         elif result["status"] == "down":
-            print(f"vpn down: {result['interface']} removed")
+            if "interface" in result:
+                print(f"vpn down: {result['interface']} removed")
+            else:
+                print(f"vpn down: {result.get('connection')} (strongswan) terminated")
         else:
-            print(f"vpn down: {result['interface']} already absent")
+            if "interface" in result:
+                print(f"vpn down: {result['interface']} already absent")
+            else:
+                print("vpn down: already absent (strongswan)")
         return 0
 
     if args.action == "watch":

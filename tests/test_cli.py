@@ -228,3 +228,40 @@ def test_vpn_enable_ikev2_one_shot(tmp_path, monkeypatch):
     assert cfg.vpn.strongswan.eap_username == "phone"
     assert cfg.vpn.strongswan.eap_password_file == str(passfile)
     assert cfg.vpn.strongswan.certificate_file == str(cert)
+
+
+def test_vpn_apply_prints_strongswan_result(monkeypatch, tmp_path, capsys):
+    from types import SimpleNamespace
+
+    from wyrm import vpn as vpn_module
+    from wyrm.cli import cmd_vpn
+
+    path = tmp_path / "config.json"
+    Config().save(path)
+
+    class FakeStrongSwan:
+        engine = "strongswan"
+
+        def apply(self):
+            return {
+                "status": "applied",
+                "provider": "strongswan",
+                "connection": "wyrm",
+                "eap": None,
+                "psk": True,
+            }
+
+        def down(self):
+            return {"status": "down", "provider": "strongswan", "connection": "wyrm"}
+
+    monkeypatch.setattr(vpn_module, "get_provider", lambda config: FakeStrongSwan())
+
+    rc = cmd_vpn(SimpleNamespace(action="apply", config=str(path), json=False))
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "strongswan" in out and "psk" in out
+
+    rc = cmd_vpn(SimpleNamespace(action="down", config=str(path), json=False))
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "wyrm" in out
