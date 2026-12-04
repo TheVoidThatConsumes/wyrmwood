@@ -1,4 +1,6 @@
-# Wyrm
+# Wyrmwood
+
+[![CI](https://github.com/TheVoidThatConsumes/wyrmwood/actions/workflows/ci.yml/badge.svg)](https://github.com/TheVoidThatConsumes/wyrmwood/actions)
 
 **A small, installable 802.11 intrusion detection sensor for Linux.** It puts
 one or more wireless adapters into monitor mode, captures raw radiotap/802.11
@@ -78,8 +80,14 @@ Requirements:
 - root for install and monitor-mode changes
 
 ```bash
+```bash
 git clone https://github.com/TheVoidThatConsumes/wyrmwood.git
 cd wyrm
+```
+
+Releases are minisign-signed (see [RELEASING.md](RELEASING.md)); deploy a
+signed tarball with
+`sudo bash scripts/deploy-host.sh --release dist/wyrm-<version>.tar.gz --verify packaging/deploy-minisign.pub`.
 # One command: installs, wires the Ocelli sink and sensor identity, starts the
 # supervisor. Omit the --ocelli-* flags to wire Ocelli later with
 # `wyrm config ocelli`.
