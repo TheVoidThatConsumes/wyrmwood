@@ -1007,6 +1007,23 @@ class StrongSwanProvider(VpnProvider):
             raise
         return had_previous, backup
 
+    def _charon_ready(self) -> bool:
+        """Is the strongSwan daemon running (VICI socket up)?"""
+        if Path("/var/run/charon.vici").exists():
+            return True
+        if shutil.which("systemctl"):
+            try:
+                proc = subprocess.run(
+                    ["systemctl", "is-active", "strongswan.service"],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                return proc.stdout.strip() == "active"
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        return False
+
     def _run_swanctl(self, args: list[str]) -> None:
         swanctl = shutil.which("swanctl")
         if not swanctl:
@@ -1061,6 +1078,11 @@ class StrongSwanProvider(VpnProvider):
             raise VpnError(
                 "strongSwan swanctl is not installed; install strongSwan-tools "
                 "or keep vpn.enabled=false"
+            )
+        if not self._charon_ready():
+            raise VpnError(
+                "strongSwan daemon (charon) is not running; start it first: "
+                "sudo systemctl enable --now strongswan.service"
             )
         path = self._config_path()
         config_dir = path.parent

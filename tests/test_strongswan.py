@@ -21,6 +21,27 @@ from wyrm.vpn import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _charon_ok(monkeypatch):
+    """Most tests exercise config rendering, not the daemon pre-check."""
+    from wyrm import vpn as vpn_module
+
+    monkeypatch.setattr(
+        vpn_module.StrongSwanProvider, "_charon_ready", lambda self: True
+    )
+
+
+@pytest.fixture(autouse=True)
+def _charon_ok(monkeypatch):
+    """Most tests exercise config rendering, not the daemon pre-check."""
+    from wyrm import vpn as vpn_module
+
+    monkeypatch.setattr(
+        vpn_module.StrongSwanProvider, "_charon_ready", lambda self: True
+    )
+
+
+
 def make_strongswan(tmp_path, *, enabled=True, key_mode=0o600):
     key = tmp_path / "swan.key"
     key.write_text("PRIVATE-SECRET-CONTENT", encoding="ascii")
@@ -497,3 +518,32 @@ def test_psk_road_warrior_validates_without_cert_or_ts(tmp_path):
     cfg.vpn.strongswan.local_ts = []
     cfg.vpn.strongswan.remote_ts = []
     cfg.validate()  # must not raise
+
+
+def test_charon_ready_false_when_daemon_down(monkeypatch, tmp_path):
+    import subprocess
+
+    from wyrm import vpn as vpn_module
+    from wyrm.vpn import StrongSwanProvider
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.vpn.provider = "strongswan"
+    monkeypatch.setattr(vpn_module.Path, "exists", lambda self: False)
+    monkeypatch.setattr(
+        vpn_module.subprocess,
+        "run",
+        lambda *a, **k: subprocess.CompletedProcess(a, 0, "inactive\n", ""),
+    )
+    assert StrongSwanProvider(cfg)._charon_ready() is False
+
+
+def test_charon_ready_true_when_socket_present(monkeypatch, tmp_path):
+    from wyrm import vpn as vpn_module
+    from wyrm.vpn import StrongSwanProvider
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.vpn.provider = "strongswan"
+    monkeypatch.setattr(vpn_module.Path, "exists", lambda self: True)
+    assert StrongSwanProvider(cfg)._charon_ready() is True
+
+

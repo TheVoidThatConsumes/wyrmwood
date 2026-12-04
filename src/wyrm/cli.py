@@ -41,6 +41,22 @@ def _add_config(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _make_wyrm_readable_dir(path: Path) -> None:
+    """0750 root:wyrm: the wyrm service user must be able to stat secret
+    files inside during config validation (0700 root breaks every wyrm
+    process)."""
+    try:
+        import grp
+
+        os.chown(path, 0, grp.getgrnam("wyrm").gr_gid)
+    except (KeyError, PermissionError, OSError):
+        pass
+    try:
+        os.chmod(path, 0o750)
+    except OSError:
+        pass
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="wyrm",
@@ -203,6 +219,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="PSK mode instead of EAP: no certificates, no username/password "
         "— the built-in client needs only server address + PSK",
+    )
+    veap.add_argument(
+        "--psk-file",
+        default=None,
+        help="PSK file location (default: <strongswan-config-dir>/../private/wyrm.psk)",
     )
     vqr = vsub.add_parser(
         "qr",
@@ -639,9 +660,15 @@ def cmd_vpn(args) -> int:
             if args.cert or args.password_file:
                 print("wyrm: --psk cannot be combined with --cert/--password-file", file=sys.stderr)
                 return 2
-            private_dir.mkdir(parents=True, exist_ok=True)
-            os.chmod(private_dir, 0o700)
-            psk_file = private_dir / "wyrm.psk"
+            if args.psk_file:
+                psk_file = Path(args.psk_file)
+            else:
+                private_dir = swan_dir.parent / "private"
+                # Group-accessible so the wyrm service user can stat the file
+                # during config validation (0700 root broke every wyrm process).
+                private_dir.mkdir(parents=True, exist_ok=True)
+                _make_wyrm_readable_dir(private_dir)
+                psk_file = private_dir / "wyrm.psk"
             generated_psk = secrets.token_urlsafe(24)
             fd = os.open(psk_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w", encoding="ascii") as fh:
@@ -681,7 +708,7 @@ def cmd_vpn(args) -> int:
                 )
                 return 2
             private_dir.mkdir(parents=True, exist_ok=True)
-            os.chmod(private_dir, 0o700)
+            _make_wyrm_readable_dir(private_dir)
             password_file = private_dir / "eap-pass"
             generated_password = secrets.token_urlsafe(18)
             fd = os.open(password_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -698,7 +725,7 @@ def cmd_vpn(args) -> int:
                 return 2
             private_dir.mkdir(parents=True, exist_ok=True)
             x509_dir.mkdir(parents=True, exist_ok=True)
-            os.chmod(private_dir, 0o700)
+            _make_wyrm_readable_dir(private_dir)
             key_file = str(private_dir / "server.key")
             cert_file = str(x509_dir / "server.pem")
             host = config.outputs.ocelli_host or socket_module.gethostname()
