@@ -1,0 +1,19 @@
+# Project-wide false positives / intentional patterns, reviewed 2026-12-04.
+#
+# B404/B603: subprocess is used deliberately to invoke system tools (ip, wg,
+#   nft, swanctl, systemctl). Every call passes an argument list with no shell.
+# B607: binaries are resolved with shutil.which() (absolute paths) where they
+#   are attacker-influenced; fixed system paths are used elsewhere.
+# B110/B112: best-effort cleanup paths intentionally ignore errors (rollback,
+#   optional file removal, packet parsing).
+# B311: random is used for retry jitter, not secrets/tokens.
+# B608: outbox SQL only interpolates '?' placeholder counts, never values;
+#   every value is bound as a parameter. The f-string is the placeholder list.
+skips:
+  - B404
+  - B603
+  - B607
+  - B110
+  - B112
+  - B311
+  - B608

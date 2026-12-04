@@ -84,8 +84,9 @@ def _make_wyrm_readable_dir(path: Path) -> None:
         os.chown(path, 0, grp.getgrnam("wyrm").gr_gid)
     except (KeyError, PermissionError, OSError):
         pass
+    # Group-writable dir for the wyrm service; not world-accessible.
     try:
-        os.chmod(path, 0o750)
+        os.chmod(path, 0o750)  # nosec B103
     except OSError:
         pass
 

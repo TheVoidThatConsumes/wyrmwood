@@ -127,7 +127,7 @@ class Outbox:
             if not path.exists():
                 continue
             try:
-                os.chmod(path, 0o660)
+                os.chmod(path, 0o660)  # nosec B103
                 if gid is not None:
                     os.chown(path, -1, gid)
             except OSError:

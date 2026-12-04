@@ -31,7 +31,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install bandit
-      - run: bandit -q -r src/wyrm
+      - run: bandit -q -r src/wyrm -c .bandit
 
   docker:
     runs-on: ubuntu-latest

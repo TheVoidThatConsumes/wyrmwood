@@ -86,7 +86,7 @@ class RateLimiter:
         if state.window == window:
             return
         if state.throttled:
-            peer_ip, peer_port = state.first_peer or ("0.0.0.0", 1)
+            peer_ip, peer_port = state.first_peer or ("0.0.0.0", 1)  # nosec B104
             self._pending.append(
                 {
                     "listener": listener,
