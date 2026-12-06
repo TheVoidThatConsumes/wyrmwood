@@ -318,15 +318,19 @@ def test_watchdog_enqueues_rf_event_when_enabled(tmp_path):
     done = json.loads((spool / "live-rf.pcap.done").read_text())
     assert done["rf_events"] == 1
     assert done["rf_queued"] == 1
+    assert done["devices_queued"] >= 0
 
     outbox = Outbox.from_config(cfg)
     try:
-        assert outbox.stats()["pending"] == 1
+        assert outbox.stats()["pending"] == 1 + done["devices_queued"]
     finally:
         outbox.close()
     conn = sqlite3.connect(str(tmp_path / "state" / "outbox.db"))
     try:
-        payload = json.loads(conn.execute("SELECT payload FROM outbox").fetchone()[0])
+        payloads = [
+            json.loads(row[0])
+            for row in conn.execute("SELECT payload FROM outbox").fetchall()
+        ]
     finally:
         conn.close()
-    assert payload["source"] == "wyrm-rf"
+    assert any(p["source"] == "wyrm-rf" for p in payloads)

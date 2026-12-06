@@ -9,6 +9,7 @@ from wyrm.contracts import (
     ENTITY_FIELDS,
     HONEYPOT_OUTCOMES,
     HONEYPOT_SEVERITY,
+    SOURCE_DEVICES,
     SOURCE_HEALTH,
     SOURCE_HONEYPOT,
     SOURCE_IDS,
@@ -16,6 +17,7 @@ from wyrm.contracts import (
     VPN_EVENTS,
     VPN_EVENT_SEVERITY,
     alert_envelope,
+    device_event,
     health_event,
     honeypot_event,
     public_key_fingerprint,
@@ -305,3 +307,27 @@ def test_producer_events_carry_sensor_id():
         sensor_id="sensor-edge-01",
     )
     assert hp["sensor_id"] == "sensor-edge-01"
+
+
+def test_device_event_is_stable_and_entity_scoped():
+    kwargs = dict(
+        host="sensor-1", timestamp="2026-12-03T14:00:00Z",
+        mac="bb:bb:bb:bb:bb:bb", kind="ap", vendor="Example",
+        ssids=["HomeNet"], channels=[6], pmf=True,
+        first_seen="2026-12-03T13:00:00Z",
+        last_seen="2026-12-03T14:00:00Z",
+        counters={"frames": 10}, sensor_id="sensor-wifi-01-wifi",
+    )
+    ev = device_event(**kwargs)
+    again = device_event(**kwargs)
+    assert ev == again
+    assert ev["source"] == SOURCE_DEVICES
+    assert ev["event_type"] == "inventory"
+    assert ev["id"].startswith("wyrm-devices:")
+    assert ev["entities"]["mac"] == kwargs["mac"]
+    assert ev["entities"]["bssid"] == kwargs["mac"]
+    assert ev["data"]["device"]["ssid"] == "HomeNet"
+    changed = device_event(**{**kwargs, "channels": [11]})
+    assert changed["id"] != ev["id"]
+    with pytest.raises(ValueError):
+        device_event(**{**kwargs, "mac": "not-a-mac"})

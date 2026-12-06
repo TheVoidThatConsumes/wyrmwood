@@ -141,3 +141,32 @@ def test_device_store_merges_counters(tmp_path):
     reloaded = DeviceStore(path)
     counters = reloaded.devices["aa:aa:aa:aa:aa:aa"]["counters"]
     assert counters == {"frames": 15, "assocs": 3, "deauths_rx": 1}
+
+
+def test_build_device_events_emits_changed_inventory(tmp_path):
+    from wyrm.devices import build_device_events
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.outputs.ocelli_host = "sensor-1"
+    cfg.outputs.sensor_id = "sensor-wifi-01"
+    store = DeviceStore(device_store_path(cfg))
+    store.merge(
+        {"bb:bb:bb:bb:bb:bb": {
+            "ssids": {"HomeNet"}, "channels": {6}, "pmf": True,
+            "kind": "ap", "vendor": "Example", "signal_mean_dbm": -42,
+            "counters": {"frames": 10, "beacons": 8},
+        }},
+        "2026-12-03T14:00:00Z",
+    )
+    store.save()
+    events = build_device_events(cfg, macs={"bb:bb:bb:bb:bb:bb"})
+    assert len(events) == 1
+    ev = events[0]
+    assert ev["source"] == "wyrm-devices"
+    assert ev["event_type"] == "inventory"
+    assert ev["sensor_id"] == "sensor-wifi-01-wifi"
+    assert ev["entities"]["mac"] == "bb:bb:bb:bb:bb:bb"
+    assert ev["entities"]["bssid"] == "bb:bb:bb:bb:bb:bb"
+    assert ev["data"]["device"]["ssid"] == "HomeNet"
+    assert ev["id"].startswith("wyrm-devices:")
+    assert build_device_events(cfg, macs={"cc:cc:cc:cc:cc:cc"}) == []

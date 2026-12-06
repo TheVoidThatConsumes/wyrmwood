@@ -72,6 +72,12 @@ chmod 0755 "$STAGE/DEBIAN/postinst"
 cat > "$STAGE/DEBIAN/prerm" <<'EOF'
 #!/bin/sh
 set -e
+# On upgrade the new package's postinst reinstalls and restarts everything;
+# running the uninstaller here would destroy deployment secrets (sealed PSK
+# credential, service drop-in, runtime secrets). Only clean up on remove.
+if [ "$1" = "upgrade" ]; then
+  exit 0
+fi
 if [ -x /opt/wyrm/wyrm-src/packaging/uninstall.sh ]; then
   if [ "$1" = "purge" ]; then
     bash /opt/wyrm/wyrm-src/packaging/uninstall.sh --purge || true

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -192,3 +193,51 @@ def prune_device_store(
     if removed:
         store.save()
     return {"path": str(path), "removed": removed, "remaining": before - removed}
+
+
+def build_device_events(
+    config: Config,
+    *,
+    macs: set[str] | None = None,
+    timestamp: str | None = None,
+) -> list[dict]:
+    """Build Ocelli inventory events for changed Wi-Fi observations.
+
+    ``macs`` limits the batch to devices observed in the pcap that just
+    changed the store. The full store is used when omitted.
+    """
+    from .contracts import device_event
+
+    store = DeviceStore(device_store_path(config))
+    selected = (
+        {mac.lower() for mac in macs}
+        if macs is not None else set(store.devices)
+    )
+    host = config.outputs.ocelli_host or socket.gethostname()
+    base = config.outputs.sensor_id
+    sensor_id = f"{base}-wifi" if base else None
+    events: list[dict] = []
+    for mac in sorted(selected):
+        entry = store.devices.get(mac)
+        if entry is None:
+            continue
+        events.append(
+            device_event(
+                host=host,
+                timestamp=timestamp or entry.get("last_seen"),
+                mac=mac,
+                kind=entry.get("kind") or "ap",
+                vendor=entry.get("vendor"),
+                ssids=sorted(entry.get("ssids") or []),
+                channels=sorted(entry.get("channels") or []),
+                pmf=entry.get("pmf"),
+                first_seen=entry.get("first_seen"),
+                last_seen=entry.get("last_seen"),
+                beacon_fingerprint=entry.get("beacon_fingerprint"),
+                rsn_digest=entry.get("rsn_digest"),
+                signal_mean_dbm=entry.get("signal_mean_dbm"),
+                counters=entry.get("counters") or {},
+                sensor_id=sensor_id,
+            )
+        )
+    return events

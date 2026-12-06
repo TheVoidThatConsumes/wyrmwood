@@ -34,8 +34,8 @@ a pile of hand-edited systemd units.
 | `AUTH_FLOOD` | Many authentication frames | 20 in 10s |
 | `PROBE_FLOOD` | Many probe requests | 50 in 10s |
 | `BEACON_FLOOD` | Many unique SSIDs from one source | 50 in 10s |
-| `ROGUE_AP` | Beacon from a BSSID outside the allowlist | optional |
-| `EVIL_TWIN` | Your SSID from a BSSID outside the allowlist | optional (`rogue_ssid_allowlist`) |
+| `ROGUE_AP` | Beacon from a BSSID outside the allowlist | on when `rogue_ap_allowlist` is populated |
+| `EVIL_TWIN` | Your SSID from a BSSID outside the allowlist | on when `rogue_ssid_allowlist` is populated |
 | `KARMA_ACTIVITY` | Probe response for an SSID the BSSID never beaconed | optional (`detect_karma`) |
 | `PMF_DOWNGRADE` | BSSID beaconed MFPC and later dropped it | optional (`detect_pmf_downgrade`) |
 | `MULTICHANNEL_BSSID` | Same BSSID on multiple channels in one window | optional (`detect_multichannel`) |
@@ -54,9 +54,10 @@ a pile of hand-edited systemd units.
 Deauth and disassoc management frames are unencrypted by design, so the sensor
 does **not** need your Wi-Fi password.
 
-The five opt-in detections (`EVIL_TWIN` via `rogue_ssid_allowlist`,
-`detect_karma`, `detect_multichannel`, `detect_pmf_downgrade`,
-`detect_malformed_ie`) are off by default. Caveats: KARMA can false-positive on
+`ROGUE_AP` and `EVIL_TWIN` are enabled by default but stay inert until the
+BSSID/SSID allowlists are populated — an empty allowlist never fires. The
+four opt-in detections (`detect_karma`, `detect_multichannel`,
+`detect_pmf_downgrade`, `detect_malformed_ie`) are off by default. Caveats: KARMA can false-positive on
 hidden-SSID networks (they answer directed probes without beaconing);
 multichannel detection can false-positive on hopping captures when frames
 arrive mid-retune; PMF downgrade only compares RSN-present beacons (MFPC=1 →
@@ -93,7 +94,7 @@ Requirements:
 
 ```bash
 git clone https://github.com/TheVoidThatConsumes/wyrmwood.git
-cd wyrm
+cd wyrmwood
 ```
 
 Releases are minisign-signed (see [RELEASING.md](RELEASING.md)); deploy a
@@ -209,13 +210,17 @@ wyrm report          Markdown/CSV report (--since 24h --redact-macs)
 wyrm status          interface, services, spool, alerts
 wyrm test            pcap test or live own-AP deauth test
 wyrm retention       delete old pcaps/alerts
-wyrm vpn             opt-in WireGuard status/peers/apply/down/watch
+wyrm vpn             opt-in VPN: WireGuard status/peers/apply/down/watch/QR,
+                    or the IKEv2 phone VPN (vpn enable-ikev2 --psk)
                     (vpn up = enable + peer + apply + units in one)
 wyrm honeypot        opt-in passive SSH/generic TCP listeners
 wyrm upgrade         migrate config schema (--check, --rollback)
-wyrm location       multi-sensor trilateration (export/solve)
-wyrm devices        inspect the device-timeline store
-wyrm mirror         AP mirror-port / SPAN capture (status/capture/check)
+wyrm location        multi-sensor trilateration (export/solve)
+wyrm devices         inspect the device-timeline store
+wyrm mirror          AP mirror-port / SPAN capture (status/capture/check)
+wyrm scan            cross-platform base scan (--once / --loop)
+wyrm health          inspect or emit a wyrm-health heartbeat
+wyrm outbox          outbox status and replay
 wyrm start|stop|restart
 ```
 
@@ -265,6 +270,8 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
   "channel": 6,
   "spool_dir": "/var/lib/wyrm/spool",
   "alert_file": "/var/lib/wyrm/alerts/alerts.jsonl",
+  "state_dir": "/var/lib/wyrm/state",
+  "log_dir": "/var/log/wyrm",
   "capture": {
     "rotate_seconds": 300,
     "snaplen": 0,
@@ -272,7 +279,9 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "interfaces": [],
     "hop_channels": [],
     "hop_seconds": 5,
-    "channel_plans": {}
+    "channel_plans": {},
+    "follow_uplink": false,
+    "buffer_kib": 131072
   },
   "detection": {
     "window_seconds": 10,
@@ -285,7 +294,9 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "emit_single": false,
     "require_pmf": false,
     "rogue_ap_allowlist": [],
+    "detect_rogue_ap": true,
     "rogue_ssid_allowlist": [],
+    "detect_evil_twin": true,
     "detect_karma": false,
     "detect_multichannel": false,
     "detect_pmf_downgrade": false,
@@ -299,7 +310,13 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "detect_signal_deviation": false,
     "signal_deviation_db": 20,
     "detect_security_downgrade": false,
-    "fingerprint_ie_ids": [48, 50, 61, 74, 221],
+    "fingerprint_ie_ids": [
+      48,
+      50,
+      61,
+      74,
+      221
+    ],
     "detect_vendor_mismatch": false,
     "allowed_vendors": [],
     "oui_file": null,
@@ -327,7 +344,59 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "watcher_state_days": 30,
     "watcher_state_max_peers": 1000,
     "devices_days": 30,
-    "devices_max": 10000
+    "devices_max": 10000,
+    "mirror_days": 7
+  },
+  "outputs": {
+    "eve_file": null,
+    "webhook_url": null,
+    "webhook_timeout": 5.0,
+    "syslog_address": null,
+    "syslog_port": 514,
+    "syslog_protocol": "udp",
+    "elastic_url": null,
+    "elastic_index": "wyrm-alerts",
+    "elastic_api_key": null,
+    "ocelli_url": null,
+    "ocelli_token": null,
+    "ocelli_source": "wyrm-ids",
+    "ocelli_verify_tls": true,
+    "ocelli_ca": null,
+    "ocelli_ca_sha256": null,
+    "ocelli_cert": null,
+    "ocelli_key": null,
+    "ocelli_host": null,
+    "sensor_id": null
+  },
+  "vpn": {
+    "enabled": false,
+    "provider": "wireguard",
+    "interface": "wg0",
+    "listen_port": 51820,
+    "address": "10.8.0.1/24",
+    "private_key_file": "/etc/wireguard/wg0.key",
+    "peer_dir": "/etc/wireguard/peers",
+    "public_endpoint": null,
+    "suricata_interface": null,
+    "nat": false,
+    "strongswan": {
+      "connection": "wyrm",
+      "config_dir": "/etc/swanctl/conf.d",
+      "remote_gateway": null,
+      "local_ts": [],
+      "remote_ts": [],
+      "certificate_file": null,
+      "ca_file": null,
+      "private_key_file": null,
+      "psk_file": null,
+      "psk_credential": null,
+      "ike_proposal": "aes256-sha256-modp2048",
+      "esp_proposal": "aes256-sha256-modp2048",
+      "eap_username": null,
+      "eap_password_file": null,
+      "eap_pool": "10.10.0.0/24",
+      "xfrm_if_id": null
+    }
   },
   "honeypot": {
     "enabled": false,
@@ -349,18 +418,9 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "rotate_seconds": 300,
     "settle_seconds": 8,
     "snaplen": 0
-  },
-  "outputs": {
-    "eve_file": null,
-    "webhook_url": null,
-    "syslog_address": null,
-    "elastic_url": null,
-    "ocelli_url": null,
-    "ocelli_token": null,
-    "ocelli_verify_tls": true,
-    "sensor_id": null
   }
 }
+
 ```
 
 Set `capture.interfaces` to e.g. `["wlan1", "wlan2"]` for multiple adapters.
@@ -441,9 +501,10 @@ sudo bash packaging/uninstall.sh --purge  # also remove config/state
 `--purge` intentionally leaves `/etc/wireguard` alone; delete VPN keys
 separately only if you are sure they are no longer needed.
 
-All long-running units use `NoNewPrivileges=yes`, `PrivateTmp=yes`,
+All long-running Wyrm units use `NoNewPrivileges=yes`, `PrivateTmp=yes`,
 `ProtectSystem=strict`, `ProtectHome=yes`, `UMask=0077`, and explicit
-`ReadWritePaths` limited to the spool/alert/state directories they need.
+`ReadWritePaths` limited to the spool/alert/state directories they need; the
+bundled Suricata units manage their own output directory.
 
 ## Integrations: Ocelli and Gossamer Web
 
@@ -459,15 +520,21 @@ Wyrm ──POST /ingest──▶ Ocelli ──/api/search + /stream──▶ Gos
 
 - **Ocelli:** optional soft dependency. No Python import; just HTTP. If Ocelli
   is down, local alerts still work.
+- **Device inventory:** when Ocelli is configured, changed Wi-Fi observations
+  are also sent as `source: wyrm-devices`, `event_type: inventory` events (one
+  per device, including APs and clients). The event carries `entities.mac`
+  and, for APs, `entities.bssid`, so Ocelli can pivot from a wireless alert to
+  the observed device timeline. Inventory events are sent only when the
+  persistent device store changes, not as a periodic flood.
 - **Gossamer Web:** not an API. It is the dashboard asset package Ocelli
   serves. Wyrm should not talk to it directly.
 - **Reference UI decision (confirmed by the Ocelli maintainers):** Ocelli /
   Gossamer Web is the designated UI for Wyrmwood. Wyrmwood stays
   headless/CLI and ships no web UI; alerts appear in Gossamer Web's SIEM tab
   as `event_type: alert`, `source: wyrm-ids`, and Ocelli also renders
-  `wyrm-vpn`, `wyrm-honeypot`, `wyrm-rf` alerts and `wyrm-health` source
-  status. Legacy `source: wyrm` remains accepted during the migration
-  window.
+  `wyrm-vpn`, `wyrm-honeypot`, `wyrm-rf` alerts, `wyrm-health` source
+  status, and `wyrm-devices` inventory. Legacy `source: wyrm` remains
+  accepted during the migration window.
 - **Gossamer Supply Chain tab:** wrong layer. It reads gossamer-suite findings;
   Wyrm belongs in the SIEM tab as `event_type: alert`, `source: wyrm-ids`.
   Legacy `source: wyrm` remains accepted during the migration window.
@@ -608,7 +675,8 @@ all**. To use it instead of the WireGuard app:
 sudo wyrm config set vpn.nat true
 
 # PSK mode (recommended): no certificates, no app, one command.
-# Configures IKEv2, starts wyrm-vpn.service, and prints a strong random PSK.
+# Configures IKEv2, starts wyrm-vpn.service, and writes the PSK to a
+# one-time 0600 setup file (the PSK itself is sealed at rest).
 sudo wyrm vpn enable-ikev2 --psk
 ```
 
@@ -620,10 +688,11 @@ Suricata instance at `xfrmi42` (deploy with `--with-vpn-suricata`). Use
 
 Android (Settings → VPN → + → **IKEv2/IPsec PSK**): Server = this PC's
 address, **IPsec identifier = anything (e.g. `android-client` — required or
-Save stays greyed; the server does not pin it)**, PSK = the printed value.
+Save stays greyed; the server does not pin it)**, PSK = from the setup file
+(or the QR with `--qr`).
 iOS (Settings → VPN → Add Configuration → IKEv2): Server, **Remote ID =
 leave blank** (the server identity is its address), User Authentication =
-None, Shared Secret = the PSK. No apps, no certs.
+None, Shared Secret = the PSK from the setup file. No apps, no certs.
 
 EAP mode (`sudo wyrm vpn enable-ikev2 --username phone`) gives per-user
 passwords instead: it generates a self-signed server cert + password; the
@@ -695,8 +764,7 @@ Event admission is capped at 10 per listener/source IP per minute and 120 per
 listener per minute; excess events produce one `rate_limited` summary per
 window with `throttled_count`. `wyrm-health` includes
 `data.health.honeypot`, and `wyrm doctor` checks config, unit state, and the
-`0600` state file. Full host-profile and netns enable/disable/rollback steps
-are in the [Honeypot section](#honeypot-opt-in) above.
+`0600` state file.
 
 ```bash
 sudo wyrm honeypot enable --confirm-host --yes   # defaults + start
@@ -734,7 +802,10 @@ Sensors with a GPS can record `lat`/`lon` in their `location.sensors` entry
 (`--host`/`--port`, default 127.0.0.1:2947) for a live fix, and
 `wyrm devices` lists the device-timeline store — per-MAC SSIDs, channels,
 vendor, PMF state, signal baseline and activity counters (frames, probes,
-assocs, beacons, deauth/disassoc sent/received).
+assocs, beacons, deauth/disassoc sent/received). After upgrading an existing
+sensor, backfill the current inventory into Ocelli once with
+`sudo wyrm devices --emit`; new changes are sent automatically by the
+watchdog.
 
 ## Enterprise: AP mirror-port / SPAN capture (full L7)
 
@@ -787,7 +858,7 @@ Run:
 ```bash
 sudo wyrm doctor
 sudo wyrm status
-journalctl -u wyrm-capture -u wyrm-detector -n 50 --no-pager
+journalctl -u wyrmd -n 100 --no-pager
 ```
 
 Common causes:
@@ -795,7 +866,7 @@ Common causes:
 | Symptom | Cause | Fix |
 |---|---|---|
 | `interface is not in monitor mode` | adapter reset or NM grabbed it | `sudo wyrm ensure-monitor`; keep it unmanaged |
-| `no pcap files in spool` | capture service failed | `systemctl status wyrm-capture` |
+| `no pcap files in spool` | capture child failed | check `systemctl status wyrmd` and its journal |
 | `alerts: no alert file yet` | no traffic or no findings | run `wyrm test` |
 | `capture is empty` | wrong channel/interface | check `iw dev <if> info` |
 | adapter disappears | USB power saving | use a powered hub / disable USB autosuspend |

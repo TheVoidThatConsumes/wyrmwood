@@ -16,6 +16,7 @@ SOURCE_IDS = "wyrm-ids"
 SOURCE_VPN = "wyrm-vpn"
 SOURCE_HONEYPOT = "wyrm-honeypot"
 SOURCE_HEALTH = "wyrm-health"
+SOURCE_DEVICES = "wyrm-devices"
 LEGACY_SOURCE = "wyrm"
 
 HEALTH_INTERVAL_SECONDS = 60
@@ -305,6 +306,105 @@ def health_event(
         "severity": severity,
         "entities": {field: None for field in ENTITY_FIELDS},
         "data": {"status": status, "capture_role": capture_role, "health": health},
+    }
+
+
+def device_event(
+    *,
+    host: str,
+    timestamp: str,
+    mac: str,
+    kind: str = "ap",
+    vendor: str | None = None,
+    ssids: list[str] | None = None,
+    channels: list[int] | None = None,
+    pmf: bool | None = None,
+    first_seen: str | None = None,
+    last_seen: str | None = None,
+    beacon_fingerprint: str | None = None,
+    rsn_digest: str | None = None,
+    signal_mean_dbm: int | None = None,
+    counters: dict[str, int] | None = None,
+    sensor_id: str | None = None,
+) -> dict[str, Any]:
+    """Ocelli envelope for one persistent device-timeline observation.
+
+    One event per device per changed observation batch. The stable id includes
+    the observed state, so retries dedupe while a real device change creates a
+    new inventory event.
+    """
+    if not isinstance(host, str) or not host:
+        raise ValueError("device host must be a non-empty string")
+    timestamp = str(timestamp or last_seen or "")
+    if not timestamp:
+        raise ValueError("device timestamp must be a non-empty string")
+    mac = str(mac or "").lower()
+    if len(mac) != 17 or mac.count(":") != 5:
+        raise ValueError("device mac must be a MAC address")
+    if kind not in ("ap", "device"):
+        raise ValueError("device kind must be ap or device")
+    ssids = sorted({str(value) for value in (ssids or []) if value})
+    channels = sorted({int(value) for value in (channels or [])})
+    if any(channel < 1 or channel > 233 for channel in channels):
+        raise ValueError("device channels must be 1..233")
+    if pmf is not None and not isinstance(pmf, bool):
+        raise ValueError("device pmf must be a boolean or null")
+    if signal_mean_dbm is not None and not -120 <= int(signal_mean_dbm) <= 0:
+        raise ValueError("device signal_mean_dbm must be -120..0 or null")
+    counters = {str(key): int(value) for key, value in (counters or {}).items()}
+    for field, value in (
+        ("vendor", vendor), ("first_seen", first_seen),
+        ("last_seen", last_seen), ("beacon_fingerprint", beacon_fingerprint),
+        ("rsn_digest", rsn_digest),
+    ):
+        if value is not None and (not isinstance(value, str) or not value):
+            raise ValueError(f"device {field} must be a non-empty string or null")
+
+    device = {
+        "mac": mac,
+        "kind": kind,
+        "vendor": vendor,
+        "ssid": ssids[0] if ssids else None,
+        "ssids": ssids,
+        "channels": channels,
+        "pmf": pmf,
+        "first_seen": first_seen,
+        "last_seen": last_seen,
+        "beacon_fingerprint": beacon_fingerprint,
+        "rsn_digest": rsn_digest,
+        "signal_mean_dbm": signal_mean_dbm,
+        "counters": counters,
+    }
+    identity = {
+        "host": host,
+        "sensor_id": sensor_id,
+        "mac": mac,
+        "kind": kind,
+        "last_seen": last_seen,
+        "vendor": vendor,
+        "ssids": ssids,
+        "channels": channels,
+        "pmf": pmf,
+        "beacon_fingerprint": beacon_fingerprint,
+        "rsn_digest": rsn_digest,
+        "signal_mean_dbm": signal_mean_dbm,
+        "counters": counters,
+    }
+    entities = {field: None for field in ENTITY_FIELDS}
+    entities["mac"] = mac
+    if kind == "ap":
+        entities["bssid"] = mac
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "id": stable_id(SOURCE_DEVICES, "inventory", identity),
+        "source": SOURCE_DEVICES,
+        "event_type": "inventory",
+        "timestamp": timestamp,
+        "host": host,
+        "sensor_id": sensor_id,
+        "severity": "info",
+        "entities": entities,
+        "data": {"device": device},
     }
 
 

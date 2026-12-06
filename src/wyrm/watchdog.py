@@ -9,7 +9,7 @@ from pathlib import Path
 from .alerts import append_alerts
 from .config import Config
 from .detector import process_pcap_full
-from .devices import DeviceStore, device_store_path
+from .devices import DeviceStore, build_device_events, device_store_path
 from .outbox import Outbox
 from .rf import process_pcap as process_rf_pcap
 from .sinks import emit
@@ -103,10 +103,15 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
         throttle = TypeThrottle()
         alerts = throttle.filter(alerts)
         devices_seen = len(result["devices"])
+        device_events: list[dict] = []
         if store is not None:
             try:
-                if store.merge(result["devices"], now_iso()):
+                changed = store.merge(result["devices"], now_iso())
+                if changed:
                     store.save()
+                    if config.outputs.ocelli_url:
+                        device_events = build_device_events(
+                            config, macs=set(result["devices"]))
             except Exception:
                 LOG.exception("device store update failed for %s", pcap.name)
 
@@ -119,12 +124,14 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
             except Exception:
                 LOG.exception("RF analysis failed for %s", pcap.name)
         queued = 0
+        device_queued = 0
         rf_queued = 0
         if config.outputs.ocelli_url:
             try:
                 outbox = Outbox.from_config(config)
                 try:
                     queued = outbox.enqueue(alerts, config)
+                    device_queued = outbox.enqueue_events(device_events, config)
                     rf_queued = outbox.enqueue_events(rf_events, config)
                 finally:
                     outbox.close()
@@ -141,6 +148,7 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
                     "frames": frames,
                     "throttled": throttle.dropped,
                     "devices_seen": devices_seen,
+                    "devices_queued": device_queued,
                     "outbox_queued": queued,
                     "rf_events": len(rf_events),
                     "rf_queued": rf_queued,
@@ -157,10 +165,11 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
         processed += 1
         total_alerts += written
         LOG.info(
-            "%s: %d alert(s) outbox=%d rf=%d/%d sinks=%s",
+            "%s: %d alert(s) outbox=%d devices=%d rf=%d/%d sinks=%s",
             pcap.name,
             written,
             queued,
+            device_queued,
             len(rf_events),
             rf_queued,
             sink_results,

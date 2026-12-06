@@ -1354,9 +1354,19 @@ class StrongSwanProvider(VpnProvider):
         self._run_swanctl(["--terminate", "--ike", cfg.strongswan.connection])
         path.unlink()
         secrets_path = self._secrets_path()
-        if secrets_path.exists():
-            if secrets_path.is_symlink():
+        if secrets_path.is_symlink():
+            # Wyrm-managed: conf.d symlink -> /run/wyrm tmpfs (RAM-only).
+            # Remove both; refuse any symlink pointing elsewhere.
+            try:
+                target = secrets_path.resolve()
+            except OSError:
+                target = None
+            if target is None or target.parent != _RUN_SECRETS_DIR:
                 raise VpnError("refusing to remove a symlinked Wyrm secrets file")
+            secrets_path.unlink()
+            if target is not None:
+                target.unlink(missing_ok=True)
+        elif secrets_path.exists():
             try:
                 first = secrets_path.read_text(encoding="utf-8").splitlines()[0]
             except (OSError, IndexError):

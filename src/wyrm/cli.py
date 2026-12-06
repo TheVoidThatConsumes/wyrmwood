@@ -413,6 +413,8 @@ def build_parser() -> argparse.ArgumentParser:
     _add_config(p)
     p.add_argument("--json", action="store_true")
     p.add_argument("--mac", default=None, help="show one device by MAC")
+    p.add_argument("--emit", action="store_true",
+                   help="enqueue the full inventory to Ocelli")
 
     p = sub.add_parser("mirror", help="AP mirror-port / SPAN capture (full L7)")
     _add_config(p)
@@ -1983,9 +1985,23 @@ def cmd_location(args) -> int:
 
 
 def cmd_devices(args) -> int:
-    from .devices import DeviceStore, device_store_path
+    from .devices import DeviceStore, build_device_events, device_store_path
 
     config = _load(args)
+    if args.emit:
+        if not config.outputs.ocelli_url:
+            print("wyrm: Ocelli is not configured", file=sys.stderr)
+            return 2
+        events = build_device_events(config)
+        from .outbox import Outbox
+        outbox = Outbox.from_config(config)
+        try:
+            queued = outbox.enqueue_events(events, config)
+        finally:
+            outbox.close()
+        print(json.dumps({"devices": len(events), "queued": queued},
+                         sort_keys=True))
+        return 0
     store = DeviceStore(device_store_path(config))
     devices = store.devices
     if args.mac:

@@ -84,3 +84,40 @@ def test_write_secrets_falls_back_to_managed_file(tmp_path, monkeypatch):
     assert secrets_path.read_text().strip().startswith(vpn.StrongSwanProvider.marker)
     assert "fallback-secret" in secrets_path.read_text()
     assert (secrets_path.stat().st_mode & 0o777) == 0o600
+
+
+def test_down_removes_managed_symlink_and_tmpfs_target(tmp_path, monkeypatch):
+    cfg, provider = _provider(tmp_path)
+    run_dir = tmp_path / "run"
+    monkeypatch.setattr(vpn, "_RUN_SECRETS_DIR", run_dir)
+    monkeypatch.setattr(vpn.os, "geteuid", lambda: 0)
+    conf_dir = tmp_path / "conf.d"
+    conf_dir.mkdir()
+    provider._write_secrets("s3cr3t")
+    (conf_dir / "wyrm.conf").write_text(
+        vpn.StrongSwanProvider.marker + "\nconn wyrm {}\n"
+    )
+    monkeypatch.setattr(provider, "_run_swanctl", lambda *args, **kwargs: None)
+    monkeypatch.setattr(provider, "_remove_xfrmi", lambda: None)
+    result = provider.down()
+    assert result["status"] == "down"
+    secrets_path = conf_dir / "wyrm-secrets.conf"
+    assert not secrets_path.exists() and not secrets_path.is_symlink()
+    assert not (run_dir / "wyrm-secrets.conf").exists()
+
+
+def test_down_removes_dangling_managed_symlink(tmp_path, monkeypatch):
+    cfg, provider = _provider(tmp_path)
+    run_dir = tmp_path / "run"
+    monkeypatch.setattr(vpn, "_RUN_SECRETS_DIR", run_dir)
+    monkeypatch.setattr(vpn.os, "geteuid", lambda: 0)
+    conf_dir = tmp_path / "conf.d"
+    conf_dir.mkdir()
+    provider._write_secrets("s3cr3t")
+    (conf_dir / "wyrm.conf").write_text(vpn.StrongSwanProvider.marker + "\n")
+    (run_dir / "wyrm-secrets.conf").unlink()  # simulate reboot-cleared tmpfs
+    monkeypatch.setattr(provider, "_run_swanctl", lambda *args, **kwargs: None)
+    monkeypatch.setattr(provider, "_remove_xfrmi", lambda: None)
+    result = provider.down()
+    assert result["status"] == "down"
+    assert not (conf_dir / "wyrm-secrets.conf").is_symlink()
