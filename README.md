@@ -92,7 +92,6 @@ Requirements:
 - root for install and monitor-mode changes
 
 ```bash
-```bash
 git clone https://github.com/TheVoidThatConsumes/wyrmwood.git
 cd wyrm
 ```
@@ -100,6 +99,19 @@ cd wyrm
 Releases are minisign-signed (see [RELEASING.md](RELEASING.md)); deploy a
 signed tarball with
 `sudo bash scripts/deploy-host.sh --release dist/wyrm-<version>.tar.gz --verify packaging/deploy-minisign.pub`.
+
+### Package install (Debian/Kali/Ubuntu)
+
+```bash
+sudo apt install ./wyrmwood_0.1.2_all.deb
+```
+
+The `.deb` postinst runs the same installer and refuses to put the default
+uplink into monitor mode. Use a dedicated monitor adapter (`wlan1`).
+
+### Source checkout install
+
+```bash
 # One command: installs, wires the Ocelli sink and sensor identity, starts the
 # supervisor. Omit the --ocelli-* flags to wire Ocelli later with
 # `wyrm config ocelli`.
@@ -401,7 +413,8 @@ sudo wyrm upgrade --rollback /etc/wyrm/config.json.bak-YYYYmmddTHHMMSSZ
 `upgrade` preserves the existing config mode and owner, validates before
 writing, and is idempotent. The installer runs the same migration. For code and
 unit upgrades, rerun `packaging/install.sh`; it preserves config/data and
-installs the hardened units.
+installs the hardened units. For a `.deb` install, upgrade by installing the
+new package: `sudo apt install ./wyrmwood_<version>_all.deb`.
 
 Uninstall keeps config, state, and WireGuard keys by default:
 
@@ -800,7 +813,7 @@ control.
 
 ## Roadmap
 
-- packaged `.deb` and signed container images
+- signed container images
 - richer rogue-AP policy (SSID allowlists, vendor OUI rules)
 - channel-hop schedules per band
 - optional built-in web UI (currently delegated to EveBox/Ocelli)
