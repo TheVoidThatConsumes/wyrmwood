@@ -553,18 +553,37 @@ class Outbox:
         self._retry(row, "Ocelli returned no accepted/duplicate/rejected counts", 200)
         return {"id": row["id"], "status": "retry", "error": "empty ocelli response"}
 
-    def run_forever(self, config: Config, *, interval: float = 2.0, once: bool = False) -> int:
+    def run_batch(self, config: Config, *, limit: int = 10) -> list[dict]:
+        """Deliver up to ``limit`` due rows, stopping on a retry/blocked row.
+
+        A batch keeps a one-time inventory backfill from taking hours at one
+        row per poll. The caller still sleeps ``interval`` between batches, so
+        the default rate stays well below Ocelli's 600/min limiter.
+        """
+        results: list[dict] = []
+        for _ in range(max(1, min(int(limit), 100))):
+            result = self.run_once(config)
+            if not result:
+                break
+            results.append(result)
+            if result.get("status") in ("retry", "blocked"):
+                break
+        return results
+
+    def run_forever(self, config: Config, *, interval: float = 2.0,
+                    batch_size: int = 10, once: bool = False) -> int:
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
         if once:
             result = self.run_once(config, force=True)
             print(json.dumps(result or {"status": "idle"}, sort_keys=True))
             return 0
-        LOG.info("outbox worker watching %s", self.path)
+        LOG.info("outbox worker watching %s (batch=%d, interval=%ss)",
+                 self.path, batch_size, interval)
         try:
             while True:
                 try:
-                    result = self.run_once(config)
-                    if result:
+                    results = self.run_batch(config, limit=batch_size)
+                    for result in results:
                         LOG.info("outbox: %s", result)
                 except Exception:
                     LOG.exception("outbox pass failed; retrying")

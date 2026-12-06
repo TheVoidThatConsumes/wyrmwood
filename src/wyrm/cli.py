@@ -356,6 +356,8 @@ def build_parser() -> argparse.ArgumentParser:
     orun.add_argument("--once", action="store_true")
     orun.add_argument("--force", action="store_true")
     orun.add_argument("--interval", type=float, default=2.0)
+    orun.add_argument("--batch-size", type=int, default=10,
+                      help="events per poll (default 10; rate stays below Ocelli's limiter)")
 
     p = sub.add_parser("replay", help="process a pcap into local alerts + configured sinks")
     _add_config(p)
@@ -1798,7 +1800,9 @@ def cmd_outbox(args) -> int:
                 result = outbox.run_once(config, force=args.force)
                 print(json.dumps(result or {"status": "idle"}, sort_keys=True))
                 return 0
-            return outbox.run_forever(config, interval=args.interval)
+            return outbox.run_forever(
+                config, interval=args.interval,
+                batch_size=getattr(args, "batch_size", 10))
         print(f"wyrm: unknown outbox action: {args.action}", file=sys.stderr)
         return 2
     finally:

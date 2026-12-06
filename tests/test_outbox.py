@@ -266,3 +266,22 @@ def test_replay_skips_events_older_than_retention(tmp_path):
         assert outbox.enqueue([alert2], cfg, replay=True) == 1
     finally:
         outbox.close()
+
+
+def test_run_batch_drains_multiple_and_stops_on_retry(tmp_path):
+    outbox = Outbox(tmp_path / "outbox.db")
+    calls = []
+
+    def fake_run_once(config, force=False):
+        calls.append(1)
+        if len(calls) < 3:
+            return {"status": "accepted"}
+        return {"status": "retry"}
+
+    outbox.run_once = fake_run_once  # type: ignore[method-assign]
+    try:
+        results = outbox.run_batch(None, limit=10)
+        assert [r["status"] for r in results] == ["accepted", "accepted", "retry"]
+        assert len(calls) == 3
+    finally:
+        outbox.close()
