@@ -53,12 +53,36 @@
     "wps_threshold": 10
   },
   "honeypot": {
-    "allowed_bind_addresses": [],
-    "allowed_ports": [],
+    "allowed_bind_addresses": [
+      "127.0.0.1"
+    ],
+    "allowed_ports": [
+      2222,
+      2323
+    ],
     "deployment_profile": "host",
     "enabled": false,
     "host_deployment_confirmed": false,
-    "listeners": []
+    "listeners": [
+      {
+        "bind": "127.0.0.1",
+        "max_connections": 32,
+        "name": "ssh-loopback",
+        "port": 2222,
+        "protocol": "tcp",
+        "read_timeout_s": 5,
+        "service": "ssh"
+      },
+      {
+        "bind": "127.0.0.1",
+        "max_connections": 32,
+        "name": "generic-loopback",
+        "port": 2323,
+        "protocol": "tcp",
+        "read_timeout_s": 5,
+        "service": "generic-tcp"
+      }
+    ]
   },
   "interface": "wlan1",
   "location": {

@@ -55,6 +55,10 @@ rm -f /etc/logrotate.d/wyrm
 rm -f /etc/sysctl.d/99-wyrm-capture.conf
 rm -f /etc/suricata/suricata-xfrmi.yaml /etc/suricata/suricata-wg0.yaml
 rm -f "$SWANCTL_DIR/wyrm.conf" "$SWANCTL_DIR/wyrm-secrets.conf" "$SWANCTL_PSK"
+rm -f /etc/credstore.encrypted/wyrm-psk.cred
+rm -f /etc/systemd/system/wyrm-vpn.service.d/10-wyrm-psk.conf
+rmdir /etc/systemd/system/wyrm-vpn.service.d 2>/dev/null || true
+rm -rf /run/wyrm
 rm -f /var/lib/systemd/timers/stamp-wyrm-*.timer /var/lib/systemd/timers/stamp-wyrm-*.service
 rm -rf /opt/wyrm
 systemctl reload NetworkManager 2>/dev/null || true

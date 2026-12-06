@@ -88,6 +88,8 @@ def parse_system_profiler(text: str) -> list[ScanObservation]:
         if line.strip().lower().startswith("other local wi-fi networks"):
             in_networks = True
             continue
+        if line and not line.startswith((" ", "\t")):
+            in_networks = False
         if not in_networks:
             continue
         m = _SP_SSID_RE.match(line)

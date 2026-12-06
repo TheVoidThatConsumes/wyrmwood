@@ -280,6 +280,33 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="configure only; do not enable/start wyrm-vpn.service",
     )
+    veap.add_argument(
+        "--rotate",
+        "--force",
+        dest="rotate",
+        action="store_true",
+        help="overwrite an existing PSK/password (breaks existing clients)",
+    )
+    veap.add_argument(
+        "--qr",
+        action="store_true",
+        help="also write a scannable QR PNG next to the setup file",
+    )
+    veap.add_argument(
+        "--no-seal",
+        action="store_true",
+        help="keep the PSK in a 0600 plaintext file instead of sealing it with systemd-creds",
+    )
+    veap.add_argument(
+        "--seal-pcrs",
+        default="0+7",
+        help="TPM2 PCRs to seal against (default: 0+7; firmware/Secure Boot state)",
+    )
+    veap.add_argument(
+        "--install",
+        action="store_true",
+        help="install strongSwan (swanctl) via the system package manager if missing",
+    )
     vqr = vsub.add_parser(
         "qr",
         help="print a scannable WireGuard QR for a peer — the app configures itself",
@@ -341,12 +368,23 @@ def build_parser() -> argparse.ArgumentParser:
     csub = p.add_subparsers(dest="action", required=True)
     cshow = csub.add_parser("show")
     cshow.add_argument("--json", action="store_true")
+    cshow.add_argument(
+        "--show-secrets",
+        action="store_true",
+        help="print secret values (tokens/keys) instead of ***",
+    )
     cset = csub.add_parser("set")
     cset.add_argument("key")
     cset.add_argument("value")
     cocelli = csub.add_parser("ocelli")
     cocelli.add_argument("--url", required=True)
-    cocelli.add_argument("--token", required=True)
+    cocelli.add_argument(
+        "--token",
+        default=None,
+        help="bearer token (visible in process listings; prefer --token-file/--token-stdin)",
+    )
+    cocelli.add_argument("--token-file", default=None, help="read the token from a file")
+    cocelli.add_argument("--token-stdin", action="store_true", help="read the token from stdin")
     cocelli.add_argument("--host", default=None)
     cocelli.add_argument("--source", choices=["wyrm-ids", "wyrm"], default="wyrm-ids")
     cocelli.add_argument("--ca", default=None)
@@ -542,6 +580,7 @@ def cmd_scan(args) -> int:
             return 2
 
         now = time.monotonic()
+        seen = {key: when for key, when in seen.items() if now - when < cooldown}
         fresh = []
         for alert in result.alerts:
             key = (alert.type, alert.bssid, alert.ssid)
@@ -757,14 +796,104 @@ def _report_event_failure(event: dict | None) -> None:
 
 
 def _start_vpn_service() -> bool:
-    """Enable/start strongSwan + the Wyrm VPN unit after one-command setup."""
+    """Start the VPN unit; start strongSwan only when it is not running.
+
+    Does not enable strongswan.service at boot (the installer --with-ikev2
+    flag does that); this avoids hijacking an operator's unrelated
+    strongSwan configuration.
+    """
     if not which("systemctl"):
         return False
-    run(["systemctl", "enable", "--now", "strongswan.service"], timeout=30)
-    proc = run(["systemctl", "enable", "--now", "wyrm-vpn.service"], timeout=30)
+    active = run(["systemctl", "is-active", "strongswan.service"], timeout=15)
+    if active.returncode != 0:
+        start = run(["systemctl", "start", "strongswan.service"], timeout=30)
+        if start.returncode != 0:
+            print(
+                "wyrm: strongSwan could not be started; install it first "
+                "(installer flag --with-ikev2)",
+                file=sys.stderr,
+            )
+            return False
+        print(
+            "wyrm: started strongswan (not enabled at boot; the installer "
+            "--with-ikev2 flag enables it)"
+        )
+    proc = run(["systemctl", "enable", "--now", "wyrm-vpn.service"], timeout=120)
     return proc.returncode == 0
 
 
+def _install_strongswan() -> bool:
+    """Install strongSwan (swanctl) via the distro package manager.
+
+    Mirrors the installer's --with-ikev2 packages so `vpn enable-ikev2
+    --install` is one command. Returns True when swanctl is available
+    afterwards.
+    """
+    if not is_root():
+        print("wyrm: installing strongSwan requires root", file=sys.stderr)
+        return False
+    if which("apt-get"):
+        cmds = [
+            ["apt-get", "update", "-y"],
+            ["apt-get", "install", "-y", "strongswan-swanctl", "charon-systemd"],
+        ]
+    elif which("dnf"):
+        cmds = [["dnf", "install", "-y", "strongswan"]]
+    elif which("pacman"):
+        cmds = [["pacman", "-Sy", "--noconfirm", "strongswan"]]
+    else:
+        print("wyrm: no supported package manager found", file=sys.stderr)
+        return False
+    for cmd in cmds:
+        print(f"wyrm: running {' '.join(cmd)}")
+        proc = run(cmd, timeout=600)
+        if proc.returncode != 0:
+            print(f"wyrm: package command failed: {' '.join(cmd)}", file=sys.stderr)
+            return False
+    return which("swanctl") is not None
+
+
+def _write_vpn_setup(content: str, qr: bool) -> Path | None:
+    """Write the phone-enrollment file (0600) to a runtime tmpfs path.
+
+    The raw PSK/password is never printed; callers print only the returned
+    path. Returns None when no runtime path is writable.
+    """
+    uid_env = os.environ.get("SUDO_UID")
+    candidates: list[tuple[Path, int | None]] = []
+    if uid_env and uid_env.isdigit():
+        candidates.append((Path(f"/run/user/{uid_env}"), int(uid_env)))
+    candidates.append((Path("/run"), None))
+    for base, uid in candidates:
+        try:
+            if uid is not None:
+                base.mkdir(mode=0o700, parents=True, exist_ok=True)
+            path = base / "wyrm-vpn-setup.txt"
+            path.write_text(content, encoding="utf-8")
+            os.chmod(path, 0o600)
+            if uid is not None:
+                try:
+                    os.chown(path, uid, -1)
+                except PermissionError:
+                    pass
+            if qr:
+                try:
+                    import qrcode
+
+                    qr_path = base / "wyrm-vpn-setup.png"
+                    qrcode.make(content).save(str(qr_path))
+                    os.chmod(qr_path, 0o600)
+                    if uid is not None:
+                        try:
+                            os.chown(qr_path, uid, -1)
+                        except PermissionError:
+                            pass
+                except Exception:
+                    pass
+            return path
+        except OSError:
+            continue
+    return None
 def cmd_vpn(args) -> int:
     from .vpn import get_provider
 
@@ -845,16 +974,10 @@ def cmd_vpn(args) -> int:
             return 2
         config = _load(args)
         strong = config.vpn.strongswan
-        # Route-based mode is the official built-in-client recipe and gives
-        # reliable forwarding plus an interface Suricata can watch. Default
-        # it for every road-warrior setup; --l7 only points L7 capture at it.
         if strong.xfrm_if_id is None:
             strong.xfrm_if_id = 42
         if args.l7:
             config.vpn.suricata_interface = f"xfrmi{strong.xfrm_if_id}"
-        # Silence swanctl's default plugin-list noise for every invocation
-        # (the tool's compiled plugin list includes modules Debian splits
-        # out, so it prints 'failed to load plugin...' before working).
         _write_swanctl_tool_config()
         swan_dir = Path(strong.config_dir)
         private_dir = swan_dir.parent / "private"
@@ -868,22 +991,143 @@ def cmd_vpn(args) -> int:
                 )
                 return 2
             if args.cert or args.password_file:
-                print("wyrm: --psk cannot be combined with --cert/--password-file", file=sys.stderr)
+                print(
+                    "wyrm: --psk cannot be combined with --cert/--password-file",
+                    file=sys.stderr,
+                )
                 return 2
             if args.psk_file:
-                psk_file = Path(args.psk_file)
+                psk_path = Path(args.psk_file)
             else:
-                private_dir = swan_dir.parent / "private"
-                # Group-accessible so the wyrm service user can stat the file
-                # during config validation (0700 root broke every wyrm process).
                 private_dir.mkdir(parents=True, exist_ok=True)
                 _make_wyrm_readable_dir(private_dir)
-                psk_file = private_dir / "wyrm.psk"
+                psk_path = private_dir / "wyrm.psk"
+            existing = psk_path.exists() and psk_path.stat().st_size > 0
+            sealed_existing = bool(strong.psk_credential)
+            if (existing or sealed_existing) and not args.rotate:
+                if sealed_existing:
+                    detail = f"sealed credential {strong.psk_credential}"
+                else:
+                    detail = f"file {psk_path}"
+                print(
+                    f"wyrm: a PSK is already configured ({detail}); re-running "
+                    "would rotate it and break every client. Pass --rotate to "
+                    "continue.",
+                    file=sys.stderr,
+                )
+                return 2
             generated_psk = secrets.token_urlsafe(24)
-            fd = os.open(psk_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            if existing:
+                backup = psk_path.with_name(
+                    psk_path.name + ".bak-" + time.strftime("%Y%m%d-%H%M%S")
+                )
+                shutil.copy2(psk_path, backup)
+                os.chmod(backup, 0o600)
+            psk_path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(psk_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w", encoding="ascii") as fh:
                 fh.write(generated_psk + "\n")
-            os.chmod(psk_file, 0o600)
+            os.chmod(psk_path, 0o600)
+
+            sealed = False
+            seal_label = ""
+            cred = shutil.which("systemd-creds")
+            if cred and not args.no_seal:
+                credstore = Path("/etc/credstore.encrypted")
+                out = credstore / "wyrm-psk.cred"
+                try:
+                    out.unlink()
+                except OSError:
+                    pass
+                seal_modes: list[tuple[str, list[str]]] = []
+                if getattr(args, "seal_pcrs", ""):
+                    seal_modes.append(
+                        (
+                            "TPM2 PCR-sealed",
+                            [
+                                cred,
+                                "encrypt",
+                                "--name=wyrm-psk",
+                                "--with-key=tpm2",
+                                f"--tpm2-pcrs={args.seal_pcrs}",
+                                "-",
+                                str(out),
+                            ],
+                        )
+                    )
+                seal_modes.append(
+                    (
+                        "TPM2-sealed",
+                        [cred, "encrypt", "--name=wyrm-psk", "--with-key=tpm2", "-", str(out)],
+                    )
+                )
+                seal_modes.append(
+                    (
+                        "host-key sealed",
+                        [cred, "encrypt", "--name=wyrm-psk", "--with-key=host", "-", str(out)],
+                    )
+                )
+                for label, cmd in seal_modes:
+                    try:
+                        credstore.mkdir(mode=0o700, parents=True, exist_ok=True)
+                        proc = subprocess.run(
+                            cmd,
+                            input=generated_psk,
+                            capture_output=True,
+                            text=True,
+                            timeout=60,
+                            check=False,
+                        )
+                    except (OSError, subprocess.SubprocessError):
+                        proc = None
+                    if proc is not None and proc.returncode == 0:
+                        os.chmod(out, 0o600)
+                        try:
+                            psk_path.unlink()
+                        except OSError:
+                            print(
+                                "wyrm: warning: could not remove the plaintext "
+                                f"PSK file {psk_path} after sealing; delete it",
+                                file=sys.stderr,
+                            )
+                        sealed = True
+                        seal_label = label
+                        break
+                if not sealed:
+                    print(
+                        "wyrm: systemd-creds sealing failed; keeping a 0600 plaintext file",
+                        file=sys.stderr,
+                    )
+
+            # The sealed credential reaches wyrm-vpn.service through a drop-in
+            # (LoadCredentialEncrypted), so WireGuard/pubkey deployments never
+            # fail on a missing .cred. Root-only; skipped for non-root calls.
+            dropin_dir = Path("/etc/systemd/system/wyrm-vpn.service.d")
+            dropin = dropin_dir / "10-wyrm-psk.conf"
+            if os.geteuid() == 0:
+                try:
+                    if sealed:
+                        dropin_dir.mkdir(parents=True, exist_ok=True)
+                        dropin.write_text(
+                            "[Service]\n"
+                            "LoadCredentialEncrypted=wyrm-psk:"
+                            "/etc/credstore.encrypted/wyrm-psk.cred\n",
+                            encoding="ascii",
+                        )
+                        os.chmod(dropin, 0o644)
+                    else:
+                        dropin.unlink(missing_ok=True)
+                        try:
+                            dropin_dir.rmdir()
+                        except OSError:
+                            pass
+                    run(["systemctl", "daemon-reload"], timeout=30)
+                except OSError:
+                    print(
+                        "wyrm: warning: could not update the service drop-in "
+                        f"({dropin})",
+                        file=sys.stderr,
+                    )
 
             config.vpn.provider = "strongswan"
             config.vpn.enabled = True
@@ -891,30 +1135,65 @@ def cmd_vpn(args) -> int:
             strong.eap_password_file = None
             strong.certificate_file = None
             strong.private_key_file = None
-            strong.psk_file = str(psk_file)
             strong.remote_gateway = None
+            if sealed:
+                strong.psk_credential = "wyrm-psk"
+                strong.psk_file = None
+            else:
+                strong.psk_credential = None
+                strong.psk_file = str(psk_path)
             config.save(args.config)
 
+            ip = lan_ip() or "this PC's LAN IP"
+            setup = (
+                "Wyrm IKEv2 PSK\n"
+                f"server: {ip}\n"
+                f"PSK: {generated_psk}\n"
+                "identifier: anything (for example, the client name)\n"
+            )
+            setup_path = _write_vpn_setup(setup, args.qr)
             print("wyrm: built-in VPN (IKEv2 PSK) configured — no certs, no app")
-            print(f"  server:  this host ({lan_ip()} or your LAN IP)")
-            print(f"  PSK:     {generated_psk}  (stored 0600 in {psk_file})")
+            print(f"  server:  this host ({ip} or your LAN IP)")
             print("  tablet/phone: Settings > VPN > + > IKEv2/IPsec PSK")
             print("    server address: this PC's LAN IP")
-            print("    PSK: the value above")
             print("    identifier: anything (e.g. tablet)")
+            if setup_path:
+                print(
+                    f"  PSK: in the setup file {setup_path} "
+                    "(0600; delete it after the phone is configured)"
+                )
+            else:
+                print("  PSK: could not write a setup file here")
+            if sealed:
+                print(
+                    f"  PSK sealed at rest ({seal_label}): "
+                    "/etc/credstore.encrypted/wyrm-psk.cred (systemd-creds)"
+                )
+            else:
+                print(f"  PSK stored 0600 in {psk_path}")
             print(f"  route-based: xfrmi{strong.xfrm_if_id} (Suricata can inspect the decrypted tunnel)")
             if args.l7:
                 print("  L7 capture: deploy with --with-vpn-suricata to install the xfrmi Suricata instance")
             if args.no_start:
                 print("  configured only; start with: sudo systemctl enable --now wyrm-vpn.service")
-            elif not which("swanctl"):
-                print("  install strongSwan first (installer flag --with-ikev2)")
-                print("  then: sudo systemctl enable --now wyrm-vpn.service")
-            elif _start_vpn_service():
+                return 0
+            if not which("swanctl"):
+                if not getattr(args, "install", False) or not _install_strongswan():
+                    print(
+                        "  strongSwan is not installed; run this command with "
+                        "--install (or the installer flag --with-ikev2)",
+                        file=sys.stderr,
+                    )
+                    print(
+                        "  then: sudo systemctl enable --now wyrm-vpn.service",
+                        file=sys.stderr,
+                    )
+                    return 2
+            if _start_vpn_service():
                 print("  VPN enabled and started")
-            else:
-                print("  service start failed; run: sudo systemctl enable --now wyrm-vpn.service")
-            return 0
+                return 0
+            print("  service start failed; run: sudo systemctl enable --now wyrm-vpn.service")
+            return 2
 
         if args.password_file:
             password_file = Path(args.password_file)
@@ -929,7 +1208,22 @@ def cmd_vpn(args) -> int:
             private_dir.mkdir(parents=True, exist_ok=True)
             _make_wyrm_readable_dir(private_dir)
             password_file = private_dir / "eap-pass"
+            existing = password_file.exists() and password_file.stat().st_size > 0
+            if existing and not args.rotate:
+                print(
+                    f"wyrm: EAP password already exists at {password_file}; "
+                    "re-running would rotate it and break every client. "
+                    "Pass --rotate to continue.",
+                    file=sys.stderr,
+                )
+                return 2
             generated_password = secrets.token_urlsafe(18)
+            if existing:
+                backup = password_file.with_name(
+                    password_file.name + ".bak-" + time.strftime("%Y%m%d-%H%M%S")
+                )
+                shutil.copy2(password_file, backup)
+                os.chmod(backup, 0o600)
             fd = os.open(password_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w", encoding="ascii") as fh:
                 fh.write(generated_password + "\n")
@@ -969,28 +1263,46 @@ def cmd_vpn(args) -> int:
         strong.certificate_file = cert_file
         strong.private_key_file = key_file
         strong.remote_gateway = None
+        strong.psk_credential = None
+        strong.psk_file = None
         config.save(args.config)
 
+        ip = lan_ip() or "this PC's LAN IP"
+        if generated_password:
+            password_line = f"password: {generated_password}"
+        else:
+            password_line = f"password: (see {password_file})"
+        setup = (
+            "Wyrm IKEv2 EAP\n"
+            f"server: {ip}\n"
+            f"username: {args.username}\n"
+            f"{password_line}\n"
+        )
+        setup_path = _write_vpn_setup(setup, args.qr)
         print("wyrm: built-in phone VPN (IKEv2/EAP) configured")
         print(f"  server:  this host (cert {cert_file})")
         print(f"  username: {args.username}")
-        if generated_password:
-            print(f"  password: {generated_password}  (stored 0600 in {password_file})")
+        if setup_path:
+            print(
+                f"  password: in the setup file {setup_path} "
+                "(0600; delete it after the phone is configured)"
+            )
         else:
-            print(f"  password: read from {password_file}")
+            print("  password: could not write a setup file here")
         print("  phone: Settings > VPN > IKEv2 — server address, username, password")
         print("  (accept the self-signed cert once, or install your CA on the phone)")
         if args.no_start:
             print("  configured only; start with: sudo systemctl enable --now wyrm-vpn.service")
-        elif not which("swanctl"):
+            return 0
+        if not which("swanctl"):
             print("  install strongSwan first (installer flag --with-ikev2)")
             print("  then: sudo systemctl enable --now wyrm-vpn.service")
-        elif _start_vpn_service():
+            return 2
+        if _start_vpn_service():
             print("  VPN enabled and started")
-        else:
-            print("  service start failed; run: sudo systemctl enable --now wyrm-vpn.service")
-        return 0
-
+            return 0
+        print("  service start failed; run: sudo systemctl enable --now wyrm-vpn.service")
+        return 2
     if args.action == "up":
         from .config import Config as _Config
 
@@ -1491,8 +1803,10 @@ def cmd_outbox(args) -> int:
         outbox.close()
 
 
-def _redacted_config(data: dict) -> dict:
+def _redacted_config(data: dict, show_secrets: bool = False) -> dict:
     out = json.loads(json.dumps(data))
+    if show_secrets:
+        return out
     outputs = out.get("outputs") or {}
     for key in ("ocelli_token", "elastic_api_key", "webhook_url"):
         if outputs.get(key):
@@ -1505,7 +1819,13 @@ def cmd_config(args) -> int:
     data = config.to_dict()
 
     if args.action == "show":
-        print(json.dumps(_redacted_config(data), indent=2, sort_keys=True))
+        print(
+            json.dumps(
+                _redacted_config(data, getattr(args, "show_secrets", False)),
+                indent=2,
+                sort_keys=True,
+            )
+        )
         return 0
 
     if args.action == "set":
@@ -1532,9 +1852,34 @@ def cmd_config(args) -> int:
         )
         changed = f"{args.key}={shown}"
     elif args.action == "ocelli":
+        token = args.token
+        if args.token_file:
+            try:
+                token = Path(args.token_file).read_text(encoding="utf-8").strip()
+            except OSError as exc:
+                print(f"wyrm: cannot read token file: {exc}", file=sys.stderr)
+                return 2
+            try:
+                mode = os.stat(args.token_file).st_mode
+            except OSError:
+                mode = 0
+            if mode & 0o077:
+                print(
+                    "wyrm: warning: token file is group/other readable; "
+                    "chmod 0600 it",
+                    file=sys.stderr,
+                )
+        elif args.token_stdin:
+            token = sys.stdin.readline().strip()
+        if not token:
+            print(
+                "wyrm: provide --token, --token-file, or --token-stdin",
+                file=sys.stderr,
+            )
+            return 2
         outputs = data["outputs"]
         outputs["ocelli_url"] = args.url
-        outputs["ocelli_token"] = args.token
+        outputs["ocelli_token"] = token
         outputs["ocelli_source"] = args.source
         outputs["ocelli_verify_tls"] = bool(args.verify_tls)
         outputs["ocelli_ca"] = args.ca

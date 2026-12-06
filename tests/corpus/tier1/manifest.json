@@ -1,0 +1,4331 @@
+{
+  "schema": 1,
+  "suite": "wyrm-tier1-synthetic",
+  "cases": [
+    {
+      "id": "tier1-deauth-00",
+      "pcap": "pcaps/tier1-deauth-00.pcap",
+      "sha256": "dce0f4e32d7f3952b290f3b51cf8dc4d968d02b99b584a623b1c6e85dbe5e992",
+      "expected": [
+        "DEAUTH_FLOOD"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-deauth-01",
+      "pcap": "pcaps/tier1-deauth-01.pcap",
+      "sha256": "ada8c3604ce535f62d17aedcb22763532b376a08a0e34bb575c6348503d730b0",
+      "expected": [
+        "DEAUTH_FLOOD"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-deauth-02",
+      "pcap": "pcaps/tier1-deauth-02.pcap",
+      "sha256": "bb76973be38b44d035c24949a2e054c5307724972d2ccf80013d5540082de319",
+      "expected": [
+        "DEAUTH_FLOOD"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-deauth-03",
+      "pcap": "pcaps/tier1-deauth-03.pcap",
+      "sha256": "dde866c5b26f86e1e486ece1dcde29a9466a6709e3dea40382e4c30b3f982e3f",
+      "expected": [
+        "DEAUTH_FLOOD"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-deauth-04",
+      "pcap": "pcaps/tier1-deauth-04.pcap",
+      "sha256": "75aafc8d19c34a639aea8eab1bc14fddafd6f01553409e2b49ccc1c012613f20",
+      "expected": [
+        "DEAUTH_FLOOD"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-disassoc-00",
+      "pcap": "pcaps/tier1-disassoc-00.pcap",
+      "sha256": "65fcd5727baa34515610466da02b0f282d6a2841f6a41096974037175e7e3720",
+      "expected": [
+        "DISASSOC_FLOOD"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-disassoc-01",
+      "pcap": "pcaps/tier1-disassoc-01.pcap",
+      "sha256": "6f844a6f2c7f4bce64555105352bc031e86b0ed7a2a00362922bc5bf4515ea16",
+      "expected": [
+        "DISASSOC_FLOOD"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-disassoc-02",
+      "pcap": "pcaps/tier1-disassoc-02.pcap",
+      "sha256": "61b685db035150987a65fb74eb53be067bc5bb46a3ad91a6e183df5d92025d7a",
+      "expected": [
+        "DISASSOC_FLOOD"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-disassoc-03",
+      "pcap": "pcaps/tier1-disassoc-03.pcap",
+      "sha256": "1d2f53c911899238015633cc1eb18f70b44456d61ec0f64e6f97cd784dd239b6",
+      "expected": [
+        "DISASSOC_FLOOD"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-disassoc-04",
+      "pcap": "pcaps/tier1-disassoc-04.pcap",
+      "sha256": "e51110af2fa78afa54e3de8c3efdc4f0579795256f26383fdb68c8679ccc5d99",
+      "expected": [
+        "DISASSOC_FLOOD"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-auth-00",
+      "pcap": "pcaps/tier1-auth-00.pcap",
+      "sha256": "dd194a7571bf80e85653452df10b296be95cc2c2524c8c6231761edb399d7478",
+      "expected": [
+        "AUTH_FLOOD"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-auth-01",
+      "pcap": "pcaps/tier1-auth-01.pcap",
+      "sha256": "88776108a060d9aaa97b0db86790c32251678bb4335250c6680f54c20956e803",
+      "expected": [
+        "AUTH_FLOOD"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-auth-02",
+      "pcap": "pcaps/tier1-auth-02.pcap",
+      "sha256": "ecd074b59c6e24c81858721cc5e12d187c5d33a670fb7735bff95b6b73d63252",
+      "expected": [
+        "AUTH_FLOOD"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-auth-03",
+      "pcap": "pcaps/tier1-auth-03.pcap",
+      "sha256": "fbe55527137904e0d256bf995ff2547095a8a73a8c110dee4169400264f8f473",
+      "expected": [
+        "AUTH_FLOOD"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-auth-04",
+      "pcap": "pcaps/tier1-auth-04.pcap",
+      "sha256": "7143c0aa2f3a741e6d6957c4071f8bd8462e961546f9a7e5dd4092b1f766068c",
+      "expected": [
+        "AUTH_FLOOD"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-assoc-00",
+      "pcap": "pcaps/tier1-assoc-00.pcap",
+      "sha256": "30ad216cd95f0a71fb180a2041c0903a50c7998e0a2bf7501bf657df190f7321",
+      "expected": [
+        "ASSOC_FLOOD"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-assoc-01",
+      "pcap": "pcaps/tier1-assoc-01.pcap",
+      "sha256": "b71bc1fcb36a1c77c669d5bf2be2719687b7716e11c54d052d99bc0b45c74ce6",
+      "expected": [
+        "ASSOC_FLOOD"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-assoc-02",
+      "pcap": "pcaps/tier1-assoc-02.pcap",
+      "sha256": "114f4b402c5600035701d32577c85099f53a6926794aed302729ebd0c994ce9d",
+      "expected": [
+        "ASSOC_FLOOD"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-assoc-03",
+      "pcap": "pcaps/tier1-assoc-03.pcap",
+      "sha256": "297e971d38844bd08c73e6d4b3ed2bf6fa00954a491a4100486c732f45e2879a",
+      "expected": [
+        "ASSOC_FLOOD"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-assoc-04",
+      "pcap": "pcaps/tier1-assoc-04.pcap",
+      "sha256": "8264bb7e1966b54fb601c4363c2719973b1153997e8fa9c52f1c64f857667f07",
+      "expected": [
+        "ASSOC_FLOOD"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-probe-00",
+      "pcap": "pcaps/tier1-probe-00.pcap",
+      "sha256": "ac443531fdfbe60758eb54a5b8c4d941c10811d1168c43ad9c8ac0e3cc786713",
+      "expected": [
+        "PROBE_FLOOD"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-probe-01",
+      "pcap": "pcaps/tier1-probe-01.pcap",
+      "sha256": "2288468f249608e184cadcb08f7048e65a5106b6c1f156f2aa3f242997f3e6ee",
+      "expected": [
+        "PROBE_FLOOD"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-probe-02",
+      "pcap": "pcaps/tier1-probe-02.pcap",
+      "sha256": "cae07a5c46f45322a740354d375d2452dd01d1051abb290eb2c5c67499f02803",
+      "expected": [
+        "PROBE_FLOOD"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-probe-03",
+      "pcap": "pcaps/tier1-probe-03.pcap",
+      "sha256": "ff534f25b37ef9f6087bd93716e5f535c60c53d1895ee03c6237e99163ce0dda",
+      "expected": [
+        "PROBE_FLOOD"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-probe-04",
+      "pcap": "pcaps/tier1-probe-04.pcap",
+      "sha256": "25a1f2ff472c3a860ce1f18407fdd18f1e864dd34a0616e6ad2f11dfa5c2e701",
+      "expected": [
+        "PROBE_FLOOD"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-beacon-00",
+      "pcap": "pcaps/tier1-beacon-00.pcap",
+      "sha256": "c2af2aca645c4a9a9a14fb01a2e8b40103348a8cb04180c95a0f7c492e2cc907",
+      "expected": [
+        "BEACON_FLOOD"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-beacon-01",
+      "pcap": "pcaps/tier1-beacon-01.pcap",
+      "sha256": "f94af5de8c7b6b77762ccb1203e3049805fb3b47abf46af29a550ab442ec1b82",
+      "expected": [
+        "BEACON_FLOOD"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-beacon-02",
+      "pcap": "pcaps/tier1-beacon-02.pcap",
+      "sha256": "ad98af27ed132c0da2889a062cb00627900fb8c6f6f741d19ba82adb542ec8eb",
+      "expected": [
+        "BEACON_FLOOD"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-beacon-03",
+      "pcap": "pcaps/tier1-beacon-03.pcap",
+      "sha256": "14a5de2a09fae9aa7e0e8f77f7672eba5a9458f82c8babada5b6055cf222ce81",
+      "expected": [
+        "BEACON_FLOOD"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-beacon-04",
+      "pcap": "pcaps/tier1-beacon-04.pcap",
+      "sha256": "d4ab0bf5e505d9b30921ef1516841c4742b9dfd4b90aa4c27719016b37b8bedd",
+      "expected": [
+        "BEACON_FLOOD"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-rogue-ap-00",
+      "pcap": "pcaps/tier1-rogue-ap-00.pcap",
+      "sha256": "6a3e06621fe457cdb27f2248ed8968aac65ddfe5523710f421a0e6f8fa5d98b8",
+      "expected": [
+        "ROGUE_AP"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {
+        "rogue_ap_allowlist": [
+          "bb:bb:bb:bb:bb:bb"
+        ]
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-rogue-ap-01",
+      "pcap": "pcaps/tier1-rogue-ap-01.pcap",
+      "sha256": "52b01cb8f7a572f4728a69b83677b55bec4a85f6bdb20670fbbb71dc7548d489",
+      "expected": [
+        "ROGUE_AP"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {
+        "rogue_ap_allowlist": [
+          "bb:bb:bb:bb:bb:bb"
+        ]
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-rogue-ap-02",
+      "pcap": "pcaps/tier1-rogue-ap-02.pcap",
+      "sha256": "2af90118806813e5455a2e2bcbc1591bc993fb592c0d6c200147659bda679200",
+      "expected": [
+        "ROGUE_AP"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {
+        "rogue_ap_allowlist": [
+          "bb:bb:bb:bb:bb:bb"
+        ]
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-rogue-ap-03",
+      "pcap": "pcaps/tier1-rogue-ap-03.pcap",
+      "sha256": "c96449e7889df43cbb79dc3ab06a0e58cbc37b529fef75b6adca9f3e5ea8a3b8",
+      "expected": [
+        "ROGUE_AP"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {
+        "rogue_ap_allowlist": [
+          "bb:bb:bb:bb:bb:bb"
+        ]
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-rogue-ap-04",
+      "pcap": "pcaps/tier1-rogue-ap-04.pcap",
+      "sha256": "b23a392853860dbb8dc3da4f88730db790ad0469feeb6d394714afc91f953824",
+      "expected": [
+        "ROGUE_AP"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {
+        "rogue_ap_allowlist": [
+          "bb:bb:bb:bb:bb:bb"
+        ]
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-evil-twin-00",
+      "pcap": "pcaps/tier1-evil-twin-00.pcap",
+      "sha256": "e39d040902e97741f7571d1dd1a23721b7d1a1f79d8d0022a7a4bf548a087228",
+      "expected": [
+        "EVIL_TWIN"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {
+        "rogue_ssid_allowlist": [
+          "HomeNet"
+        ]
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-evil-twin-01",
+      "pcap": "pcaps/tier1-evil-twin-01.pcap",
+      "sha256": "f499ab39b1d42794433dcd2c57855f5ff25d2a52760931dea551d1e5c006fd99",
+      "expected": [
+        "EVIL_TWIN"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {
+        "rogue_ssid_allowlist": [
+          "HomeNet"
+        ]
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-evil-twin-02",
+      "pcap": "pcaps/tier1-evil-twin-02.pcap",
+      "sha256": "8b5bde7f68dc5bc8bbaf3a04223372af17369b3f7b45bb238243473a908e1fc7",
+      "expected": [
+        "EVIL_TWIN"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {
+        "rogue_ssid_allowlist": [
+          "HomeNet"
+        ]
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-evil-twin-03",
+      "pcap": "pcaps/tier1-evil-twin-03.pcap",
+      "sha256": "dfc46b5a6ee86302f98737bb8212dc86401f23bc9dfe801885b01251bd5e531c",
+      "expected": [
+        "EVIL_TWIN"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {
+        "rogue_ssid_allowlist": [
+          "HomeNet"
+        ]
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-evil-twin-04",
+      "pcap": "pcaps/tier1-evil-twin-04.pcap",
+      "sha256": "52ab4e19f3e7e489ca6bc43b5cd13f7b8d35d443594bba5b93fe376dac863751",
+      "expected": [
+        "EVIL_TWIN"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {
+        "rogue_ssid_allowlist": [
+          "HomeNet"
+        ]
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-basic-00",
+      "pcap": "pcaps/tier1-benign-basic-00.pcap",
+      "sha256": "607d62f75a055a009a16932a7fda5baa490911b4500a43e7a09ddbb5fe63d003",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-probes-00",
+      "pcap": "pcaps/tier1-benign-probes-00.pcap",
+      "sha256": "2c323625acac59ba751052b3726df0f8761d1f5d08c39aeb30a0bf323cc10b90",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {
+        "probe_threshold": 50
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-assoc-00",
+      "pcap": "pcaps/tier1-benign-assoc-00.pcap",
+      "sha256": "52d21d87811121f80c23007acc00ea655018d40786e401283c5a3907a1e734a1",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {
+        "assoc_threshold": 20
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-deauth-under-00",
+      "pcap": "pcaps/tier1-benign-deauth-under-00.pcap",
+      "sha256": "e899e3c6a6ab7f42846be785267b735bdbd9ce5fcd617a5959921b9f99d11d2a",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-auth-under-00",
+      "pcap": "pcaps/tier1-benign-auth-under-00.pcap",
+      "sha256": "ba9ef3132682d47dd123f279edb82b939666fb23865d11ddbd5aa134baff0a88",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-assoc-under-00",
+      "pcap": "pcaps/tier1-benign-assoc-under-00.pcap",
+      "sha256": "95edd62a4e6e2ec0861dbb0829fd1e0a82294e5629a5610ffdff06400b9362cd",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-probe-under-00",
+      "pcap": "pcaps/tier1-benign-probe-under-00.pcap",
+      "sha256": "e8d743ecee7eca6747a7a3c6fb58eabe60d1efb814d3621f2d72056c0648b155",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-dense-beacons-00",
+      "pcap": "pcaps/tier1-benign-dense-beacons-00.pcap",
+      "sha256": "44b7a034ce77316a67e0265484d01e98f6c602ed0649bfc5e3b96a39f35d2ee1",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-roaming-mixed-00",
+      "pcap": "pcaps/tier1-benign-roaming-mixed-00.pcap",
+      "sha256": "33b82df3f04f339d3648087231b6c46f78c9728540edc5358cda76cfc108652f",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-basic-01",
+      "pcap": "pcaps/tier1-benign-basic-01.pcap",
+      "sha256": "e91c8288ec889c6e53f4caa69298fb917c5fa5c8c499749b6bb2586769dbf936",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-probes-01",
+      "pcap": "pcaps/tier1-benign-probes-01.pcap",
+      "sha256": "0270d93897a70448b08323bab86b15b1ff8f84dd3ff285d651c89ace196faa20",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {
+        "probe_threshold": 50
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-assoc-01",
+      "pcap": "pcaps/tier1-benign-assoc-01.pcap",
+      "sha256": "8ef031662317f71839f0edaeaea23cff5616b90eb47e2c2a28760b879cc12dd2",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {
+        "assoc_threshold": 20
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-deauth-under-01",
+      "pcap": "pcaps/tier1-benign-deauth-under-01.pcap",
+      "sha256": "41e2691e5c3b962ea6153fb9ed6b085d5a6a410e145dcea4dd3ccca3b096d86c",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-auth-under-01",
+      "pcap": "pcaps/tier1-benign-auth-under-01.pcap",
+      "sha256": "c69da2f2a0691b4f18c33991e8256188a91d087f09ebda720574c1ae2a46f0a9",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-assoc-under-01",
+      "pcap": "pcaps/tier1-benign-assoc-under-01.pcap",
+      "sha256": "4b374a8faa77db753cfb4fedcadd6696d200a3114321509ba1c561b36d5bbac3",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-probe-under-01",
+      "pcap": "pcaps/tier1-benign-probe-under-01.pcap",
+      "sha256": "618adb4b90e942b2a022e0c4581b2940af87e5d1119cc0bd942b531f8f1be47a",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-dense-beacons-01",
+      "pcap": "pcaps/tier1-benign-dense-beacons-01.pcap",
+      "sha256": "0eae50f5fa71b5009d16f84ebf25704ef508dab5c5c4182c7aeb4d1076cc925d",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-roaming-mixed-01",
+      "pcap": "pcaps/tier1-benign-roaming-mixed-01.pcap",
+      "sha256": "6c444a92868a98527f77614ba10ed3990fa47c2d34ceaf77a66a9bcae5a4c328",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-basic-02",
+      "pcap": "pcaps/tier1-benign-basic-02.pcap",
+      "sha256": "f187593777abaafd8b063e03c473bd8d3fbb438f76c2f2a3fe00833b4a9afb5b",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-probes-02",
+      "pcap": "pcaps/tier1-benign-probes-02.pcap",
+      "sha256": "afda00f378e9299d37f23da739d365e5833d5e2f2b02e3bb867bade49946921f",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {
+        "probe_threshold": 50
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-assoc-02",
+      "pcap": "pcaps/tier1-benign-assoc-02.pcap",
+      "sha256": "2d98d1bf96ce33bc9a384bdfa8fa959558a8fec8f6efea3026853944cbe13440",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {
+        "assoc_threshold": 20
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-deauth-under-02",
+      "pcap": "pcaps/tier1-benign-deauth-under-02.pcap",
+      "sha256": "86bac066968e20576e6a00c4d8fdaffa724c9763f67ff98b30cbd2d9583c6fbf",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-auth-under-02",
+      "pcap": "pcaps/tier1-benign-auth-under-02.pcap",
+      "sha256": "9fc0efef761f20bb466c9e0e49642ac81e30e39b113af2f3efab9211f755246e",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-assoc-under-02",
+      "pcap": "pcaps/tier1-benign-assoc-under-02.pcap",
+      "sha256": "e3f605be23bb3458aee7d57c4ca8f0e2fb06544cef356fa5bc01f4cd9976138f",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-probe-under-02",
+      "pcap": "pcaps/tier1-benign-probe-under-02.pcap",
+      "sha256": "d660610eb90c9b2dd76f56a217f40ac31928e7cc0bd8fbcb8f72cf3910ac2e0d",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-dense-beacons-02",
+      "pcap": "pcaps/tier1-benign-dense-beacons-02.pcap",
+      "sha256": "064abaf8881689e8d1beec5a9d8407a0dc38567b6984ce4bd979d240323093cc",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-roaming-mixed-02",
+      "pcap": "pcaps/tier1-benign-roaming-mixed-02.pcap",
+      "sha256": "79a8745121310628fa81b3b68f763dc61c7b77685d0d9418d445d9064aaade9f",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-basic-03",
+      "pcap": "pcaps/tier1-benign-basic-03.pcap",
+      "sha256": "ddce9d6459e630f1b3b66b98d54005d0bf8725bbb9ec6758f72ddb5c6b5fe1fa",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-probes-03",
+      "pcap": "pcaps/tier1-benign-probes-03.pcap",
+      "sha256": "ba8fffb37fa5df371e9bef1fe8c1d2bdfc0c912a8148188eae7b41f06ca94d37",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {
+        "probe_threshold": 50
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-assoc-03",
+      "pcap": "pcaps/tier1-benign-assoc-03.pcap",
+      "sha256": "6d1c199b1fd28db74a5a113375dc9f246c0e22b8f6603921caf95d8e590afbde",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {
+        "assoc_threshold": 20
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-deauth-under-03",
+      "pcap": "pcaps/tier1-benign-deauth-under-03.pcap",
+      "sha256": "557e19bc32871cfb5d44daebb364c396a9e4a0aee873f80137314081134ca0b3",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-auth-under-03",
+      "pcap": "pcaps/tier1-benign-auth-under-03.pcap",
+      "sha256": "70c577bc9630421cdf86949517f669f52b7841e7bdb0a9f7c4e376f950c55a00",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-assoc-under-03",
+      "pcap": "pcaps/tier1-benign-assoc-under-03.pcap",
+      "sha256": "4fcd4c471c7ade319d3fbca4f06271d10592265d52db91fb901b5a44a4f1b034",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-probe-under-03",
+      "pcap": "pcaps/tier1-benign-probe-under-03.pcap",
+      "sha256": "681daac87ec6777e42049ba727f72dd61c3661d06777bac2b94e5c4e83f057b9",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-dense-beacons-03",
+      "pcap": "pcaps/tier1-benign-dense-beacons-03.pcap",
+      "sha256": "dbdc3252d00cbd3eed21d7bc10175e3a775b839cfa4fda0434e0acbad710ec72",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-roaming-mixed-03",
+      "pcap": "pcaps/tier1-benign-roaming-mixed-03.pcap",
+      "sha256": "de712380cc70d508ace4c1a6c99313cecd05c6ced4d10ea13584de55a6a8e575",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-basic-04",
+      "pcap": "pcaps/tier1-benign-basic-04.pcap",
+      "sha256": "8305b24ae9c4e2486e261555a22f42baf1221a164e89ebc07f1edd5b322a1cac",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-probes-04",
+      "pcap": "pcaps/tier1-benign-probes-04.pcap",
+      "sha256": "e9e4cdc65bb1de0ad8d4b1a03230cf17368089464bdd94db081d8e30cc3d8b3b",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {
+        "probe_threshold": 50
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-assoc-04",
+      "pcap": "pcaps/tier1-benign-assoc-04.pcap",
+      "sha256": "53041ee10f1d4d7d2a31f4d7b00e5d995e479f7cd693970a7f95ecbab50e2b4b",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {
+        "assoc_threshold": 20
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-deauth-under-04",
+      "pcap": "pcaps/tier1-benign-deauth-under-04.pcap",
+      "sha256": "115ffc9b8ee5d9189da1e7394abde1209bd7856f88af5adb9edeab8d2329b5b4",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-auth-under-04",
+      "pcap": "pcaps/tier1-benign-auth-under-04.pcap",
+      "sha256": "e0348e9c3222876c894faaf5bcd32e7014ebc4176ea2b88039e74066c2311dad",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-assoc-under-04",
+      "pcap": "pcaps/tier1-benign-assoc-under-04.pcap",
+      "sha256": "f76bf318e0f89ca4b986c9d0c5d18f3aba9370a2bb0a72eda50ba0c841885285",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-probe-under-04",
+      "pcap": "pcaps/tier1-benign-probe-under-04.pcap",
+      "sha256": "eee4ebf601d3a7ec2d9ed0f563c399f9337efe8a55b8b08f7d38dab13193630d",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-dense-beacons-04",
+      "pcap": "pcaps/tier1-benign-dense-beacons-04.pcap",
+      "sha256": "ffc079e4db5bb8355c011f5690c40e2c9eca7d21357a9f637ed68fa47a1453f1",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier1-benign-roaming-mixed-04",
+      "pcap": "pcaps/tier1-benign-roaming-mixed-04.pcap",
+      "sha256": "8f932979929f5297a15f76ccd23b4546c88df419215f540dd1c0f7f851bbbac9",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 1,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-1 corpus"
+      }
+    },
+    {
+      "id": "tier2-pmf-downgrade-00",
+      "pcap": "pcaps/tier2-pmf-downgrade-00.pcap",
+      "sha256": "38ee0f59bd6751bc1dd1069fed9ccbfd00d641b4694ba0802975c35819e667e2",
+      "expected": [
+        "PMF_DOWNGRADE"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_pmf_downgrade": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-security-downgrade-00",
+      "pcap": "pcaps/tier2-security-downgrade-00.pcap",
+      "sha256": "dc88bf017b7b6731dbdb3299ba4926b52fb754ee8c1c5d734fd25d8c25a73d12",
+      "expected": [
+        "SECURITY_DOWNGRADE"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_security_downgrade": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      },
+      "known_devices": {
+        "bb:bb:bb:bb:bb:bb": {
+          "rsn_digest": "previous-rsn-digest"
+        }
+      }
+    },
+    {
+      "id": "tier2-karma-00",
+      "pcap": "pcaps/tier2-karma-00.pcap",
+      "sha256": "2ffda387a1c648510c1e990730e6aa90392dddc2c12d835a611500957482f733",
+      "expected": [
+        "KARMA_ACTIVITY"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_karma": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-wps-brute-00",
+      "pcap": "pcaps/tier2-wps-brute-00.pcap",
+      "sha256": "57a85ff92b2bff41e01da6b608d1837dde64273c4989901589404adae987bdc9",
+      "expected": [
+        "WPS_BRUTE"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_wps": true,
+        "wps_threshold": 10
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-csa-00",
+      "pcap": "pcaps/tier2-csa-00.pcap",
+      "sha256": "593eaf75829f9b105812daf05fdab1e6517d773b5c7ad96672fa37b52a2c6d49",
+      "expected": [
+        "CHANNEL_SWITCH_ANNOUNCEMENT"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_csa": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-mac-rotation-00",
+      "pcap": "pcaps/tier2-mac-rotation-00.pcap",
+      "sha256": "7ee2c0dc783e62bdd1a95fd244e41bbc03dae9b7eea90e74e855eaa109c7eb3d",
+      "expected": [
+        "MAC_ROTATION"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_mac_rotation": true,
+        "mac_rotation_threshold": 8
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-kick-loop-00",
+      "pcap": "pcaps/tier2-kick-loop-00.pcap",
+      "sha256": "1b93484246aa7e98ae273a6ee0bc2e89605458c097efcd1d81e5e83e78d6dfad",
+      "expected": [
+        "CLIENT_KICK_LOOP"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_kick_loop": true,
+        "kick_loop_threshold": 3
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-pmf-stable-00",
+      "pcap": "pcaps/tier2-benign-pmf-stable-00.pcap",
+      "sha256": "ccf1fcad377692e4fc29da78aa6f5840adc5870e23ba87317294bc1fadb79a59",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_pmf_downgrade": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-wps-under-00",
+      "pcap": "pcaps/tier2-benign-wps-under-00.pcap",
+      "sha256": "788feee588f75725636b171bf9929885fcae8a870f27ae757edb0c9c7f13c306",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_wps": true,
+        "wps_threshold": 10
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-csa-none-00",
+      "pcap": "pcaps/tier2-benign-csa-none-00.pcap",
+      "sha256": "dc88bf017b7b6731dbdb3299ba4926b52fb754ee8c1c5d734fd25d8c25a73d12",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_csa": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-mac-under-00",
+      "pcap": "pcaps/tier2-benign-mac-under-00.pcap",
+      "sha256": "11637cbebe5106e7f115b191a0ae830c2c37deb12540ff8263807aee1ce1a9b5",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_mac_rotation": true,
+        "mac_rotation_threshold": 8
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-kick-under-00",
+      "pcap": "pcaps/tier2-benign-kick-under-00.pcap",
+      "sha256": "03cb46ca1d0c91cd146e70ed10cfaf0a86a9d382cde89e6391efdc13c80c60b6",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_kick_loop": true,
+        "kick_loop_threshold": 3
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-pmf-downgrade-01",
+      "pcap": "pcaps/tier2-pmf-downgrade-01.pcap",
+      "sha256": "402b7cf2ca5b202612f833ac30f959b5b885185b0d21448b31c6346a9d624646",
+      "expected": [
+        "PMF_DOWNGRADE"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_pmf_downgrade": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-security-downgrade-01",
+      "pcap": "pcaps/tier2-security-downgrade-01.pcap",
+      "sha256": "608c9e12a28a82cb44dffe70d3a98a3984afe1f90dadb0c0db64c1eeb95cdd0c",
+      "expected": [
+        "SECURITY_DOWNGRADE"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_security_downgrade": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      },
+      "known_devices": {
+        "bb:bb:bb:bb:bb:bb": {
+          "rsn_digest": "previous-rsn-digest"
+        }
+      }
+    },
+    {
+      "id": "tier2-karma-01",
+      "pcap": "pcaps/tier2-karma-01.pcap",
+      "sha256": "f43e9b83bb81bbec61f34e98ee863c830c766720c4a60c92a641528d46fe0a40",
+      "expected": [
+        "KARMA_ACTIVITY"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_karma": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-wps-brute-01",
+      "pcap": "pcaps/tier2-wps-brute-01.pcap",
+      "sha256": "68d8210c82799fb3407cff510fe6292e7a08b4c29777dbf90fbb6bbeea720f4f",
+      "expected": [
+        "WPS_BRUTE"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_wps": true,
+        "wps_threshold": 10
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-csa-01",
+      "pcap": "pcaps/tier2-csa-01.pcap",
+      "sha256": "7116d0a6552b3a9813d58078a6701dcab538ebb5eba01d4070d9425a3e76b00c",
+      "expected": [
+        "CHANNEL_SWITCH_ANNOUNCEMENT"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_csa": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-mac-rotation-01",
+      "pcap": "pcaps/tier2-mac-rotation-01.pcap",
+      "sha256": "84326a653f9ad3d36d77ea4f5c54c2af47fedbf688aa045b1395175e392f27b4",
+      "expected": [
+        "MAC_ROTATION"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_mac_rotation": true,
+        "mac_rotation_threshold": 8
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-kick-loop-01",
+      "pcap": "pcaps/tier2-kick-loop-01.pcap",
+      "sha256": "7b6ec0fc44faf4a18f48a535b66ab0ff18b7a83c5c44e1786050c9d283fad193",
+      "expected": [
+        "CLIENT_KICK_LOOP"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_kick_loop": true,
+        "kick_loop_threshold": 3
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-pmf-stable-01",
+      "pcap": "pcaps/tier2-benign-pmf-stable-01.pcap",
+      "sha256": "6ea3ac3571462cce93a07dc17d19bf8cd7dd57e1d86e896a423c2b3751c1eaee",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_pmf_downgrade": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-wps-under-01",
+      "pcap": "pcaps/tier2-benign-wps-under-01.pcap",
+      "sha256": "803a74266326cd7a9dd1f07385289489b1aca2862bc7d10aa6e11b23e55f9080",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_wps": true,
+        "wps_threshold": 10
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-csa-none-01",
+      "pcap": "pcaps/tier2-benign-csa-none-01.pcap",
+      "sha256": "608c9e12a28a82cb44dffe70d3a98a3984afe1f90dadb0c0db64c1eeb95cdd0c",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_csa": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-mac-under-01",
+      "pcap": "pcaps/tier2-benign-mac-under-01.pcap",
+      "sha256": "ec5e74a2a9e22a6830a3dfbc21ade88756b556546ee6dabe80fc22480eae63b1",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_mac_rotation": true,
+        "mac_rotation_threshold": 8
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-kick-under-01",
+      "pcap": "pcaps/tier2-benign-kick-under-01.pcap",
+      "sha256": "9a9018b15f85fca1668821247bdfdf81cc686819865085db61ec4a015b320919",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_kick_loop": true,
+        "kick_loop_threshold": 3
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-pmf-downgrade-02",
+      "pcap": "pcaps/tier2-pmf-downgrade-02.pcap",
+      "sha256": "074c63233f8336cea1f93b1f03f7e64d759433c11b17d33c1d571a8f3ce4496d",
+      "expected": [
+        "PMF_DOWNGRADE"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_pmf_downgrade": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-security-downgrade-02",
+      "pcap": "pcaps/tier2-security-downgrade-02.pcap",
+      "sha256": "523e4db24fc389f8c0f72a3ce38407bb404e37e7a73496274a6d69a43d7c79e7",
+      "expected": [
+        "SECURITY_DOWNGRADE"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_security_downgrade": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      },
+      "known_devices": {
+        "bb:bb:bb:bb:bb:bb": {
+          "rsn_digest": "previous-rsn-digest"
+        }
+      }
+    },
+    {
+      "id": "tier2-karma-02",
+      "pcap": "pcaps/tier2-karma-02.pcap",
+      "sha256": "827ed2d44492919984b162bf9b5629ac1ba353c027f57eaab59b4143ed0ec372",
+      "expected": [
+        "KARMA_ACTIVITY"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_karma": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-wps-brute-02",
+      "pcap": "pcaps/tier2-wps-brute-02.pcap",
+      "sha256": "9b55b49f0e403ff51a1c749699b2732ef5e3bc33d5838aaf47608fb73b8df04f",
+      "expected": [
+        "WPS_BRUTE"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_wps": true,
+        "wps_threshold": 10
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-csa-02",
+      "pcap": "pcaps/tier2-csa-02.pcap",
+      "sha256": "36982751c71ccff94612259bd4b6429b562bd42c5b664a2ae0caa2e3890dd96e",
+      "expected": [
+        "CHANNEL_SWITCH_ANNOUNCEMENT"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_csa": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-mac-rotation-02",
+      "pcap": "pcaps/tier2-mac-rotation-02.pcap",
+      "sha256": "0a7faa26a611c20be52dd4f1a6b08288f167525232d433793d3474d835c4d84e",
+      "expected": [
+        "MAC_ROTATION"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_mac_rotation": true,
+        "mac_rotation_threshold": 8
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-kick-loop-02",
+      "pcap": "pcaps/tier2-kick-loop-02.pcap",
+      "sha256": "7ff69c5428b0c7d5e411e729203c7cb8344117708dd5015894a53d9b706d3715",
+      "expected": [
+        "CLIENT_KICK_LOOP"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_kick_loop": true,
+        "kick_loop_threshold": 3
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-pmf-stable-02",
+      "pcap": "pcaps/tier2-benign-pmf-stable-02.pcap",
+      "sha256": "444cf271f36c5fb9cc603f8156cf06d48c45217d69aecfe77b0759dbb13bc769",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_pmf_downgrade": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-wps-under-02",
+      "pcap": "pcaps/tier2-benign-wps-under-02.pcap",
+      "sha256": "543208e312405a31e9437774d0b6472797789697e49b6110758f30d677ca1357",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_wps": true,
+        "wps_threshold": 10
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-csa-none-02",
+      "pcap": "pcaps/tier2-benign-csa-none-02.pcap",
+      "sha256": "523e4db24fc389f8c0f72a3ce38407bb404e37e7a73496274a6d69a43d7c79e7",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_csa": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-mac-under-02",
+      "pcap": "pcaps/tier2-benign-mac-under-02.pcap",
+      "sha256": "3234531d65b4e7ad35001a0ab73595a26f25ca8f9777485c9a8d637771f10efc",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_mac_rotation": true,
+        "mac_rotation_threshold": 8
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-kick-under-02",
+      "pcap": "pcaps/tier2-benign-kick-under-02.pcap",
+      "sha256": "3080f2b7a06d5b35f186cd443e26e64faf63bfee4a85b26df850507237074765",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_kick_loop": true,
+        "kick_loop_threshold": 3
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-pmf-downgrade-03",
+      "pcap": "pcaps/tier2-pmf-downgrade-03.pcap",
+      "sha256": "1bb596ae26fb6649ba054a239628caa09e0ef067f815e4469bf4a4cb765297ed",
+      "expected": [
+        "PMF_DOWNGRADE"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_pmf_downgrade": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-security-downgrade-03",
+      "pcap": "pcaps/tier2-security-downgrade-03.pcap",
+      "sha256": "81b3ed84ba8816d7d7591d512dfc7d1d66135f1b18ef1de1db0d12383f7dfae2",
+      "expected": [
+        "SECURITY_DOWNGRADE"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_security_downgrade": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      },
+      "known_devices": {
+        "bb:bb:bb:bb:bb:bb": {
+          "rsn_digest": "previous-rsn-digest"
+        }
+      }
+    },
+    {
+      "id": "tier2-karma-03",
+      "pcap": "pcaps/tier2-karma-03.pcap",
+      "sha256": "72cdc426779005fcc06fb79fe55efe13fe78f3e4e53171a0be0406d15078f2d6",
+      "expected": [
+        "KARMA_ACTIVITY"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_karma": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-wps-brute-03",
+      "pcap": "pcaps/tier2-wps-brute-03.pcap",
+      "sha256": "b75ce5383a883a3662c77ca7399a2f4f3d58c0394b484066fceaa76c7dd02a42",
+      "expected": [
+        "WPS_BRUTE"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_wps": true,
+        "wps_threshold": 10
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-csa-03",
+      "pcap": "pcaps/tier2-csa-03.pcap",
+      "sha256": "510fe587fcff6e78cca8e902019ee30195e76f87de266afc3d3c1880fffbef8b",
+      "expected": [
+        "CHANNEL_SWITCH_ANNOUNCEMENT"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_csa": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-mac-rotation-03",
+      "pcap": "pcaps/tier2-mac-rotation-03.pcap",
+      "sha256": "7787769eef0f66a8292ccb569f5b5f4b3c5a226068a9125e727ea58a757ec77c",
+      "expected": [
+        "MAC_ROTATION"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_mac_rotation": true,
+        "mac_rotation_threshold": 8
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-kick-loop-03",
+      "pcap": "pcaps/tier2-kick-loop-03.pcap",
+      "sha256": "135da223df2c6ba328d6cda23ac0bb0b7c9e55a2441e722a5bb9fe8b6c42da3d",
+      "expected": [
+        "CLIENT_KICK_LOOP"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_kick_loop": true,
+        "kick_loop_threshold": 3
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-pmf-stable-03",
+      "pcap": "pcaps/tier2-benign-pmf-stable-03.pcap",
+      "sha256": "b6c0a218f3a7bbc60e720f978719ef85386b292a39ee745b0ac9524d294e2ad4",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_pmf_downgrade": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-wps-under-03",
+      "pcap": "pcaps/tier2-benign-wps-under-03.pcap",
+      "sha256": "0428de4983cdf594dcf3cfcd29fe5644ece7b342b3480e8d388d4a42cafc6056",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_wps": true,
+        "wps_threshold": 10
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-csa-none-03",
+      "pcap": "pcaps/tier2-benign-csa-none-03.pcap",
+      "sha256": "81b3ed84ba8816d7d7591d512dfc7d1d66135f1b18ef1de1db0d12383f7dfae2",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_csa": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-mac-under-03",
+      "pcap": "pcaps/tier2-benign-mac-under-03.pcap",
+      "sha256": "3051e3a59bf54840a1647fc75c574a85ea2e367b7f2908aff64e48c87b62297d",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_mac_rotation": true,
+        "mac_rotation_threshold": 8
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-kick-under-03",
+      "pcap": "pcaps/tier2-benign-kick-under-03.pcap",
+      "sha256": "46f7fcc0cf5632424d48f24ecd081f8bc947689ce16f310a32e877d514055ae9",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_kick_loop": true,
+        "kick_loop_threshold": 3
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-pmf-downgrade-04",
+      "pcap": "pcaps/tier2-pmf-downgrade-04.pcap",
+      "sha256": "382efc0e8ced557d2b312f73115f994f21c684fa57a960997c467e38b91367f3",
+      "expected": [
+        "PMF_DOWNGRADE"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_pmf_downgrade": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-security-downgrade-04",
+      "pcap": "pcaps/tier2-security-downgrade-04.pcap",
+      "sha256": "06457c6d00d5d080bf14dbf7b799491e775f13add5a1d400ae5193c867a73ca6",
+      "expected": [
+        "SECURITY_DOWNGRADE"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_security_downgrade": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      },
+      "known_devices": {
+        "bb:bb:bb:bb:bb:bb": {
+          "rsn_digest": "previous-rsn-digest"
+        }
+      }
+    },
+    {
+      "id": "tier2-karma-04",
+      "pcap": "pcaps/tier2-karma-04.pcap",
+      "sha256": "600585433a3fcce35dceb3ee936ab30b123bdbd5e955e0e1e7f2613adbd1e5eb",
+      "expected": [
+        "KARMA_ACTIVITY"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_karma": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-wps-brute-04",
+      "pcap": "pcaps/tier2-wps-brute-04.pcap",
+      "sha256": "3187dc923a57c4e33d70799e12bb09863ea6640f61722c9edd95e68adaafa6a2",
+      "expected": [
+        "WPS_BRUTE"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_wps": true,
+        "wps_threshold": 10
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-csa-04",
+      "pcap": "pcaps/tier2-csa-04.pcap",
+      "sha256": "75723c53d8f963b79791e3cfc7aed6a88dfd9f7f24fd222c48a3728d339f6f5f",
+      "expected": [
+        "CHANNEL_SWITCH_ANNOUNCEMENT"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_csa": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-mac-rotation-04",
+      "pcap": "pcaps/tier2-mac-rotation-04.pcap",
+      "sha256": "1e7aa180243c5ce2fcaf2b6cc9dae4d0b557a55bc7869e10b1d47fba78f45ea9",
+      "expected": [
+        "MAC_ROTATION"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_mac_rotation": true,
+        "mac_rotation_threshold": 8
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-kick-loop-04",
+      "pcap": "pcaps/tier2-kick-loop-04.pcap",
+      "sha256": "d1fe44b73d8d2f8b54df85ebe02421849099dd98617df6c9f03d34a1d79aa4de",
+      "expected": [
+        "CLIENT_KICK_LOOP"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_kick_loop": true,
+        "kick_loop_threshold": 3
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-pmf-stable-04",
+      "pcap": "pcaps/tier2-benign-pmf-stable-04.pcap",
+      "sha256": "eaf6e2866af30fffc9d880d6d101651c9463be530882ba47bb8257b6eae98938",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_pmf_downgrade": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-wps-under-04",
+      "pcap": "pcaps/tier2-benign-wps-under-04.pcap",
+      "sha256": "d4197bb044d1f66d698ec024415bf45cf66aeb7a90f01725d24f8c0c5b697a28",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_wps": true,
+        "wps_threshold": 10
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-csa-none-04",
+      "pcap": "pcaps/tier2-benign-csa-none-04.pcap",
+      "sha256": "06457c6d00d5d080bf14dbf7b799491e775f13add5a1d400ae5193c867a73ca6",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_csa": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-mac-under-04",
+      "pcap": "pcaps/tier2-benign-mac-under-04.pcap",
+      "sha256": "8fb0838cc667c93d6f784105cd92e48fcf8bc7fa0914bf18a81836e0e02d0ad3",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_mac_rotation": true,
+        "mac_rotation_threshold": 8
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier2-benign-kick-under-04",
+      "pcap": "pcaps/tier2-benign-kick-under-04.pcap",
+      "sha256": "39256e002303162a94a38eee401d603796fb938a5db2c97bf7b83e83a9aae2e6",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 2,
+      "config": {
+        "detect_kick_loop": true,
+        "kick_loop_threshold": 3
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-2 corpus"
+      }
+    },
+    {
+      "id": "tier3-fingerprint-change-00",
+      "pcap": "pcaps/tier3-fingerprint-change-00.pcap",
+      "sha256": "42705f3c96bb2e24cc1f38f53009c942912eb052da66b0bda9d4627e9035677e",
+      "expected": [
+        "FINGERPRINT_CHANGE"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_fingerprint_change": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      },
+      "known_devices": {
+        "bb:bb:bb:bb:bb:bb": {
+          "beacon_fingerprint": "v2:previous-fingerprint"
+        }
+      }
+    },
+    {
+      "id": "tier3-signal-deviation-00",
+      "pcap": "pcaps/tier3-signal-deviation-00.pcap",
+      "sha256": "d4f36bae4d46d33e53ebfd5edc74e9e518d92aac6475ffa6f8fee02e6ea8bb36",
+      "expected": [
+        "SIGNAL_DEVIATION"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_signal_deviation": true,
+        "signal_deviation_db": 20
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-malformed-ie-00",
+      "pcap": "pcaps/tier3-malformed-ie-00.pcap",
+      "sha256": "84a531533dee1413f22674e8f424eb02b152a5b783b07e08067de18a252f7521",
+      "expected": [
+        "MALFORMED_IE"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_malformed_ie": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-vendor-mismatch-00",
+      "pcap": "pcaps/tier3-vendor-mismatch-00.pcap",
+      "sha256": "6178b4e6aea80e470eb6aad5b66ee277d5b1e910324f2f54b47892ae73c0a9a3",
+      "expected": [
+        "VENDOR_MISMATCH",
+        "EVIL_TWIN"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "rogue_ssid_allowlist": [
+          "HomeNet"
+        ],
+        "detect_vendor_mismatch": true,
+        "allowed_vendors": [
+          "Cisco"
+        ]
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-multichannel-00",
+      "pcap": "pcaps/tier3-multichannel-00.pcap",
+      "sha256": "b44e897c9f5d44942260dc6ace75b92c7ea9dedd1fae41f9137756092da38eaa",
+      "expected": [
+        "MULTICHANNEL_BSSID"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_multichannel": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-unprotected-00",
+      "pcap": "pcaps/tier3-unprotected-00.pcap",
+      "sha256": "8d3990fbde1a43aa172fe831408a4ab1b23da45fffb2de184b5f054453338764",
+      "expected": [
+        "DEAUTH_UNPROTECTED"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "require_pmf": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-single-frame-00",
+      "pcap": "pcaps/tier3-single-frame-00.pcap",
+      "sha256": "a99ae3a15d5712c801911f5f3aaca97b9dcd92b1eca5fcf355627091a7b9b2b9",
+      "expected": [
+        "DEAUTH"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "emit_single": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-signal-stable-00",
+      "pcap": "pcaps/tier3-benign-signal-stable-00.pcap",
+      "sha256": "07ce18483ff990c66578a10f614e92b7242f5e7be66ec4dde2f5b97db34ddc74",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_signal_deviation": true,
+        "signal_deviation_db": 20
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-ie-normal-00",
+      "pcap": "pcaps/tier3-benign-ie-normal-00.pcap",
+      "sha256": "c514e818c4341d29098fb70247a62b4135de3f78d0ad712b6f00300326eb39b4",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_malformed_ie": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-multichannel-00",
+      "pcap": "pcaps/tier3-benign-multichannel-00.pcap",
+      "sha256": "d12c94afd075b6f59dd90d05ec3f82b028fc499057a6541794012cb17da6f7b3",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_multichannel": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-pmf-protected-00",
+      "pcap": "pcaps/tier3-benign-pmf-protected-00.pcap",
+      "sha256": "d9f4c303abd801ed07de7b9d6e417861e2b5d22528fc54c1ef0afb9d52b829a3",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "require_pmf": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-single-off-00",
+      "pcap": "pcaps/tier3-benign-single-off-00.pcap",
+      "sha256": "a99ae3a15d5712c801911f5f3aaca97b9dcd92b1eca5fcf355627091a7b9b2b9",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-fingerprint-change-01",
+      "pcap": "pcaps/tier3-fingerprint-change-01.pcap",
+      "sha256": "f4c81ddc0c6e96bd04413881b744465fe08bab497400d5e41ebd792e82606110",
+      "expected": [
+        "FINGERPRINT_CHANGE"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_fingerprint_change": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      },
+      "known_devices": {
+        "bb:bb:bb:bb:bb:bb": {
+          "beacon_fingerprint": "v2:previous-fingerprint"
+        }
+      }
+    },
+    {
+      "id": "tier3-signal-deviation-01",
+      "pcap": "pcaps/tier3-signal-deviation-01.pcap",
+      "sha256": "600a5c9ef35f111fd9fc9b24d1f0276875719b503be63ccaaa8b0e2a809637f6",
+      "expected": [
+        "SIGNAL_DEVIATION"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_signal_deviation": true,
+        "signal_deviation_db": 20
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-malformed-ie-01",
+      "pcap": "pcaps/tier3-malformed-ie-01.pcap",
+      "sha256": "03d775f37fdea17e17f56b3d250bf8f758f38b6267efd5fdf1095f4f0e8651e7",
+      "expected": [
+        "MALFORMED_IE"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_malformed_ie": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-vendor-mismatch-01",
+      "pcap": "pcaps/tier3-vendor-mismatch-01.pcap",
+      "sha256": "2d8b49d1229a82fa967d5041a7d700eb0b791c363660215593a9a013c7a06d5d",
+      "expected": [
+        "VENDOR_MISMATCH",
+        "EVIL_TWIN"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "rogue_ssid_allowlist": [
+          "HomeNet"
+        ],
+        "detect_vendor_mismatch": true,
+        "allowed_vendors": [
+          "Cisco"
+        ]
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-multichannel-01",
+      "pcap": "pcaps/tier3-multichannel-01.pcap",
+      "sha256": "a6473b323facc5765302ec4b53dedbf777f861497f00090b334a7b5c009c6950",
+      "expected": [
+        "MULTICHANNEL_BSSID"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_multichannel": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-unprotected-01",
+      "pcap": "pcaps/tier3-unprotected-01.pcap",
+      "sha256": "719984783a00d89b40ef8d4e84343db03a7b74005374d1b1dc09a2faff0f96c7",
+      "expected": [
+        "DEAUTH_UNPROTECTED"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "require_pmf": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-single-frame-01",
+      "pcap": "pcaps/tier3-single-frame-01.pcap",
+      "sha256": "8d114d156a7b625f1d9b32a70aaa4bbb0dcac361463f7b835bcbdfe40e058e12",
+      "expected": [
+        "DEAUTH"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "emit_single": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-signal-stable-01",
+      "pcap": "pcaps/tier3-benign-signal-stable-01.pcap",
+      "sha256": "6977f44f7d2b63c80e3d079a6aa6b818dc5adf3c9637f81d53759a21b87107c3",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_signal_deviation": true,
+        "signal_deviation_db": 20
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-ie-normal-01",
+      "pcap": "pcaps/tier3-benign-ie-normal-01.pcap",
+      "sha256": "cd91e29d04064041424aeab8d654c1ce12fdc867b879638897f32d8d1d0ca88a",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_malformed_ie": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-multichannel-01",
+      "pcap": "pcaps/tier3-benign-multichannel-01.pcap",
+      "sha256": "c7e1c0828898348fa8436a88666c74a8ec28b3302f6979495262cfd82116b5b1",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_multichannel": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-pmf-protected-01",
+      "pcap": "pcaps/tier3-benign-pmf-protected-01.pcap",
+      "sha256": "84933d1afbafeec3a7c23f103f11774038c3469b984412f7cf146aff804dbfd6",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "require_pmf": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-single-off-01",
+      "pcap": "pcaps/tier3-benign-single-off-01.pcap",
+      "sha256": "8d114d156a7b625f1d9b32a70aaa4bbb0dcac361463f7b835bcbdfe40e058e12",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-fingerprint-change-02",
+      "pcap": "pcaps/tier3-fingerprint-change-02.pcap",
+      "sha256": "f755f1be209a64a668c80cbe46c4be29bdd6ef39fe0010c34179081b1d753ab9",
+      "expected": [
+        "FINGERPRINT_CHANGE"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_fingerprint_change": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      },
+      "known_devices": {
+        "bb:bb:bb:bb:bb:bb": {
+          "beacon_fingerprint": "v2:previous-fingerprint"
+        }
+      }
+    },
+    {
+      "id": "tier3-signal-deviation-02",
+      "pcap": "pcaps/tier3-signal-deviation-02.pcap",
+      "sha256": "7bf7a01c32bd1bf1b77bd22497ff605246ab51a11820a6f56705b7f2820874ac",
+      "expected": [
+        "SIGNAL_DEVIATION"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_signal_deviation": true,
+        "signal_deviation_db": 20
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-malformed-ie-02",
+      "pcap": "pcaps/tier3-malformed-ie-02.pcap",
+      "sha256": "1f5858ce83339127cf08d7a52ce7e67af34c4baba84e315bb878b76285421b34",
+      "expected": [
+        "MALFORMED_IE"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_malformed_ie": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-vendor-mismatch-02",
+      "pcap": "pcaps/tier3-vendor-mismatch-02.pcap",
+      "sha256": "1bb1692a8a6c964499e9222077181029fcd7865ea28f365323d9db5a6555180d",
+      "expected": [
+        "VENDOR_MISMATCH",
+        "EVIL_TWIN"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "rogue_ssid_allowlist": [
+          "HomeNet"
+        ],
+        "detect_vendor_mismatch": true,
+        "allowed_vendors": [
+          "Cisco"
+        ]
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-multichannel-02",
+      "pcap": "pcaps/tier3-multichannel-02.pcap",
+      "sha256": "ed5351ac992990b4e62ea9ab40e7945057d8e43ff36fea70c5cad8fa1fc204ae",
+      "expected": [
+        "MULTICHANNEL_BSSID"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_multichannel": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-unprotected-02",
+      "pcap": "pcaps/tier3-unprotected-02.pcap",
+      "sha256": "1e51a67bcf7b7802ad17887dc12e45ecd65e01de0c4e5946fa3e955ba2192d3a",
+      "expected": [
+        "DEAUTH_UNPROTECTED"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "require_pmf": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-single-frame-02",
+      "pcap": "pcaps/tier3-single-frame-02.pcap",
+      "sha256": "02668e8d0fff0d7ba2cf033088dbbc6f6747d560159c7846872807c9f1da7117",
+      "expected": [
+        "DEAUTH"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "emit_single": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-signal-stable-02",
+      "pcap": "pcaps/tier3-benign-signal-stable-02.pcap",
+      "sha256": "1b1d645456493dcca437309dbaedc14937fd8ab2dbde0b7c1bcfc6b5ee629710",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_signal_deviation": true,
+        "signal_deviation_db": 20
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-ie-normal-02",
+      "pcap": "pcaps/tier3-benign-ie-normal-02.pcap",
+      "sha256": "e3953a6815004fab8a7d3b990a4f35e1224e10ce95c4507b7f3f7393fc239d49",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_malformed_ie": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-multichannel-02",
+      "pcap": "pcaps/tier3-benign-multichannel-02.pcap",
+      "sha256": "d0baac4502fbb57b40f505fe8ae70a4a19b59537adcda805823e1a1f091e2ab2",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_multichannel": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-pmf-protected-02",
+      "pcap": "pcaps/tier3-benign-pmf-protected-02.pcap",
+      "sha256": "35cea17e7320e7bedb8df08eaa4dc404e4ab2234aee81a3186e84b65d49fac2a",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "require_pmf": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-single-off-02",
+      "pcap": "pcaps/tier3-benign-single-off-02.pcap",
+      "sha256": "02668e8d0fff0d7ba2cf033088dbbc6f6747d560159c7846872807c9f1da7117",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-fingerprint-change-03",
+      "pcap": "pcaps/tier3-fingerprint-change-03.pcap",
+      "sha256": "1663e7f50c8d1b0b9e7dc7459e1361d22fde107336b765eb46514eca603e2be2",
+      "expected": [
+        "FINGERPRINT_CHANGE"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_fingerprint_change": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      },
+      "known_devices": {
+        "bb:bb:bb:bb:bb:bb": {
+          "beacon_fingerprint": "v2:previous-fingerprint"
+        }
+      }
+    },
+    {
+      "id": "tier3-signal-deviation-03",
+      "pcap": "pcaps/tier3-signal-deviation-03.pcap",
+      "sha256": "f2a119b42f97c186651f3be5100fd603f85ecdb4e0f8d4c88217a56d339c68d5",
+      "expected": [
+        "SIGNAL_DEVIATION"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_signal_deviation": true,
+        "signal_deviation_db": 20
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-malformed-ie-03",
+      "pcap": "pcaps/tier3-malformed-ie-03.pcap",
+      "sha256": "ad282c94c69d5b9329ebc13380a0dbaabc8078c3cbe4e58e05cc9d5b3a810d4a",
+      "expected": [
+        "MALFORMED_IE"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_malformed_ie": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-vendor-mismatch-03",
+      "pcap": "pcaps/tier3-vendor-mismatch-03.pcap",
+      "sha256": "011911303afa5e3ec03c873ebbf8891fd2afe16ffb2062068b45e49e95cd93a1",
+      "expected": [
+        "VENDOR_MISMATCH",
+        "EVIL_TWIN"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "rogue_ssid_allowlist": [
+          "HomeNet"
+        ],
+        "detect_vendor_mismatch": true,
+        "allowed_vendors": [
+          "Cisco"
+        ]
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-multichannel-03",
+      "pcap": "pcaps/tier3-multichannel-03.pcap",
+      "sha256": "8aaf872f3c3754bba264809beef702b17d7bf063efd7a1771aad777be7face38",
+      "expected": [
+        "MULTICHANNEL_BSSID"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_multichannel": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-unprotected-03",
+      "pcap": "pcaps/tier3-unprotected-03.pcap",
+      "sha256": "b2864341b58db0340f644255b2bd802c7d240a7c527e52374a1a9d4d70c9bd6d",
+      "expected": [
+        "DEAUTH_UNPROTECTED"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "require_pmf": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-single-frame-03",
+      "pcap": "pcaps/tier3-single-frame-03.pcap",
+      "sha256": "f230835b11a0bf7557c97e41efaabf5847b91b74a8f1de1ea11750db86957a2d",
+      "expected": [
+        "DEAUTH"
+      ],
+      "negative": false,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "emit_single": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-signal-stable-03",
+      "pcap": "pcaps/tier3-benign-signal-stable-03.pcap",
+      "sha256": "57420b3111b7f13d7f073a2e46e9b8635f9e6941994d37c1ec95a27b4119ae92",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_signal_deviation": true,
+        "signal_deviation_db": 20
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-ie-normal-03",
+      "pcap": "pcaps/tier3-benign-ie-normal-03.pcap",
+      "sha256": "d431ccf005426f4f3cb8461154e674457cf330256cf19b4ab33d6e9e8fcd1ce8",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_malformed_ie": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-multichannel-03",
+      "pcap": "pcaps/tier3-benign-multichannel-03.pcap",
+      "sha256": "c0b6147929f7c44a5796181e9867ee316c8a75361ec9c903412110a579f6c129",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_multichannel": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-pmf-protected-03",
+      "pcap": "pcaps/tier3-benign-pmf-protected-03.pcap",
+      "sha256": "a31b1db5df21da8c9f66681c5ac666765f2657b69a170f5f3134de15ff0aafdb",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "require_pmf": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-single-off-03",
+      "pcap": "pcaps/tier3-benign-single-off-03.pcap",
+      "sha256": "f230835b11a0bf7557c97e41efaabf5847b91b74a8f1de1ea11750db86957a2d",
+      "expected": [],
+      "negative": true,
+      "split": "test",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-fingerprint-change-04",
+      "pcap": "pcaps/tier3-fingerprint-change-04.pcap",
+      "sha256": "c679d9ff1e0d2422e412daaa5864afd634409ee9041baadeae76f57e69b8941f",
+      "expected": [
+        "FINGERPRINT_CHANGE"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_fingerprint_change": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      },
+      "known_devices": {
+        "bb:bb:bb:bb:bb:bb": {
+          "beacon_fingerprint": "v2:previous-fingerprint"
+        }
+      }
+    },
+    {
+      "id": "tier3-signal-deviation-04",
+      "pcap": "pcaps/tier3-signal-deviation-04.pcap",
+      "sha256": "16920f675536b00b6a3e3ffbac1a999ef780ad036938b8da31ad43f693c17ec4",
+      "expected": [
+        "SIGNAL_DEVIATION"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_signal_deviation": true,
+        "signal_deviation_db": 20
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-malformed-ie-04",
+      "pcap": "pcaps/tier3-malformed-ie-04.pcap",
+      "sha256": "0f6467911e0caec5459c26ce6b8640891123e7ca68a8575203754920425fbcb5",
+      "expected": [
+        "MALFORMED_IE"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_malformed_ie": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-vendor-mismatch-04",
+      "pcap": "pcaps/tier3-vendor-mismatch-04.pcap",
+      "sha256": "db8a8a53264716ac6103142a25f6b3363c68567d7a6ad46bcf5626117a45e559",
+      "expected": [
+        "VENDOR_MISMATCH",
+        "EVIL_TWIN"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "rogue_ssid_allowlist": [
+          "HomeNet"
+        ],
+        "detect_vendor_mismatch": true,
+        "allowed_vendors": [
+          "Cisco"
+        ]
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-multichannel-04",
+      "pcap": "pcaps/tier3-multichannel-04.pcap",
+      "sha256": "dfadcfb32dd39302e5bd59562ac8c34e1ea5ad5b851945a5285d50be62f7271c",
+      "expected": [
+        "MULTICHANNEL_BSSID"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_multichannel": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-unprotected-04",
+      "pcap": "pcaps/tier3-unprotected-04.pcap",
+      "sha256": "51d5ba139c520dfb6419ce44e31b83185122cd13d51c7b280d8e22ee867c2205",
+      "expected": [
+        "DEAUTH_UNPROTECTED"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "require_pmf": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-single-frame-04",
+      "pcap": "pcaps/tier3-single-frame-04.pcap",
+      "sha256": "3d9e798ee5ef73e681232767ea4b8efbea048171a43d061be00b4df1151d40a9",
+      "expected": [
+        "DEAUTH"
+      ],
+      "negative": false,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "emit_single": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-signal-stable-04",
+      "pcap": "pcaps/tier3-benign-signal-stable-04.pcap",
+      "sha256": "a6fb82e188f38cfcc3d21b99776bb3cce1e7e3065e4b27ff6b42ad0e806c5e76",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_signal_deviation": true,
+        "signal_deviation_db": 20
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-ie-normal-04",
+      "pcap": "pcaps/tier3-benign-ie-normal-04.pcap",
+      "sha256": "e222f72bf84a544b6d9c0c25eb843d3a59a3a80e62859ea178e1942ca5a8d0c8",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_malformed_ie": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-multichannel-04",
+      "pcap": "pcaps/tier3-benign-multichannel-04.pcap",
+      "sha256": "44e7e9b714281ce614adb9d18293168f9f8f3cf5280249b3e9443ed15aa48def",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "detect_multichannel": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-pmf-protected-04",
+      "pcap": "pcaps/tier3-benign-pmf-protected-04.pcap",
+      "sha256": "55dc2871905e9651dc80c3d0675b75caa505285cf5d12153ee2c574f1877ebbc",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {
+        "require_pmf": true
+      },
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    },
+    {
+      "id": "tier3-benign-single-off-04",
+      "pcap": "pcaps/tier3-benign-single-off-04.pcap",
+      "sha256": "3d9e798ee5ef73e681232767ea4b8efbea048171a43d061be00b4df1151d40a9",
+      "expected": [],
+      "negative": true,
+      "split": "train",
+      "source": "synthetic",
+      "tier": 3,
+      "config": {},
+      "environment": {
+        "channel": 6,
+        "band": "2.4",
+        "driver": "scapy-replay",
+        "dwell_s": 5,
+        "notes": "synthetic Tier-3 corpus"
+      }
+    }
+  ]
+}

@@ -161,9 +161,15 @@ def test_release_script_signs_and_checks_tree():
     assert "working tree is dirty" in release
     assert "minisig" in release
     assert "wyrmwood-$VERSION.tar.gz" in release
-    assert "-- pyproject.toml README.md LICENSE MANIFEST.in packaging src" in release
+    assert "-- pyproject.toml README.md LICENSE MANIFEST.in packaging \\" in release
+    assert "':(exclude)packaging/deb' src" in release
     assert "sign_file" in release
     assert "SHA256SUMS" in release
+    assert "must be mode 0600" in release
+    assert "must not live inside the repository" in release
+    assert "WYRM_SIGN_CRED" in release
+    assert "WYRM_SIGN_PASS_FILE" in release
+    assert "MINISIGN_PASSWORD" not in release
 
 
 def test_build_deb_wraps_installer():

@@ -35,6 +35,11 @@ from .contracts import public_key_fingerprint
 
 PEER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$")
 VPN_CONNECTED_WITHIN_SECONDS = 180
+# Runtime tmpfs for the rendered swanctl secrets conf (RAM only; cleared on
+# reboot). The conf.d entry is a managed symlink to this file.
+_RUN_SECRETS_DIR = Path("/run/wyrm")
+# Sealed PSK/EAP credentials live here (systemd-creds ciphertext).
+_SEALED_CRED_DIR = Path("/etc/credstore.encrypted")
 
 
 class VpnError(ValueError):
@@ -761,6 +766,105 @@ class StrongSwanProvider(VpnProvider):
     def _secrets_path(self) -> Path:
         return Path(self.config.vpn.strongswan.config_dir) / "wyrm-secrets.conf"
 
+    def _resolve_psk_secret(self) -> str:
+        """Resolve the PSK/EAP secret without ever printing it.
+
+        Order: $CREDENTIALS_DIRECTORY (systemd, ramfs), sealed credential via
+        systemd-creds decrypt, legacy psk_file/eap_password_file.
+        """
+        strong = self.config.vpn.strongswan
+        creds_dir = os.environ.get("CREDENTIALS_DIRECTORY")
+        if strong.psk_credential and creds_dir:
+            cred_file = Path(creds_dir) / strong.psk_credential
+            if cred_file.is_file():
+                return cred_file.read_text(encoding="utf-8").strip()
+        if strong.psk_credential:
+            creds = shutil.which("systemd-creds")
+            sealed = _SEALED_CRED_DIR / f"{strong.psk_credential}.cred"
+            if creds and sealed.is_file():
+                proc = subprocess.run(
+                    [
+                        creds,
+                        "decrypt",
+                        "--no-ask-password",
+                        f"--name={strong.psk_credential}",
+                        str(sealed),
+                        "-",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+                if proc.returncode == 0 and proc.stdout.strip():
+                    return proc.stdout.strip()
+                raise VpnError("cannot decrypt the sealed PSK credential")
+            raise VpnError(
+                f"sealed PSK credential {strong.psk_credential} is not available"
+            )
+        secret_file = (
+            strong.eap_password_file
+            if strong.eap_username
+            else strong.psk_file
+        )
+        if not secret_file:
+            raise VpnError("no PSK/EAP secret configured")
+        try:
+            return Path(secret_file).read_text(encoding="utf-8").strip()
+        except OSError as exc:
+            raise VpnError(f"cannot read secret file: {exc}") from exc
+
+    def _write_secrets(self, secret: str) -> tuple[bool, Path | None]:
+        """Render the swanctl secrets conf.
+
+        Prefers a tmpfs target (/run/wyrm) exposed through a managed symlink
+        in conf.d so the plaintext never touches persistent storage. Falls
+        back to a 0600 managed file when /run is unavailable.
+        """
+        content = self.render_secrets(secret)
+        secrets_path = self._secrets_path()
+        target = _RUN_SECRETS_DIR / "wyrm-secrets.conf"
+        try:
+            target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            fd, tmp_name = tempfile.mkstemp(
+                dir=str(target.parent), prefix=".wyrm.", suffix=".tmp"
+            )
+            tmp = Path(tmp_name)
+            try:
+                os.fchmod(fd, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write(content)
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                os.replace(tmp, target)
+                os.chmod(target, 0o600)
+            except Exception:
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
+                raise
+            had_previous = secrets_path.exists() or secrets_path.is_symlink()
+            backup = None
+            if had_previous and not secrets_path.is_symlink():
+                try:
+                    first = secrets_path.read_text(encoding="utf-8").splitlines()[0]
+                except (OSError, IndexError):
+                    first = ""
+                if first != self.marker:
+                    raise VpnError(f"refusing to overwrite a non-Wyrm file: {secrets_path}")
+                backup = Path(self.config.state_dir) / f"{secrets_path.name}.bak"
+                backup.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(secrets_path, backup)
+                os.chmod(backup, 0o600)
+            secrets_path.unlink(missing_ok=True)
+            secrets_path.symlink_to(target)
+            return had_previous, backup
+        except VpnError:
+            raise
+        except OSError:
+            return self._write_managed(secrets_path, content)
+
     def render_config(self, peers: Iterable[Peer] | None = None) -> str:
         strong = self.config.vpn.strongswan
         if peers is None:
@@ -768,7 +872,7 @@ class StrongSwanProvider(VpnProvider):
         if strong.eap_username:
             return self._render_eap_road_warrior(strong)
         if (
-            strong.psk_file
+            (strong.psk_file or strong.psk_credential)
             and not strong.private_key_file
             and not strong.certificate_file
             and not strong.remote_gateway
@@ -785,7 +889,7 @@ class StrongSwanProvider(VpnProvider):
             "        mobike = no",
             "        dpd_delay = 30s",
         ]
-        auth = "psk" if strong.psk_file else "pubkey"
+        auth = "psk" if (strong.psk_file or strong.psk_credential) else "pubkey"
         lines.append("        local {")
         lines.append(f"            auth = {auth}")
         if strong.certificate_file:
@@ -1172,22 +1276,16 @@ class StrongSwanProvider(VpnProvider):
 
         secrets_path = self._secrets_path()
         had_secrets, secrets_backup = False, None
-        if cfg.strongswan.eap_username or cfg.strongswan.psk_file:
+        if (
+            cfg.strongswan.eap_username
+            or cfg.strongswan.psk_file
+            or cfg.strongswan.psk_credential
+        ):
             # strongSwan needs the EAP password / PSK in its own config; read
-            # the operator's 0600 file and render it into a wyrm-managed 0600
-            # secrets conf (never into wyrm.conf itself).
-            secret_file = (
-                cfg.strongswan.eap_password_file
-                if cfg.strongswan.eap_username
-                else cfg.strongswan.psk_file
-            )
-            try:
-                secret = Path(secret_file).read_text(encoding="utf-8").strip()
-            except OSError as exc:
-                raise VpnError(f"cannot read secret file: {exc}") from exc
-            had_secrets, secrets_backup = self._write_managed(
-                secrets_path, self.render_secrets(secret)
-            )
+            # the secret (never printed) and render it into a wyrm-managed
+            # 0600 secrets conf (never into wyrm.conf itself).
+            secret = self._resolve_psk_secret()
+            had_secrets, secrets_backup = self._write_secrets(secret)
 
         rendered = self.render_config()
         had_previous, backup = self._write_managed(path, rendered)
@@ -1209,11 +1307,15 @@ class StrongSwanProvider(VpnProvider):
                 except OSError:
                     pass
             if secrets_backup is not None:
+                try:
+                    secrets_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
                 os.replace(secrets_backup, secrets_path)
                 os.chmod(secrets_path, 0o600)
             else:
                 try:
-                    secrets_path.unlink()
+                    secrets_path.unlink(missing_ok=True)
                 except OSError:
                     pass
             raise
@@ -1224,7 +1326,7 @@ class StrongSwanProvider(VpnProvider):
             "provider": "strongswan",
             "connection": cfg.strongswan.connection,
             "eap": cfg.strongswan.eap_username,
-            "psk": bool(cfg.strongswan.psk_file),
+            "psk": bool(cfg.strongswan.psk_file or cfg.strongswan.psk_credential),
             "nat": nat,
             "firewall": firewall,
         }
@@ -1273,7 +1375,22 @@ class StrongSwanProvider(VpnProvider):
         cfg = self.config.vpn
         strong = cfg.strongswan
         private = _secret_status(strong.private_key_file)
-        psk = _secret_status(strong.psk_file)
+        if strong.psk_credential:
+            cred_file = _SEALED_CRED_DIR / f"{strong.psk_credential}.cred"
+            if cred_file.is_file():
+                try:
+                    secure = (cred_file.stat().st_mode & 0o077) == 0
+                except OSError:
+                    secure = False
+                psk = {
+                    "present": True,
+                    "mode": "systemd-creds",
+                    "secure": secure,
+                }
+            else:
+                psk = {"present": False, "mode": "-", "secure": False}
+        else:
+            psk = _secret_status(strong.psk_file)
         applied = self._config_path().exists()
         return {
             "enabled": cfg.enabled,

@@ -535,14 +535,25 @@ def _check_strongswan(config: Config) -> list[Check]:
     errors: list[str] = []
     if strong.private_key_file:
         _check_secret_file(errors, "strongswan private key", strong.private_key_file)
-    if strong.psk_file:
+    if strong.psk_credential:
+        cred_file = (
+            Path("/etc/credstore.encrypted") / f"{strong.psk_credential}.cred"
+        )
+        if not cred_file.is_file():
+            errors.append(
+                f"sealed PSK credential {strong.psk_credential} is missing "
+                f"({cred_file})"
+            )
+    elif strong.psk_file:
         _check_secret_file(errors, "strongswan PSK", strong.psk_file)
     checks.append(
         Check(
             "vpn secrets",
             "FAIL" if errors else "PASS",
-            "; ".join(errors) if errors else "path-only secrets, 0600, regular files",
-            "fix strongSwan secret file permissions/ownership",
+            "; ".join(errors)
+            if errors
+            else "path-only 0600 secrets or a sealed systemd-creds credential",
+            "fix strongSwan secret file permissions/ownership or re-seal the PSK",
         )
     )
 

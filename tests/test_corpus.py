@@ -5,18 +5,18 @@ import importlib.util
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-EVAL_PATH = ROOT / "research" / "corpus" / "evaluate.py"
+EVAL_PATH = ROOT / "tests" / "corpus" / "evaluate.py"
 
 
 def _load_eval():
-    spec = importlib.util.spec_from_file_location("wyrm_research_eval", EVAL_PATH)
+    spec = importlib.util.spec_from_file_location("wyrm_corpus_eval", EVAL_PATH)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-def test_research_aggregate_per_label():
+def test_corpus_aggregate_per_label():
     ev = _load_eval()
     cases = [
         {
@@ -63,7 +63,7 @@ def test_research_aggregate_per_label():
     }
 
 
-def test_research_hash_check(tmp_path):
+def test_corpus_hash_check(tmp_path):
     ev = _load_eval()
     pcap = tmp_path / "case.pcap"
     pcap.write_bytes(b"pcap")

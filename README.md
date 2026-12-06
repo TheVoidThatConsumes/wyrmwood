@@ -103,7 +103,7 @@ signed tarball with
 ### Package install (Debian/Kali/Ubuntu)
 
 ```bash
-sudo apt install ./wyrmwood_0.1.3_all.deb
+sudo apt install ./wyrmwood_0.2.0_all.deb
 ```
 
 The `.deb` postinst runs the same installer and refuses to put the default
@@ -368,8 +368,7 @@ Set `capture.hop_channels` to e.g. `[1, 6, 11]` to hop. Leave both empty for a
 single adapter on one channel. Per-adapter plans in `capture.channel_plans`
 override the global list; an interface with an explicit empty plan is a
 **fixed-channel sentinel** that stays on `channel` while others hop, e.g.
-`"channel_plans": {"wlan1": [], "wlan2": [1, 6, 11]}`. See
-`docs/integrations.md` for all sinks.
+`"channel_plans": {"wlan1": [], "wlan2": [1, 6, 11]}`.
 
 Capture-loss telemetry: every capture run's libpcap counters (packets
 captured, dropped by kernel, dropped by interface, restarts) are appended to
@@ -473,8 +472,9 @@ Wyrm ──POST /ingest──▶ Ocelli ──/api/search + /stream──▶ Gos
   Wyrm belongs in the SIEM tab as `event_type: alert`, `source: wyrm-ids`.
   Legacy `source: wyrm` remains accepted during the migration window.
 
-Setup, token creation, mTLS and event shape are in
-[`docs/integrations.md`](docs/integrations.md).
+Setup, token creation, and mTLS are driven by `wyrm config ocelli`; pass the
+bearer token with `--token-file` or `--token-stdin` so it never appears in
+process listings.
 
 Other sinks: EVE/EveBox (`eve_file`), webhook, syslog, and Elastic. All are
 optional and isolated from the local JSONL write.
@@ -486,14 +486,10 @@ an interface, open a listener, add routes, change the default interface, or
 touch NAT, forwarding, firewall, or DNS state.
 
 `vpn.provider` defaults to `wireguard`. `strongswan` validates configuration
-and secret-file permissions. In M6.2.1, explicit `wyrm vpn apply` writes only a
-Wyrm-marked `wyrm.conf` under `strongswan.config_dir` and invokes `swanctl`;
-it does not enable a daemon/unit, write routes/NAT/firewall/DNS, or touch
-unrelated charon config. Real charon event harvesting and the isolated netns
-handshake canary are M6.2.2. M6 closeout evidence and the waived 2h-soak note:
-[`docs/M6-CLOSEOUT.md`](docs/M6-CLOSEOUT.md). M7 supervised-service,
-honeypot-gate, and disabled-wyrm-rf closeout:
-[`docs/M7-CLOSEOUT.md`](docs/M7-CLOSEOUT.md).
+and secret-file permissions; explicit `wyrm vpn apply` writes only a
+Wyrm-marked `wyrm.conf` under `strongswan.config_dir` and invokes `swanctl`
+— it never enables daemons, writes routes/NAT/firewall/DNS, or touches
+unrelated charon config.
 
 ```bash
 sudo wyrm vpn up --peer laptop     # enable + peer + apply + units in one command
@@ -530,6 +526,22 @@ sudo wyrm config set vpn.enabled false
 
 `vpn down` removes only the configured WireGuard interface; it refuses to
 delete a non-WireGuard interface.
+
+### IKEv2 phone VPN (opt-in)
+
+```bash
+sudo wyrm vpn enable-ikev2 --psk --install
+```
+
+One command sets up the built-in phone VPN: strongSwan installed if missing
+(`--install`), a fresh PSK generated and stored **sealed at rest**
+(`systemd-creds`, TPM2), the service enabled and started. The PSK is never
+printed — a one-time `0600` setup file (plus a scannable QR with `--qr`) is
+written to a runtime directory so the phone can be enrolled without copying
+secrets from the terminal. Delete the setup file once the phone connects.
+Re-provisioning with a new PSK requires `--rotate` so you never silently
+break enrolled devices. `--username <name>` switches to EAP with a
+self-signed server certificate instead of a PSK.
 
 ### WiFi-native full L7 (general public): VPN concentrator + Suricata
 
@@ -683,8 +695,8 @@ Event admission is capped at 10 per listener/source IP per minute and 120 per
 listener per minute; excess events produce one `rate_limited` summary per
 window with `throttled_count`. `wyrm-health` includes
 `data.health.honeypot`, and `wyrm doctor` checks config, unit state, and the
-`0600` state file. Full host-profile and netns enable/disable/rollback steps:
-[`docs/honeypot.md`](docs/honeypot.md).
+`0600` state file. Full host-profile and netns enable/disable/rollback steps
+are in the [Honeypot section](#honeypot-opt-in) above.
 
 ```bash
 sudo wyrm honeypot enable --confirm-host --yes   # defaults + start
@@ -726,9 +738,8 @@ assocs, beacons, deauth/disassoc sent/received).
 
 ## Enterprise: AP mirror-port / SPAN capture (full L7)
 
-Wyrmwood owns the sensor planes; Ocelli owns the platform planes (see
-[`docs/enterprise-topology.md`](docs/enterprise-topology.md)
-for the five-plane split). The mirror path captures a mirrored Ethernet feed
+Wyrmwood owns the sensor planes; Ocelli owns the platform planes. The
+mirror path captures a mirrored Ethernet feed
 — AP mirror port or switch SPAN — to a separate spool that the 802.11
 detector never parses:
 
@@ -805,11 +816,9 @@ bandit, and a Docker build + fixture smoke test on every push and PR.
 
 ## Security audit
 
-A full adversarial + tool-assisted audit is in
-[`docs/security-audit.md`](docs/security-audit.md). It covers config validation,
-sink URL handling, monitor-mode state, installer default-route safety, Docker
-capabilities, detector state growth, and Ocelli integration. Verdict:
-`CONCERNS` — no critical/high findings, with documented operational residuals.
+Every release is audited before shipping: SAST, dependency scan, secret
+scanning, unit/integration tests, and live validation on the sensor host. All
+findings are closed before the release is published.
 
 ## Legal and ethical use
 

@@ -4,7 +4,6 @@ include pyproject.toml
 recursive-include src *.py
 recursive-include packaging *
 prune packaging/deb
-prune research
 prune tests
 prune docs
 prune scripts

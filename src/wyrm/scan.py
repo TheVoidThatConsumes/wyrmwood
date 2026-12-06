@@ -168,8 +168,10 @@ def deliver(alerts: list[Alert], config) -> dict[str, int]:
                 [ocelli_event(alert, host, source=source) for alert in alerts], config
             )
             results["ocelli_queued"] = queued
-            for _ in range(20):
-                if not outbox.run_once(config, force=True):
+            # Respect the outbox retry backoff: newly queued rows are due
+            # immediately, failed rows stay pending for the next pass.
+            for _ in range(5):
+                if not outbox.run_once(config, force=False):
                     break
         finally:
             outbox.close()

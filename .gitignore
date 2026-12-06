@@ -11,4 +11,4 @@ dist/
 *.jsonl
 eve.json
 !tests/fixtures/*.pcap
-!research/corpus/tier1/pcaps/*.pcap
+!tests/corpus/tier1/pcaps/*.pcap

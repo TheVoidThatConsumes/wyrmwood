@@ -177,7 +177,13 @@ chmod 0640 "$CONFIG"
 "$VENV/bin/wyrm" upgrade --config "$CONFIG" >/tmp/wyrm-upgrade.json
 # Optional one-shot wiring: Ocelli sink + stable sensor identity.
 if [ -n "$OCELLI_URL" ] && [ -n "$OCELLI_TOKEN" ]; then
-  OCELLI_ARGS=(--url "$OCELLI_URL" --token "$OCELLI_TOKEN")
+  # The bearer token never goes through argv: write it to a 0600 temp file
+  # and hand the path to `config ocelli` (process listings/history safe).
+  TMP_TOKEN="$(mktemp /tmp/wyrm-ocelli-token.XXXXXX)"
+  trap 'rm -f "${TMP_TOKEN:-}"' EXIT
+  printf '%s\n' "$OCELLI_TOKEN" > "$TMP_TOKEN"
+  chmod 0600 "$TMP_TOKEN"
+  OCELLI_ARGS=(--url "$OCELLI_URL" --token-file "$TMP_TOKEN")
   if [ -n "$OCELLI_HOST" ]; then
     OCELLI_ARGS+=(--host "$OCELLI_HOST")
   fi

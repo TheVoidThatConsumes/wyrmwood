@@ -22,7 +22,7 @@ jobs:
       - run: pip install -e ".[test]"
       - run: pytest -q
       - run: python scripts/attack-suite.py --json /tmp/wyrm-attack-scorecard.json
-      - run: python research/corpus/evaluate.py --split test --json /tmp/wyrm-tier1-scorecard.json --fail-on-failures
+      - run: python tests/corpus/evaluate.py --split test --json /tmp/wyrm-tier1-scorecard.json --fail-on-failures
 
   platform:
     runs-on: ${{ matrix.os }}

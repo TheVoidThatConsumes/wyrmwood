@@ -252,6 +252,9 @@ class StrongSwanConfig:
     ca_file: str | None = None
     private_key_file: str | None = None
     psk_file: str | None = None
+    # Sealed at rest via systemd-creds; the credential name is resolved at
+    # apply time from $CREDENTIALS_DIRECTORY (see vpn.py).
+    psk_credential: str | None = None
     ike_proposal: str = "aes256-sha256-modp2048"
     esp_proposal: str = "aes256-sha256-modp2048"
     # Road-warrior mode for phones WITHOUT an app: EAP-MSCHAPv2 with a
@@ -894,7 +897,7 @@ class Config:
                     )
             if vpn.enabled:
                 psk_road_warrior = bool(
-                    strong.psk_file
+                    (strong.psk_file or strong.psk_credential)
                     and not strong.private_key_file
                     and not strong.certificate_file
                     and not strong.remote_gateway
@@ -944,8 +947,24 @@ class Config:
                             "vpn.strongswan.local_ts and remote_ts are required when enabled",
                         )
                     check(
-                        bool(strong.private_key_file) ^ bool(strong.psk_file),
-                        "vpn.strongswan requires exactly one of private_key_file or psk_file",
+                        bool(strong.private_key_file)
+                        ^ bool(strong.psk_file or strong.psk_credential),
+                        "vpn.strongswan requires exactly one of "
+                        "private_key_file or psk_file/psk_credential",
+                    )
+                    check(
+                        strong.psk_credential is None
+                        or (
+                            isinstance(strong.psk_credential, str)
+                            and bool(
+                                re.fullmatch(
+                                    r"[A-Za-z0-9_.-]{1,64}",
+                                    strong.psk_credential,
+                                )
+                            )
+                        ),
+                        "vpn.strongswan.psk_credential must be a short "
+                        "credential name or null",
                     )
                 if strong.private_key_file:
                     _check_secret_file(

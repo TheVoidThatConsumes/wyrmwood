@@ -27,6 +27,14 @@ def append_jsonl(rows: Iterable[dict], path: str | os.PathLike[str]) -> int:
     try:
         if fcntl is not None:
             fcntl.flock(fd, fcntl.LOCK_EX)
+        elif os.name == "nt":
+            try:
+                import msvcrt
+
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            except (ImportError, OSError):
+                pass
         with os.fdopen(fd, "a", encoding="utf-8", closefd=False) as fh:
             for row in rows:
                 fh.write(json.dumps(row, separators=(",", ":"), sort_keys=True) + "\n")
@@ -35,6 +43,14 @@ def append_jsonl(rows: Iterable[dict], path: str | os.PathLike[str]) -> int:
     finally:
         if fcntl is not None:
             fcntl.flock(fd, fcntl.LOCK_UN)
+        elif os.name == "nt":
+            try:
+                import msvcrt
+
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            except Exception:
+                pass
         os.close(fd)
     return len(rows)
 
