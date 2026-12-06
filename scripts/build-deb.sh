@@ -45,7 +45,8 @@ Version: $VERSION
 Section: net
 Priority: optional
 Architecture: all
-Depends: python3, python3-venv, python3-pip, tcpdump, iw, wireless-regdb, libpcap0.8
+Depends: python3, python3-venv, python3-pip, tcpdump, iw, wireless-regdb, libpcap0.8, wireguard-tools
+Recommends: tshark
 Maintainer: Wyrmwood contributors
 Description: 802.11 wireless intrusion detection sensor
  A small, installable 802.11 intrusion detection sensor for Linux:
@@ -58,9 +59,11 @@ cat > "$STAGE/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
 # Never allow the default uplink to be taken into monitor mode implicitly.
-if ! bash /opt/wyrm/wyrm-src/packaging/install.sh; then
+# The deb's Depends already installed the system packages; skipping them here
+# avoids fighting dpkg for the frontend lock while postinst is still running.
+if ! bash /opt/wyrm/wyrm-src/packaging/install.sh --skip-packages; then
   echo "wyrmwood: setup incomplete; use a dedicated monitor adapter and run:"
-  echo "          sudo /opt/wyrm/wyrm-src/packaging/install.sh --interface wlan1"
+  echo "          sudo /opt/wyrm/wyrm-src/packaging/install.sh --skip-packages --interface wlan1"
   exit 1
 fi
 EOF

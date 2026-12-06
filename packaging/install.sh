@@ -12,6 +12,9 @@ ALLOW_DEFAULT=0
 WITH_LIVE_TEST="${WYRM_LIVE_TEST:-0}"
 # Built-in phone VPN (IKEv2/EAP): install strongSwan when asked.
 WITH_IKEV2="${WYRM_IKEV2:-0}"
+# The .deb postinst already holds the dpkg lock; never run apt/dnf/pacman from
+# there. The deb's Depends field supplies the required system packages.
+SKIP_PACKAGES="${WYRM_SKIP_PACKAGES:-0}"
 # The supervisor (wyrmd) is the default service model; --legacy-units opts
 # into the old split capture/detector/outbox model instead.
 LEGACY_UNITS=0
@@ -29,13 +32,14 @@ while [ "$#" -gt 0 ]; do
     --allow-default-interface) ALLOW_DEFAULT=1; shift ;;
     --with-live-test) WITH_LIVE_TEST=1; shift ;;
     --with-ikev2) WITH_IKEV2=1; shift ;;
+    --skip-packages) SKIP_PACKAGES=1; shift ;;
     --legacy-units) LEGACY_UNITS=1; shift ;;
     --ocelli-url) OCELLI_URL="${2:?missing value}"; shift 2 ;;
     --ocelli-token) OCELLI_TOKEN="${2:?missing value}"; shift 2 ;;
     --ocelli-host) OCELLI_HOST="${2:?missing value}"; shift 2 ;;
     --sensor-id) SENSOR_ID="${2:?missing value}"; shift 2 ;;
     -h|--help)
-      echo "usage: sudo $0 [--interface wlan1] [--channel 6] [--allow-default-interface] [--with-live-test] [--with-ikev2] [--legacy-units] [--ocelli-url URL] [--ocelli-token TOKEN] [--ocelli-host HOST] [--sensor-id NAME]"
+      echo "usage: sudo $0 [--interface wlan1] [--channel 6] [--allow-default-interface] [--with-live-test] [--with-ikev2] [--skip-packages] [--legacy-units] [--ocelli-url URL] [--ocelli-token TOKEN] [--ocelli-host HOST] [--sensor-id NAME]"
       exit 0
       ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -61,7 +65,10 @@ VENV="/opt/wyrm/venv"
 CONFIG="/etc/wyrm/config.json"
 
 echo "[1/7] installing system packages"
-if command -v apt-get >/dev/null 2>&1; then
+if [ "$SKIP_PACKAGES" -eq 1 ]; then
+  echo "  skipped (deb dependencies already installed)"
+else
+  if command -v apt-get >/dev/null 2>&1; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -y
   apt-get install -y python3 python3-venv python3-pip tcpdump iw wireless-regdb libpcap0.8 wireguard-tools
@@ -93,6 +100,7 @@ elif command -v pacman >/dev/null 2>&1; then
 else
   echo "wyrm: unsupported distro; install python3, tcpdump, iw and scapy manually" >&2
   exit 1
+  fi
 fi
 
 if ! command -v systemctl >/dev/null 2>&1; then
