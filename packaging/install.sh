@@ -154,6 +154,9 @@ python3 -m venv "$VENV"
 echo "[4/7] writing config"
 if [ ! -f "$CONFIG" ]; then
   "$VENV/bin/wyrm" init --interface "$IFACE" --channel "$CHANNEL" --output "$CONFIG"
+  # A fresh sensor should follow the active uplink rather than sit on the
+  # installer's placeholder channel.
+  "$VENV/bin/wyrm" --config "$CONFIG" config set capture.follow_uplink true >/dev/null
 else
   echo "  keeping existing $CONFIG"
 fi
@@ -233,8 +236,7 @@ Wyrm installed.
 Next:
   1. sudo wyrm doctor
   2. sudo wyrm status
-  3. Test against your own AP:
-       sudo wyrm test --bssid <YOUR-AP-BSSID> --i-own-this-ap
+  3. sudo wyrm report --since 24h --format markdown
 
 Config:   $CONFIG
 Spool:    /var/lib/wyrm/spool

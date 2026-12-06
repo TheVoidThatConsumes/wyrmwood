@@ -1,0 +1,14 @@
+include README.md
+include LICENSE
+include pyproject.toml
+recursive-include src *.py
+recursive-include packaging *
+prune packaging/deb
+prune research
+prune tests
+prune docs
+prune scripts
+prune build
+prune dist
+global-exclude *.pyc
+global-exclude __pycache__

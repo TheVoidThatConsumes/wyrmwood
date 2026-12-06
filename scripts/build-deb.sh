@@ -2,9 +2,9 @@
 # Build a Wyrmwood .deb (wraps packaging/install.sh in postinst).
 #
 # A convenience package for Debian/Kali/Ubuntu: installing it runs the
-# installer with --allow-default-interface (the operator still chooses the
-# interface/channel via the installer flags or edits /etc/wyrm/config.json).
-# Airtight deployments should prefer signed releases + deploy-host.sh.
+# installer, which refuses to take the default uplink into monitor mode.
+# Use --interface only when the automatic choice needs help. Airtight
+# deployments should prefer signed releases + deploy-host.sh.
 set -euo pipefail
 
 SRC_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -24,7 +24,18 @@ STAGE="$(mktemp -d /tmp/wyrm-deb.XXXXXX)"
 trap 'rm -rf "$STAGE"' EXIT
 
 mkdir -p "$STAGE/opt/wyrm/wyrm-src" "$STAGE/DEBIAN"
-git -C "$SRC_REPO" archive --format=tar HEAD | tar -x -C "$STAGE/opt/wyrm/wyrm-src"
+# Product payload only: never ship research/, tests/, docs/, scripts/, or
+# build artifacts inside the .deb.
+git -C "$SRC_REPO" archive --format=tar HEAD -- \
+  pyproject.toml README.md LICENSE packaging src \
+  | tar -x -C "$STAGE/opt/wyrm/wyrm-src"
+rm -rf "$STAGE/opt/wyrm/wyrm-src/packaging/deb"
+for forbidden in research tests docs scripts build dist; do
+  if [ -e "$STAGE/opt/wyrm/wyrm-src/$forbidden" ]; then
+    echo "build-deb: refusing to package $forbidden" >&2
+    exit 1
+  fi
+done
 
 cat > "$STAGE/DEBIAN/control" <<EOF
 Package: wyrmwood
@@ -44,15 +55,34 @@ EOF
 cat > "$STAGE/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
-bash /opt/wyrm/wyrm-src/packaging/install.sh --allow-default-interface || true
+# Never allow the default uplink to be taken into monitor mode implicitly.
+if ! bash /opt/wyrm/wyrm-src/packaging/install.sh; then
+  echo "wyrmwood: setup incomplete; use a dedicated monitor adapter and run:"
+  echo "          sudo /opt/wyrm/wyrm-src/packaging/install.sh --interface wlan1"
+  exit 1
+fi
 EOF
 chmod 0755 "$STAGE/DEBIAN/postinst"
+
+cat > "$STAGE/DEBIAN/prerm" <<'EOF'
+#!/bin/sh
+set -e
+if [ -x /opt/wyrm/wyrm-src/packaging/uninstall.sh ]; then
+  if [ "$1" = "purge" ]; then
+    bash /opt/wyrm/wyrm-src/packaging/uninstall.sh --purge || true
+  else
+    bash /opt/wyrm/wyrm-src/packaging/uninstall.sh || true
+  fi
+fi
+exit 0
+EOF
+chmod 0755 "$STAGE/DEBIAN/prerm"
 
 mkdir -p "$DIST"
 OUT="$DIST/wyrmwood_${VERSION}_all.deb"
 dpkg-deb --build "$STAGE" "$OUT"
 cat <<EOF
 deb: $OUT
-install: sudo dpkg -i $OUT
-  (then edit /etc/wyrm/config.json for your interface/channel/Ocelli)
+install: sudo apt install "$OUT"
+  (the installer picks wlan1 by default; pass --interface if needed)
 EOF

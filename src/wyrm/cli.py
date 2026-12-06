@@ -498,6 +498,20 @@ def cmd_status(args) -> int:
     data = status(config)
     if args.json:
         print(json.dumps(data, indent=2, default=str))
+        return 0
+    from .health import collect_health
+    from .ui import ansi_enabled, render_dashboard
+
+    if ansi_enabled():
+        health = collect_health(config)
+        print(
+            render_dashboard(
+                data,
+                health,
+                version=__version__,
+                host=socket.gethostname(),
+            )
+        )
     else:
         print(format_status(data))
     return 0

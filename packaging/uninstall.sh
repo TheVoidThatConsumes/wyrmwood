@@ -41,11 +41,14 @@ done
 rm -f /usr/local/bin/wyrm
 rm -f /etc/NetworkManager/conf.d/99-wyrm.conf
 rm -f /etc/logrotate.d/wyrm
+rm -f /etc/sysctl.d/99-wyrm-capture.conf
+rm -rf /opt/wyrm
 systemctl reload NetworkManager 2>/dev/null || true
 systemctl daemon-reload
+sysctl --system >/dev/null 2>&1 || true
 
 if [ "$PURGE" -eq 1 ]; then
-  rm -rf /opt/wyrm /etc/wyrm /var/lib/wyrm /var/log/wyrm
+  rm -rf /etc/wyrm /var/lib/wyrm /var/log/wyrm
   if id wyrm >/dev/null 2>&1; then
     userdel wyrm 2>/dev/null || true
   fi
