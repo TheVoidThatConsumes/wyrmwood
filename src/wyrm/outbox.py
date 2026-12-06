@@ -5,7 +5,10 @@ network delivery, retry/backoff, and the accepted/duplicate/rejected state.
 """
 from __future__ import annotations
 
-import grp
+try:  # Windows has no grp module; SQLite side files stay caller-owned.
+    import grp
+except ImportError:  # pragma: no cover - exercised on Windows CI
+    grp = None
 import json
 import logging
 import os
@@ -114,7 +117,7 @@ class Outbox:
         created root-only during a CLI replay and block the worker.
         """
         gid = None
-        if os.geteuid() == 0:
+        if grp is not None and hasattr(os, "geteuid") and os.geteuid() == 0:
             try:
                 gid = grp.getgrnam("wyrm").gr_gid
             except KeyError:

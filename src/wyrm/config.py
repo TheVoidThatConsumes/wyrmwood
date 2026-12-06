@@ -3,7 +3,10 @@ from __future__ import annotations
 import ipaddress
 import json
 import os
-import pwd
+try:  # Windows has no pwd module; secret ownership falls back to the caller.
+    import pwd
+except ImportError:  # pragma: no cover - exercised on Windows CI
+    pwd = None
 import re
 import stat
 from dataclasses import asdict, dataclass, field, fields
@@ -11,7 +14,14 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-DEFAULT_CONFIG_PATH = "/etc/wyrm/config.json"
+from .platform import paths as platform_paths
+
+DEFAULT_CONFIG_PATH = str(platform_paths.config_path())
+DEFAULT_SPOOL_DIR = str(platform_paths.spool_dir())
+DEFAULT_ALERT_FILE = str(platform_paths.alert_file())
+DEFAULT_STATE_DIR = str(platform_paths.state_dir())
+DEFAULT_LOG_DIR = str(platform_paths.log_dir())
+DEFAULT_MIRROR_SPOOL_DIR = str(platform_paths.mirror_spool_dir())
 CONFIG_SCHEMA_VERSION = 1
 _IFACE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,32}$")
 
@@ -42,11 +52,12 @@ def _is_host_port(value: Any) -> bool:
 
 
 def _allowed_secret_owner(uid: int) -> bool:
-    allowed = {0, os.geteuid()}
-    try:
-        allowed.add(pwd.getpwnam("wyrm").pw_uid)
-    except KeyError:
-        pass
+    allowed = {0, os.geteuid() if hasattr(os, "geteuid") else 0}
+    if pwd is not None:
+        try:
+            allowed.add(pwd.getpwnam("wyrm").pw_uid)
+        except KeyError:
+            pass
     return uid in allowed
 
 
@@ -329,7 +340,7 @@ class MirrorConfig:
 
     enabled: bool = False
     interface: str = ""
-    spool_dir: str = "/var/lib/wyrm/mirror"
+    spool_dir: str = DEFAULT_MIRROR_SPOOL_DIR
     rotate_seconds: int = 300
     settle_seconds: int = 8
     snaplen: int = 0
@@ -340,10 +351,10 @@ class Config:
     schema_version: int = CONFIG_SCHEMA_VERSION
     interface: str = "wlan1"
     channel: int | None = 6
-    spool_dir: str = "/var/lib/wyrm/spool"
-    alert_file: str = "/var/lib/wyrm/alerts/alerts.jsonl"
-    state_dir: str = "/var/lib/wyrm/state"
-    log_dir: str = "/var/log/wyrm"
+    spool_dir: str = DEFAULT_SPOOL_DIR
+    alert_file: str = DEFAULT_ALERT_FILE
+    state_dir: str = DEFAULT_STATE_DIR
+    log_dir: str = DEFAULT_LOG_DIR
     capture: CaptureConfig = field(default_factory=CaptureConfig)
     detection: DetectionConfig = field(default_factory=DetectionConfig)
     rf: RFConfig = field(default_factory=RFConfig)
@@ -1197,7 +1208,7 @@ class Config:
             raise
         if existing is not None:
             os.chmod(tmp, stat.S_IMODE(existing.st_mode))
-            if os.geteuid() == 0:
+            if hasattr(os, "geteuid") and os.geteuid() == 0:
                 try:
                     os.chown(tmp, existing.st_uid, existing.st_gid)
                 except PermissionError:

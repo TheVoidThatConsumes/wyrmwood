@@ -1,0 +1,11 @@
+<service>
+  <id>wyrm-scan</id>
+  <name>Wyrm scan sensor</name>
+  <description>Wyrm base-mode 802.11 scan and rogue/evil-twin checks</description>
+  <executable>%BASE%\..\Scripts\wyrm.exe</executable>
+  <arguments>scan --loop --interval 60</arguments>
+  <workingdirectory>%BASE%</workingdirectory>
+  <log mode="roll"></log>
+  <onfailure action="restart" delay="10 sec"/>
+  <stoptimeout>15 sec</stoptimeout>
+</service>

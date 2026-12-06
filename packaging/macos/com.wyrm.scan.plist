@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.wyrm.scan</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/wyrm</string>
+    <string>scan</string>
+    <string>--loop</string>
+    <string>--interval</string>
+    <string>60</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardOutPath</key>
+  <string>/Library/Logs/Wyrm/scan.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Library/Logs/Wyrm/scan.err</string>
+</dict>
+</plist>

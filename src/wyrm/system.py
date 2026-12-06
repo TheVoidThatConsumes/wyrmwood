@@ -94,6 +94,13 @@ def ensure_monitor(config: Config) -> int:
         print(f"wyrm: {iface} already in monitor mode (channel {current_channel or '?'})")
         return 0
 
+    if os.name == "nt":
+        print(
+            "wyrm: native monitor mode is not available on Windows; "
+            "use `wyrm scan` or a supported Npcap adapter."
+        )
+        return 1
+
     if os.geteuid() != 0 and not has_cap_net_admin():
         print(
             "wyrm: CAP_NET_ADMIN (or root) is required to change monitor mode. "

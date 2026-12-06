@@ -15,6 +15,13 @@ def which(name: str) -> str | None:
 
 
 def is_root() -> bool:
+    if os.name == "nt":  # Windows: administrator token check
+        try:
+            import ctypes
+
+            return bool(ctypes.windll.shell32.IsUserAnAdmin())
+        except Exception:
+            return False
     return os.geteuid() == 0
 
 

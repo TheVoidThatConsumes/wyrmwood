@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-import fcntl
+try:  # Windows has no fcntl; local JSONL is still append-only.
+    import fcntl
+except ImportError:  # pragma: no cover - exercised on Windows CI
+    fcntl = None
 import json
 import os
 from datetime import datetime, timedelta, timezone
@@ -22,14 +25,16 @@ def append_jsonl(rows: Iterable[dict], path: str | os.PathLike[str]) -> int:
     p.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(p, os.O_APPEND | os.O_CREAT | os.O_WRONLY, 0o640)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        if fcntl is not None:
+            fcntl.flock(fd, fcntl.LOCK_EX)
         with os.fdopen(fd, "a", encoding="utf-8", closefd=False) as fh:
             for row in rows:
                 fh.write(json.dumps(row, separators=(",", ":"), sort_keys=True) + "\n")
             fh.flush()
             os.fsync(fd)
     finally:
-        fcntl.flock(fd, fcntl.LOCK_UN)
+        if fcntl is not None:
+            fcntl.flock(fd, fcntl.LOCK_UN)
         os.close(fd)
     return len(rows)
 

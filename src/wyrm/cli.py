@@ -167,6 +167,16 @@ def build_parser() -> argparse.ArgumentParser:
     _add_config(hemit)
     hemit.add_argument("--json", action="store_true")
 
+    p = sub.add_parser("capabilities", help="report platform capture/scan capability")
+    p.add_argument("--json", action="store_true")
+
+    p = sub.add_parser("scan", help="scan-only AP inventory and rogue/evil-twin checks")
+    _add_config(p)
+    p.add_argument("--interface", default=None)
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--loop", action="store_true")
+    p.add_argument("--interval", type=float, default=60.0)
+
     p = sub.add_parser("vpn", help="manage the optional WireGuard VPN (disabled by default)")
     _add_config(p)
     vsub = p.add_subparsers(dest="action", required=True)
@@ -382,12 +392,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _load(args) -> Config:
-    return Config.load(args.config)
+    return Config.load(getattr(args, "config", DEFAULT_CONFIG_PATH))
 
 
 def _load_or_default(args) -> Config:
     try:
-        return Config.load(args.config)
+        return Config.load(getattr(args, "config", DEFAULT_CONFIG_PATH))
     except FileNotFoundError:
         return Config()
 
@@ -437,6 +447,38 @@ def cmd_init(args) -> int:
 
 
 def cmd_doctor(args) -> int:
+    if sys.platform != "linux":
+        from .doctor import Check
+        from .platform import probe
+
+        cap = probe()
+        config_path = getattr(args, "config", DEFAULT_CONFIG_PATH)
+        checks = [
+            Check("platform", "PASS", f"{cap.os_name} ({cap.tier})"),
+            Check(
+                "scan",
+                "PASS" if cap.scan_mode else "FAIL",
+                "OS WLAN scan is available" if cap.scan_mode else "no scan backend",
+                "install iw / use a supported adapter" if not cap.scan_mode else "",
+            ),
+            Check(
+                "capture",
+                "PASS" if cap.monitor_mode else "WARN",
+                f"backend={cap.capture_backend}",
+                "full monitor needs a supported adapter; base mode is scan-only",
+            ),
+            Check(
+                "config",
+                "PASS" if Path(config_path).exists() else "WARN",
+                config_path,
+                "run `wyrm init` to write a config",
+            ),
+        ]
+        if args.json:
+            print(json.dumps([c.__dict__ for c in checks], indent=2))
+        else:
+            print(format_checks(checks))
+        return 1 if any(c.status == "FAIL" for c in checks) else 0
     config = _load(args)
     checks = run_doctor(config, args.config)
     if args.json:
@@ -444,6 +486,64 @@ def cmd_doctor(args) -> int:
     else:
         print(format_checks(checks))
     return 1 if any(c.status == "FAIL" for c in checks) else 0
+
+
+def cmd_capabilities(args) -> int:
+    from .platform import probe
+
+    cap = probe()
+    if args.json:
+        print(json.dumps(cap.to_dict(), indent=2, sort_keys=True))
+        return 0
+    print(f"os:        {cap.os_name}")
+    print(f"adapter:   {cap.adapter or '-'} ({cap.adapter_type or '-'})")
+    print(f"tier:      {cap.tier}")
+    print(f"monitor:   {'yes' if cap.monitor_mode else 'no'}")
+    print(f"scan:      {'yes' if cap.scan_mode else 'no'}")
+    print(f"capture:   {cap.capture_backend}")
+    print(f"service:   {cap.service_manager}")
+    for note in cap.notes:
+        print(f"note:      {note}")
+    for adapter in cap.supported_adapters:
+        print(f"adapter:   {adapter}")
+    return 0
+
+
+def cmd_scan(args) -> int:
+    from .platform import ScanError
+    from .scan import deliver, format_text, scan_once
+
+    config = _load_or_default(args)
+    seen: dict[tuple[str, str | None, str | None], float] = {}
+    cooldown = 3600.0
+    while True:
+        try:
+            result = scan_once(config, interface=args.interface)
+        except ScanError as exc:
+            print(f"wyrm: {exc}", file=sys.stderr)
+            return 2
+
+        now = time.monotonic()
+        fresh = []
+        for alert in result.alerts:
+            key = (alert.type, alert.bssid, alert.ssid)
+            if now - seen.get(key, -cooldown) < cooldown:
+                continue
+            seen[key] = now
+            fresh.append(alert)
+        result.alerts = fresh
+
+        if args.json:
+            print(json.dumps(result.to_dict(), indent=2, sort_keys=True, default=str))
+        else:
+            print(format_text(result))
+        if fresh:
+            delivered = deliver(fresh, config)
+            if not args.json:
+                print(f"delivered: {delivered}")
+        if not args.loop:
+            return 0
+        time.sleep(max(5.0, args.interval))
 
 
 def cmd_detect(args) -> int:
@@ -494,6 +594,24 @@ def cmd_report(args) -> int:
 
 
 def cmd_status(args) -> int:
+    if sys.platform != "linux":
+        from .platform import probe
+
+        cap = probe()
+        if args.json:
+            print(
+                json.dumps(
+                    {"version": __version__, "platform": cap.to_dict(), "mode": "base"},
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+            return 0
+        print(f"wyrm {__version__} — base mode on {cap.os_name}")
+        print(f"adapter: {cap.adapter or '-'}  tier: {cap.tier}")
+        print(f"monitor: {'yes' if cap.monitor_mode else 'no'}  scan: {'yes' if cap.scan_mode else 'no'}")
+        print("next: wyrm capabilities  /  wyrm scan --once --json")
+        return 0
     config = _load(args)
     data = status(config)
     if args.json:
@@ -1647,10 +1765,32 @@ def cmd_test(args) -> int:
 
 
 def dispatch(args) -> int:
+    if sys.platform != "linux" and args.command in {
+        "ensure-monitor",
+        "capture",
+        "watchdog",
+        "start",
+        "stop",
+        "restart",
+        "vpn",
+        "honeypot",
+        "mirror",
+        "location",
+    }:
+        print(
+            "wyrm: this command needs the Linux sensor; use `wyrm scan` / "
+            "`wyrm capabilities` locally or point the console at a remote sensor.",
+            file=sys.stderr,
+        )
+        return 2
     if args.command == "init":
         return cmd_init(args)
     if args.command == "doctor":
         return cmd_doctor(args)
+    if args.command == "capabilities":
+        return cmd_capabilities(args)
+    if args.command == "scan":
+        return cmd_scan(args)
     if args.command == "ensure-monitor":
         return ensure_monitor(_load(args))
     if args.command == "capture":

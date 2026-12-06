@@ -155,6 +155,22 @@ read-only root filesystem. Edit `packaging/config.example.json` first; the
 example uses `wlan1` and `/var/lib/wyrm`. If your adapter needs USB
 passthrough, add a `devices:` entry.
 
+## Platforms
+
+- **Linux** — full sensor: monitor-mode capture and all frame-level detections.
+- **Windows** — base scan mode: AP inventory, rogue AP/evil-twin checks, alerts,
+  reports, and Ocelli delivery. Full monitor mode is adapter/driver-dependent
+  and requires Npcap with raw 802.11 support, `tshark`, and a tested adapter.
+- **macOS** — base scan mode on the built-in Wi-Fi. Full monitor mode requires a
+  tested USB adapter with a BPF monitor driver; Apple Silicon built-in Wi-Fi is
+  scan-only. Base mode is the supported cross-platform path in this release.
+
+`wyrm capabilities` reports the active tier, adapter, capture backend, and the
+exact missing piece. `wyrm scan --once` gives the cross-platform base check;
+`wyrm scan --loop --interval 60` runs it continuously. Packaging templates for a
+Windows service and a macOS launchd job are under `packaging/windows/` and
+`packaging/macos/`.
+
 ## Prove it works
 
 ### On a pcap (no hardware, no risk)
