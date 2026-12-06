@@ -27,6 +27,7 @@ class DeviceStore:
     def __init__(self, path: str | os.PathLike[str]) -> None:
         self.path = Path(path)
         self.devices: dict[str, dict] = {}
+        self._dirty = False
         self._load()
 
     def _load(self) -> None:
@@ -60,7 +61,15 @@ class DeviceStore:
             }
 
     def merge(self, observations: dict[str, dict], now: str) -> bool:
-        """Fold one pass's observations in. Returns True when anything changed."""
+        """Fold one pass's observations in.
+
+        Returns True only on a material inventory change: a new device, or a
+        changed SSID/channel/kind/PMF/beacon fingerprint/RSN digest. Volatile
+        telemetry (last_seen, counters, signal_mean_dbm) updates the store
+        without counting as a change, so inventory events are not re-emitted
+        every capture pass. Use ``store.dirty`` to decide whether a save is
+        needed.
+        """
         changed = False
         for mac, obs in observations.items():
             if not isinstance(mac, str) or not isinstance(obs, dict):
@@ -77,11 +86,14 @@ class DeviceStore:
                 }
                 self.devices[mac] = entry
                 changed = True
+                self._dirty = True
             before_ssids = set(entry["ssids"])
             before_channels = set(entry["channels"])
+            before_pmf = entry.get("pmf")
+            before_kind = entry.get("kind")
             before_fields = {
                 field: entry.get(field)
-                for field in ("beacon_fingerprint", "rsn_digest", "signal_mean_dbm")
+                for field in ("beacon_fingerprint", "rsn_digest")
             }
             entry["ssids"].update(str(s) for s in (obs.get("ssids") or []) if s)
             entry["channels"].update(int(c) for c in (obs.get("channels") or []))
@@ -89,24 +101,33 @@ class DeviceStore:
                 if field in obs:
                     entry[field] = obs[field]
             if "counters" in obs and isinstance(obs["counters"], dict):
-                before_counters = dict(entry.setdefault("counters", {}))
-                merged = entry["counters"]
+                merged = entry.setdefault("counters", {})
                 for key, value in obs["counters"].items():
                     if isinstance(value, int):
                         merged[str(key)] = int(merged.get(str(key), 0)) + int(value)
-                if merged != before_counters:
-                    changed = True
+                self._dirty = True
             if obs.get("pmf") is not None:
                 entry["pmf"] = bool(obs["pmf"])
             entry["kind"] = obs.get("kind") or entry["kind"]
-            entry["last_seen"] = now
+            if entry.get("last_seen") != now:
+                entry["last_seen"] = now
+                self._dirty = True
             if (
                 entry["ssids"] != before_ssids
                 or entry["channels"] != before_channels
+                or entry.get("pmf") != before_pmf
+                or entry.get("kind") != before_kind
                 or any(entry.get(f) != before_fields[f] for f in before_fields)
             ):
                 changed = True
+                self._dirty = True
         return changed
+
+    @property
+    def dirty(self) -> bool:
+        """True when the in-memory store has unsaved updates (including
+        volatile telemetry that does not count as an inventory change)."""
+        return self._dirty
 
     def prune(self, max_age_days: int, max_devices: int) -> int:
         """Drop devices unseen for max_age_days, then cap the store size."""
@@ -166,6 +187,7 @@ class DeviceStore:
                 os.fsync(fh.fileno())
             os.replace(tmp, self.path)
             os.chmod(self.path, 0o600)
+            self._dirty = False
         except Exception:
             try:
                 tmp.unlink()

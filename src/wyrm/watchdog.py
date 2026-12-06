@@ -107,11 +107,11 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
         if store is not None:
             try:
                 changed = store.merge(result["devices"], now_iso())
-                if changed:
+                if store.dirty:
                     store.save()
-                    if config.outputs.ocelli_url:
-                        device_events = build_device_events(
-                            config, macs=set(result["devices"]))
+                if changed and config.outputs.ocelli_url:
+                    device_events = build_device_events(
+                        config, macs=set(result["devices"]))
             except Exception:
                 LOG.exception("device store update failed for %s", pcap.name)
 

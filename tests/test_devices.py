@@ -138,9 +138,103 @@ def test_device_store_merges_counters(tmp_path):
         "2026-12-03T14:01:00Z",
     )
     store.save()
+    assert store.devices["aa:aa:aa:aa:aa:aa"]["counters"]["frames"] == 15
+    assert store.devices["aa:aa:aa:aa:aa:aa"]["counters"]["assocs"] == 3
     reloaded = DeviceStore(path)
     counters = reloaded.devices["aa:aa:aa:aa:aa:aa"]["counters"]
     assert counters == {"frames": 15, "assocs": 3, "deauths_rx": 1}
+
+
+def test_counters_are_not_a_material_change(tmp_path):
+    path = tmp_path / "state" / "devices.json"
+    store = DeviceStore(path)
+    obs = {"ssids": set(), "channels": set(), "pmf": None, "kind": "device"}
+    assert store.merge({"aa:aa:aa:aa:aa:aa": obs}, "2026-12-03T14:00:00Z")
+    store.save()
+    assert not store.dirty
+    changed = store.merge(
+        {
+            "aa:aa:aa:aa:aa:aa": {
+                **obs,
+                "counters": {"frames": 3},
+            }
+        },
+        "2026-12-03T14:01:00Z",
+    )
+    assert not changed  # telemetry only: no inventory event
+    assert store.dirty  # but the store needs saving
+    assert store.devices["aa:aa:aa:aa:aa:aa"]["counters"]["frames"] == 3
+
+
+def test_signal_mean_is_not_a_material_change(tmp_path):
+    path = tmp_path / "state" / "devices.json"
+    store = DeviceStore(path)
+    store.merge(
+        {
+            "aa:aa:aa:aa:aa:aa": {
+                "ssids": {"A"},
+                "channels": {1},
+                "pmf": None,
+                "kind": "ap",
+                "signal_mean_dbm": -42,
+            }
+        },
+        "2026-12-03T14:00:00Z",
+    )
+    store.save()
+    changed = store.merge(
+        {
+            "aa:aa:aa:aa:aa:aa": {
+                "ssids": {"A"},
+                "channels": {1},
+                "pmf": None,
+                "kind": "ap",
+                "signal_mean_dbm": -51,
+            }
+        },
+        "2026-12-03T14:01:00Z",
+    )
+    assert not changed
+    assert store.devices["aa:aa:aa:aa:aa:aa"]["signal_mean_dbm"] == -51
+
+
+def test_pmf_and_kind_are_material_changes(tmp_path):
+    path = tmp_path / "state" / "devices.json"
+    store = DeviceStore(path)
+    store.merge(
+        {
+            "aa:aa:aa:aa:aa:aa": {
+                "ssids": {"A"},
+                "channels": {1},
+                "pmf": False,
+                "kind": "ap",
+            }
+        },
+        "2026-12-03T14:00:00Z",
+    )
+    store.save()
+    assert store.merge(
+        {
+            "aa:aa:aa:aa:aa:aa": {
+                "ssids": {"A"},
+                "channels": {1},
+                "pmf": True,
+                "kind": "ap",
+            }
+        },
+        "2026-12-03T14:01:00Z",
+    )
+    assert store.merge(
+        {
+            "aa:aa:aa:aa:aa:aa": {
+                "ssids": {"A"},
+                "channels": {1},
+                "pmf": True,
+                "kind": "device",
+            }
+        },
+        "2026-12-03T14:02:00Z",
+    )
 
 
 def test_build_device_events_emits_changed_inventory(tmp_path):
