@@ -13,7 +13,7 @@ def test_device_store_merge_and_reload(tmp_path):
     now = "2026-12-03T14:00:00Z"
     assert store.merge(
         {
-            "bb:bb:bb:bb:bb:bb": {
+            "00:11:22:33:44:55": {
                 "ssids": {"HomeNet"},
                 "channels": {6},
                 "pmf": True,
@@ -24,7 +24,7 @@ def test_device_store_merge_and_reload(tmp_path):
     )
     assert not store.merge(
         {
-            "bb:bb:bb:bb:bb:bb": {
+            "00:11:22:33:44:55": {
                 "ssids": {"HomeNet"},
                 "channels": {6},
                 "pmf": True,
@@ -37,9 +37,9 @@ def test_device_store_merge_and_reload(tmp_path):
     assert stat.S_IMODE(path.stat().st_mode) & 0o077 == 0
 
     reloaded = DeviceStore(path)
-    assert reloaded.devices["bb:bb:bb:bb:bb:bb"]["ssids"] == {"HomeNet"}
-    assert reloaded.devices["bb:bb:bb:bb:bb:bb"]["channels"] == {6}
-    assert reloaded.devices["bb:bb:bb:bb:bb:bb"]["pmf"] is True
+    assert reloaded.devices["00:11:22:33:44:55"]["ssids"] == {"HomeNet"}
+    assert reloaded.devices["00:11:22:33:44:55"]["channels"] == {6}
+    assert reloaded.devices["00:11:22:33:44:55"]["pmf"] is True
     assert reloaded.stats()["devices"] == 1
 
 
@@ -49,11 +49,11 @@ def test_device_store_prune_by_age_and_cap(tmp_path):
     old = "2020-01-01T00:00:00Z"
     fresh = "2026-12-03T14:00:00Z"
     store.merge({"aa:aa:aa:aa:aa:aa": {"ssids": {"A"}, "channels": {1}, "pmf": None, "kind": "ap"}}, old)
-    store.merge({"bb:bb:bb:bb:bb:bb": {"ssids": {"B"}, "channels": {6}, "pmf": None, "kind": "ap"}}, fresh)
+    store.merge({"00:11:22:33:44:55": {"ssids": {"B"}, "channels": {6}, "pmf": None, "kind": "ap"}}, fresh)
     removed = store.prune(max_age_days=30, max_devices=1000)
     assert removed == 1
     assert "aa:aa:aa:aa:aa:aa" not in store.devices
-    assert "bb:bb:bb:bb:bb:bb" in store.devices
+    assert "00:11:22:33:44:55" in store.devices
 
 
 def test_prune_device_store_never_creates(tmp_path):
@@ -68,7 +68,7 @@ def test_device_store_roundtrips_layer4_fields(tmp_path):
     store = DeviceStore(path)
     store.merge(
         {
-            "bb:bb:bb:bb:bb:bb": {
+            "00:11:22:33:44:55": {
                 "ssids": {"HomeNet"},
                 "channels": {6},
                 "pmf": True,
@@ -82,7 +82,7 @@ def test_device_store_roundtrips_layer4_fields(tmp_path):
     )
     store.save()
     reloaded = DeviceStore(path)
-    entry = reloaded.devices["bb:bb:bb:bb:bb:bb"]
+    entry = reloaded.devices["00:11:22:33:44:55"]
     assert entry["beacon_fingerprint"] == "fp-a"
     assert entry["rsn_digest"] == "rsn-a"
     assert entry["signal_mean_dbm"] == -42
@@ -245,7 +245,7 @@ def test_build_device_events_emits_changed_inventory(tmp_path):
     cfg.outputs.sensor_id = "sensor-wifi-01"
     store = DeviceStore(device_store_path(cfg))
     store.merge(
-        {"bb:bb:bb:bb:bb:bb": {
+        {"00:11:22:33:44:55": {
             "ssids": {"HomeNet"}, "channels": {6}, "pmf": True,
             "kind": "ap", "vendor": "Example", "signal_mean_dbm": -42,
             "counters": {"frames": 10, "beacons": 8},
@@ -253,14 +253,53 @@ def test_build_device_events_emits_changed_inventory(tmp_path):
         "2026-12-03T14:00:00Z",
     )
     store.save()
-    events = build_device_events(cfg, macs={"bb:bb:bb:bb:bb:bb"})
+    events = build_device_events(cfg, macs={"00:11:22:33:44:55"})
     assert len(events) == 1
     ev = events[0]
     assert ev["source"] == "wyrm-devices"
     assert ev["event_type"] == "inventory"
     assert ev["sensor_id"] == "sensor-wifi-01-wifi"
-    assert ev["entities"]["mac"] == "bb:bb:bb:bb:bb:bb"
-    assert ev["entities"]["bssid"] == "bb:bb:bb:bb:bb:bb"
+    assert ev["entities"]["mac"] == "00:11:22:33:44:55"
+    assert ev["entities"]["bssid"] == "00:11:22:33:44:55"
     assert ev["data"]["device"]["ssid"] == "HomeNet"
     assert ev["id"].startswith("wyrm-devices:")
-    assert build_device_events(cfg, macs={"cc:cc:cc:cc:cc:cc"}) == []
+    assert build_device_events(cfg, macs={"00:66:55:44:33:22"}) == []
+
+
+def test_build_device_events_skips_randomized_macs(tmp_path):
+    from wyrm.devices import build_device_events
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.outputs.ocelli_host = "sensor-1"
+    cfg.outputs.sensor_id = "sensor-wifi-01"
+    store = DeviceStore(device_store_path(cfg))
+    for mac in ("fe:fb:24:44:51:8d", "02:00:00:00:00:01", "aa:bb:cc:dd:ee:ff"):
+        store.merge({mac: {"ssids": {"X"}, "channels": {1}, "pmf": None, "kind": "device"}},
+                    "2026-12-03T14:00:00Z")
+    store.save()
+    assert build_device_events(cfg, macs={"fe:fb:24:44:51:8d"}) == []
+    assert build_device_events(cfg) == []  # full-store backfill also filters
+
+
+def test_merge_returns_only_materially_changed_macs(tmp_path):
+    path = tmp_path / "state" / "devices.json"
+    store = DeviceStore(path)
+    first = store.merge(
+        {
+            "aa:aa:aa:aa:aa:aa": {"ssids": {"A"}, "channels": {1}, "pmf": None, "kind": "ap"},
+            "00:11:22:33:44:55": {"ssids": {"B"}, "channels": {6}, "pmf": None, "kind": "ap"},
+        },
+        "2026-12-03T14:00:00Z",
+    )
+    assert first == {"aa:aa:aa:aa:aa:aa", "00:11:22:33:44:55"}
+    store.save()
+    second = store.merge(
+        {
+            "aa:aa:aa:aa:aa:aa": {"ssids": {"A"}, "channels": {1}, "pmf": None, "kind": "ap",
+                                  "counters": {"frames": 4}},
+            "00:11:22:33:44:55": {"ssids": {"B"}, "channels": {6, 11}, "pmf": None, "kind": "ap"},
+            "00:66:55:44:33:22": {"ssids": {"C"}, "channels": {1}, "pmf": None, "kind": "device"},
+        },
+        "2026-12-03T14:01:00Z",
+    )
+    assert second == {"00:11:22:33:44:55", "00:66:55:44:33:22"}

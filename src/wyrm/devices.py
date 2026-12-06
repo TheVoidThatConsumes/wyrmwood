@@ -60,17 +60,17 @@ class DeviceStore:
                 "counters": entry.get("counters") or {},
             }
 
-    def merge(self, observations: dict[str, dict], now: str) -> bool:
+    def merge(self, observations: dict[str, dict], now: str) -> set[str]:
         """Fold one pass's observations in.
 
-        Returns True only on a material inventory change: a new device, or a
-        changed SSID/channel/kind/PMF/beacon fingerprint/RSN digest. Volatile
-        telemetry (last_seen, counters, signal_mean_dbm) updates the store
-        without counting as a change, so inventory events are not re-emitted
-        every capture pass. Use ``store.dirty`` to decide whether a save is
-        needed.
+        Returns the MACs with a material inventory change: a new device, or
+        a changed SSID/channel/kind/PMF/beacon fingerprint/RSN digest.
+        Volatile telemetry (last_seen, counters, signal_mean_dbm) updates the
+        store without counting as a change, so inventory events are not
+        re-emitted every capture pass. Use ``store.dirty`` to decide whether
+        a save is needed.
         """
-        changed = False
+        changed: set[str] = set()
         for mac, obs in observations.items():
             if not isinstance(mac, str) or not isinstance(obs, dict):
                 continue
@@ -85,7 +85,7 @@ class DeviceStore:
                     "last_seen": now,
                 }
                 self.devices[mac] = entry
-                changed = True
+                changed.add(mac)
                 self._dirty = True
             before_ssids = set(entry["ssids"])
             before_channels = set(entry["channels"])
@@ -119,7 +119,7 @@ class DeviceStore:
                 or entry.get("kind") != before_kind
                 or any(entry.get(f) != before_fields[f] for f in before_fields)
             ):
-                changed = True
+                changed.add(mac)
                 self._dirty = True
         return changed
 
@@ -217,6 +217,19 @@ def prune_device_store(
     return {"path": str(path), "removed": removed, "remaining": before - removed}
 
 
+def _is_locally_administered(mac: str) -> bool:
+    """True for privacy-randomized (locally administered) MAC addresses.
+
+    The second hex digit of the first octet carries the U/L bit; phones that
+    rotate probe MACs set it, so their identities never repeat. They stay in
+    the local device store but are noise in the SIEM and are not shipped.
+    """
+    try:
+        return (int(mac[1], 16) & 0b0010) != 0
+    except (IndexError, ValueError):
+        return False
+
+
 def build_device_events(
     config: Config,
     *,
@@ -226,7 +239,9 @@ def build_device_events(
     """Build Ocelli inventory events for changed Wi-Fi observations.
 
     ``macs`` limits the batch to devices observed in the pcap that just
-    changed the store. The full store is used when omitted.
+    changed the store. The full store is used when omitted. Randomized
+    (locally administered) MACs are skipped: they rotate and cannot identify
+    a device, so they never reach the SIEM.
     """
     from .contracts import device_event
 
@@ -240,6 +255,8 @@ def build_device_events(
     sensor_id = f"{base}-wifi" if base else None
     events: list[dict] = []
     for mac in sorted(selected):
+        if _is_locally_administered(mac):
+            continue
         entry = store.devices.get(mac)
         if entry is None:
             continue
