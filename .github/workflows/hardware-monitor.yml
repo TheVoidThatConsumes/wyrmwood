@@ -1,0 +1,35 @@
+name: Hardware monitor smoke
+
+# Hosted GitHub runners have no Wi-Fi monitor adapter and cannot validate
+# Npcap/BPF monitor capture. This workflow is manual and runs only on
+# self-hosted runners labelled with a real, supported adapter.
+on:
+  workflow_dispatch:
+    inputs:
+      interface:
+        description: "Monitor interface (Windows: Wi-Fi; macOS: en0 / supported USB adapter)"
+        required: false
+        default: ""
+
+jobs:
+  windows:
+    runs-on: [self-hosted, Windows, wyrm-monitor]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip
+      - run: pip install -e ".[test]"
+      - run: python scripts/hardware-monitor-smoke.py --interface "${{ inputs.interface }}"
+
+  macos:
+    runs-on: [self-hosted, macOS, wyrm-monitor]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip
+      - run: pip install -e ".[test]"
+      - run: python scripts/hardware-monitor-smoke.py --interface "${{ inputs.interface }}"

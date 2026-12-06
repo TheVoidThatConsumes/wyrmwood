@@ -19,6 +19,15 @@ public key ships in the repository at `packaging/deploy-minisign.pub`.
 # on the signing host (clean tree required):
 MINISIGN_PASSWORD=<passphrase> scripts/release.sh ~/.config/wyrm-signing/wyrm-release.key
 # -> dist/wyrmwood-<version>.tar.gz + .minisig
+# -> dist/SHA256SUMS + .minisig (covers any .deb/wheel/sdist already built)
+```
+
+The manifest is the trust anchor for the convenience artifacts. Verify it
+before installing anything:
+
+```bash
+minisign -V -x SHA256SUMS.minisig -m SHA256SUMS -p packaging/deploy-minisign.pub
+sha256sum -c SHA256SUMS
 ```
 
 ## Publishing
