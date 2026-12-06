@@ -25,13 +25,35 @@ class Check:
 
 
 def _check_config(config: Config, config_path: str) -> Check:
-    if not Path(config_path).exists():
+    path = Path(config_path)
+    if not path.exists():
         return Check(
             "config",
             "FAIL",
             f"missing {config_path}",
             "sudo wyrm init --interface wlan1 --channel 6",
         )
+    # The service runs as the wyrm user, not root. A root-only 0600 config
+    # passes a root-run doctor but crash-loops wyrmd. Check the production
+    # path specifically; test/temp configs are allowed to be user-owned.
+    if path.resolve() == Path("/etc/wyrm/config.json").resolve():
+        try:
+            mode = stat.S_IMODE(path.stat().st_mode)
+        except OSError as exc:
+            return Check(
+                "config",
+                "FAIL",
+                f"cannot stat {config_path}: {exc}",
+                "fix ownership/mode on /etc/wyrm/config.json",
+            )
+        if not (mode & 0o040 or mode & 0o004):
+            return Check(
+                "config",
+                "FAIL",
+                f"{config_path} is not readable by the wyrm service ({mode:04o})",
+                "chown root:wyrm /etc/wyrm/config.json && "
+                "chmod 0640 /etc/wyrm/config.json",
+            )
     return Check("config", "PASS", f"{config_path} (interface={config.interface})")
 
 

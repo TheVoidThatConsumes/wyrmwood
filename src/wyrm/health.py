@@ -135,17 +135,22 @@ def _capture_loss(stats: dict) -> dict:
     }
 
 
-def _capture_coverage(config: Config) -> dict:
+def _capture_coverage(config: Config, current_channel: int | None = None) -> dict:
     """Modelled per-radio channel coverage (R0 measurement).
 
     This is the configured duty cycle, not a claim of perfect coverage: a
-    hopping radio only listens to one channel at a time.
+    hopping radio only listens to one channel at a time.  When the capture
+    follows the uplink, the caller passes the actual monitored channel so the
+    report does not claim the stale configured default.
     """
     radios = []
     for iface in capture_interfaces(config):
-        channels = list(
-            dict.fromkeys(hop_plan_for(config, iface) or [config.channel])
+        fixed = (
+            current_channel
+            if iface == config.interface and current_channel is not None
+            else config.channel
         )
+        channels = list(dict.fromkeys(hop_plan_for(config, iface) or [fixed]))
         dwell = max(1, int(config.capture.hop_seconds))
         radios.append(
             {
@@ -339,7 +344,7 @@ def collect_health(config: Config) -> dict:
         reasons.append("outbox backlog/dead")
 
     loss = _capture_loss(capture_stats)
-    coverage = _capture_coverage(config)
+    coverage = _capture_coverage(config, channel)
     health = {
         "capture": {
             "state": capture_state,

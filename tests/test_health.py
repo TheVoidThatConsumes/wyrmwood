@@ -322,3 +322,16 @@ def test_capture_loss_and_coverage_metrics(tmp_path):
     assert by_iface["wlan1"]["per_channel_duty_pct"] == 33.33
     assert by_iface["wlan2"]["channels"] == [36]
     assert by_iface["wlan2"]["per_channel_duty_pct"] == 100.0
+
+
+def test_capture_coverage_uses_followed_uplink_channel(tmp_path):
+    from wyrm import health
+
+    cfg = Config(state_dir=str(tmp_path / "state"), spool_dir=str(tmp_path / "spool"))
+    cfg.interface = "wlan1"
+    cfg.channel = 6
+    cfg.capture.follow_uplink = True
+
+    coverage = health._capture_coverage(cfg, 1)
+    by_iface = {r["interface"]: r for r in coverage["radios"]}
+    assert by_iface["wlan1"]["channels"] == [1]
