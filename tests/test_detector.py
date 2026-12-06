@@ -311,6 +311,36 @@ def test_evil_twin_inactive_without_ssid_allowlist():
     assert not any(a.type == "EVIL_TWIN" for a in alerts)
 
 
+def test_rogue_ap_can_be_disabled():
+    cfg = DetectionConfig(rogue_ap_allowlist=[AP], detect_rogue_ap=False)
+    alerts = detect_packets(
+        [beacon("evil", src=EVIL, bssid=EVIL, ts=1000)], cfg
+    )
+    assert not any(a.type == "ROGUE_AP" for a in alerts)
+
+
+def test_evil_twin_can_be_disabled():
+    cfg = DetectionConfig(
+        rogue_ap_allowlist=[AP],
+        rogue_ssid_allowlist=["HomeNet"],
+        detect_evil_twin=False,
+    )
+    alerts = detect_packets([beacon_ext("HomeNet", src=EVIL, ts=1000)], cfg)
+    assert not any(a.type == "EVIL_TWIN" for a in alerts)
+    assert any(a.type == "ROGUE_AP" for a in alerts)
+
+
+def test_evil_twin_works_with_rogue_ap_disabled():
+    cfg = DetectionConfig(
+        rogue_ap_allowlist=[AP],
+        rogue_ssid_allowlist=["HomeNet"],
+        detect_rogue_ap=False,
+    )
+    alerts = detect_packets([beacon_ext("HomeNet", src=EVIL, ts=1000)], cfg)
+    assert any(a.type == "EVIL_TWIN" for a in alerts)
+    assert not any(a.type == "ROGUE_AP" for a in alerts)
+
+
 def test_pmf_downgrade():
     cfg = DetectionConfig(detect_pmf_downgrade=True)
     packets = [

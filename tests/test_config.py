@@ -42,6 +42,22 @@ def test_from_dict_rejects_unknown_keys():
         )
 
 
+def test_rogue_evil_twin_enable_flags_roundtrip(tmp_path):
+    path = tmp_path / "config.json"
+    cfg = Config()
+    cfg.detection.rogue_ap_allowlist = ["aa:bb:cc:dd:ee:ff"]
+    cfg.detection.rogue_ssid_allowlist = ["HomeNet"]
+    cfg.detection.detect_rogue_ap = False
+    cfg.detection.detect_evil_twin = True
+    cfg.save(path)
+
+    loaded = Config.load(path)
+    assert loaded.detection.rogue_ap_allowlist == ["aa:bb:cc:dd:ee:ff"]
+    assert loaded.detection.rogue_ssid_allowlist == ["HomeNet"]
+    assert loaded.detection.detect_rogue_ap is False
+    assert loaded.detection.detect_evil_twin is True
+
+
 def test_defaults_are_sane():
     cfg = Config()
     assert isinstance(cfg.detection, DetectionConfig)

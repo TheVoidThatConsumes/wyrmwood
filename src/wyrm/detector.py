@@ -581,6 +581,8 @@ class Detector:
         self, *, bssid: str, ssid: str, ts: float, frame_no: int, channel: int | None
     ) -> Alert | None:
         """Alert when an allowlisted SSID is advertised by a foreign BSSID."""
+        if not self.config.detect_evil_twin:
+            return None
         if not self._ssid_allowlist or ssid not in self._ssid_allowlist:
             return None
         if bssid in self._allowlist:
@@ -1421,7 +1423,11 @@ class Detector:
                         )
                     )
 
-            if self._allowlist and bssid not in self._allowlist:
+            if (
+                self.config.detect_rogue_ap
+                and self._allowlist
+                and bssid not in self._allowlist
+            ):
                 key = ("ROGUE", bssid)
                 last = self._last_alert.get(key)
                 if last is None or ts - last >= self.config.window_seconds:

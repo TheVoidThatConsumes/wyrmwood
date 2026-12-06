@@ -127,9 +127,13 @@ class DetectionConfig:
     emit_single: bool = False
     require_pmf: bool = False
     rogue_ap_allowlist: list[str] = field(default_factory=list)
+    # Separate enable flags: the BSSID allowlist is also the legitimate-BSSID
+    # check for EVIL_TWIN, so it must be populated even when ROGUE_AP is off.
+    detect_rogue_ap: bool = True
     # Opt-in detections (M8): all off by default except the SSID allowlist
     # gate, which is inert while the list is empty.
     rogue_ssid_allowlist: list[str] = field(default_factory=list)
+    detect_evil_twin: bool = True
     detect_karma: bool = False
     detect_multichannel: bool = False
     detect_pmf_downgrade: bool = False
@@ -596,6 +600,8 @@ class Config:
             "detection.rogue_ssid_allowlist must be a list of non-empty SSID strings",
         )
         for name in (
+            "detect_rogue_ap",
+            "detect_evil_twin",
             "detect_karma",
             "detect_multichannel",
             "detect_pmf_downgrade",
