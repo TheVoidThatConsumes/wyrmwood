@@ -181,8 +181,10 @@ def test_uninstaller_removes_wyrm_vpn_artifacts():
     assert "suricata-xfrmi.service" in uninstaller
     assert "suricata-xfrmi.yaml" in uninstaller
     assert "SWANCTL_DIR" in uninstaller
+    assert "SWANCTL_PSK" in uninstaller
     assert "wyrm.conf" in uninstaller
     assert "wyrm-secrets.conf" in uninstaller
+    assert "stamp-wyrm" in uninstaller
 
 
 def test_deploy_script_supports_signed_releases():
