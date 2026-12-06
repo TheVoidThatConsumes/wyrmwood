@@ -26,7 +26,16 @@ UNITS=(
   wyrm-vpn.service
   wyrm-vpn-watch.service
   wyrm-honeypot.service
+  suricata-xfrmi.service
+  suricata-wg0.service
 )
+
+# Wyrm's strongSwan connection lives outside /etc/wyrm. Read the configured
+# directory before the CLI/config are removed so custom config_dirs work too.
+SWANCTL_DIR="/etc/swanctl/conf.d"
+if [ -f /etc/wyrm/config.json ]; then
+  SWANCTL_DIR="$(python3 -c 'import json; print((json.load(open("/etc/wyrm/config.json")).get("vpn", {}).get("strongswan", {}).get("config_dir") or "/etc/swanctl/conf.d"))' 2>/dev/null || echo /etc/swanctl/conf.d)"
+fi
 
 # Remove the opt-in WireGuard interface before deleting the CLI. This is a
 # no-op when VPN is disabled and never touches non-WireGuard interfaces.
@@ -42,6 +51,8 @@ rm -f /usr/local/bin/wyrm
 rm -f /etc/NetworkManager/conf.d/99-wyrm.conf
 rm -f /etc/logrotate.d/wyrm
 rm -f /etc/sysctl.d/99-wyrm-capture.conf
+rm -f /etc/suricata/suricata-xfrmi.yaml /etc/suricata/suricata-wg0.yaml
+rm -f "$SWANCTL_DIR/wyrm.conf" "$SWANCTL_DIR/wyrm-secrets.conf"
 rm -rf /opt/wyrm
 systemctl reload NetworkManager 2>/dev/null || true
 systemctl daemon-reload

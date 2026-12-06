@@ -23,6 +23,7 @@ LEGACY_UNITS=0
 OCELLI_URL="${WYRM_OCELLI_URL:-}"
 OCELLI_TOKEN="${WYRM_OCELLI_TOKEN:-}"
 OCELLI_HOST="${WYRM_OCELLI_HOST:-}"
+OCELLI_CA="${WYRM_OCELLI_CA:-}"
 SENSOR_ID="${WYRM_SENSOR_ID:-}"
 
 while [ "$#" -gt 0 ]; do
@@ -37,9 +38,10 @@ while [ "$#" -gt 0 ]; do
     --ocelli-url) OCELLI_URL="${2:?missing value}"; shift 2 ;;
     --ocelli-token) OCELLI_TOKEN="${2:?missing value}"; shift 2 ;;
     --ocelli-host) OCELLI_HOST="${2:?missing value}"; shift 2 ;;
+    --ocelli-ca) OCELLI_CA="${2:?missing value}"; shift 2 ;;
     --sensor-id) SENSOR_ID="${2:?missing value}"; shift 2 ;;
     -h|--help)
-      echo "usage: sudo $0 [--interface wlan1] [--channel 6] [--allow-default-interface] [--with-live-test] [--with-ikev2] [--skip-packages] [--legacy-units] [--ocelli-url URL] [--ocelli-token TOKEN] [--ocelli-host HOST] [--sensor-id NAME]"
+      echo "usage: sudo $0 [--interface wlan1] [--channel 6] [--allow-default-interface] [--with-live-test] [--with-ikev2] [--skip-packages] [--legacy-units] [--ocelli-url URL] [--ocelli-token TOKEN] [--ocelli-host HOST] [--ocelli-ca CA] [--sensor-id NAME]"
       exit 0
       ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -178,6 +180,14 @@ if [ -n "$OCELLI_URL" ] && [ -n "$OCELLI_TOKEN" ]; then
   OCELLI_ARGS=(--url "$OCELLI_URL" --token "$OCELLI_TOKEN")
   if [ -n "$OCELLI_HOST" ]; then
     OCELLI_ARGS+=(--host "$OCELLI_HOST")
+  fi
+  if [ -n "$OCELLI_CA" ]; then
+    if [ ! -r "$OCELLI_CA" ]; then
+      echo "wyrm: Ocelli CA is not readable: $OCELLI_CA" >&2
+      exit 1
+    fi
+    install -m 0640 -o root -g wyrm "$OCELLI_CA" /etc/wyrm/ocelli-ca.crt
+    OCELLI_ARGS+=(--ca /etc/wyrm/ocelli-ca.crt)
   fi
   "$VENV/bin/wyrm" --config "$CONFIG" config ocelli "${OCELLI_ARGS[@]}" >/dev/null
   echo "  wired Ocelli sink: $OCELLI_URL"

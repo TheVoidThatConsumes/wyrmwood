@@ -172,6 +172,17 @@ def test_build_deb_wraps_installer():
     assert "Package: wyrmwood" in build
     installer = (PACKAGING / "install.sh").read_text(encoding="utf-8")
     assert "--skip-packages" in installer
+    assert "--ocelli-ca" in installer
+    assert "ocelli-ca.crt" in installer
+
+
+def test_uninstaller_removes_wyrm_vpn_artifacts():
+    uninstaller = (PACKAGING / "uninstall.sh").read_text(encoding="utf-8")
+    assert "suricata-xfrmi.service" in uninstaller
+    assert "suricata-xfrmi.yaml" in uninstaller
+    assert "SWANCTL_DIR" in uninstaller
+    assert "wyrm.conf" in uninstaller
+    assert "wyrm-secrets.conf" in uninstaller
 
 
 def test_deploy_script_supports_signed_releases():
