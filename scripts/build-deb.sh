@@ -21,6 +21,7 @@ fi
 
 VERSION="$(python3 -c "import tomllib,sys; print(tomllib.load(open('$SRC_REPO/pyproject.toml','rb'))['project']['version'])")"
 STAGE="$(mktemp -d /tmp/wyrm-deb.XXXXXX)"
+chmod 0755 "$STAGE"
 trap 'rm -rf "$STAGE"' EXIT
 
 mkdir -p "$STAGE/opt/wyrm/wyrm-src" "$STAGE/DEBIAN"
@@ -29,6 +30,7 @@ mkdir -p "$STAGE/opt/wyrm/wyrm-src" "$STAGE/DEBIAN"
 git -C "$SRC_REPO" archive --format=tar HEAD -- \
   pyproject.toml README.md LICENSE packaging src \
   | tar -x -C "$STAGE/opt/wyrm/wyrm-src"
+chmod -R u=rwX,go=rX "$STAGE/opt"
 rm -rf "$STAGE/opt/wyrm/wyrm-src/packaging/deb"
 for forbidden in research tests docs scripts build dist; do
   if [ -e "$STAGE/opt/wyrm/wyrm-src/$forbidden" ]; then
@@ -80,7 +82,7 @@ chmod 0755 "$STAGE/DEBIAN/prerm"
 
 mkdir -p "$DIST"
 OUT="$DIST/wyrmwood_${VERSION}_all.deb"
-dpkg-deb --build "$STAGE" "$OUT"
+dpkg-deb --root-owner-group --build "$STAGE" "$OUT"
 cat <<EOF
 deb: $OUT
 install: sudo apt install "$OUT"
