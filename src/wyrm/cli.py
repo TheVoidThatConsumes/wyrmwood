@@ -275,6 +275,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="also point Suricata at the route-based xfrmi42 netdev "
         "(route-based mode is the default)",
     )
+    veap.add_argument(
+        "--no-start",
+        action="store_true",
+        help="configure only; do not enable/start wyrm-vpn.service",
+    )
     vqr = vsub.add_parser(
         "qr",
         help="print a scannable WireGuard QR for a peer — the app configures itself",
@@ -297,8 +302,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_config(henable)
     henable.add_argument("--confirm-host", action="store_true")
+    henable.add_argument(
+        "--yes", action="store_true", help="skip the typed confirmation prompt"
+    )
+    henable.add_argument(
+        "--no-start",
+        action="store_true",
+        help="write config only; do not enable/start wyrm-honeypot.service",
+    )
     hdisable = hsub.add_parser("disable", help="disable honeypot listeners")
     _add_config(hdisable)
+    hdisable.add_argument(
+        "--no-stop",
+        action="store_true",
+        help="write config only; do not disable/stop wyrm-honeypot.service",
+    )
 
     p = sub.add_parser("outbox", help="inspect or run the Ocelli delivery outbox")
     _add_config(p)
@@ -738,6 +756,15 @@ def _report_event_failure(event: dict | None) -> None:
         print(f"wyrm: warning: VPN event not queued: {event.get('reason')}", file=sys.stderr)
 
 
+def _start_vpn_service() -> bool:
+    """Enable/start strongSwan + the Wyrm VPN unit after one-command setup."""
+    if not which("systemctl"):
+        return False
+    run(["systemctl", "enable", "--now", "strongswan.service"], timeout=30)
+    proc = run(["systemctl", "enable", "--now", "wyrm-vpn.service"], timeout=30)
+    return proc.returncode == 0
+
+
 def cmd_vpn(args) -> int:
     from .vpn import get_provider
 
@@ -875,12 +902,18 @@ def cmd_vpn(args) -> int:
             print("    server address: this PC's LAN IP")
             print("    PSK: the value above")
             print("    identifier: anything (e.g. tablet)")
-            if not which("swanctl"):
-                print("  install strongSwan first (installer flag --with-ikev2), then:")
             print(f"  route-based: xfrmi{strong.xfrm_if_id} (Suricata can inspect the decrypted tunnel)")
             if args.l7:
                 print("  L7 capture: deploy with --with-vpn-suricata to install the xfrmi Suricata instance")
-            print("  sudo wyrm vpn apply")
+            if args.no_start:
+                print("  configured only; start with: sudo systemctl enable --now wyrm-vpn.service")
+            elif not which("swanctl"):
+                print("  install strongSwan first (installer flag --with-ikev2)")
+                print("  then: sudo systemctl enable --now wyrm-vpn.service")
+            elif _start_vpn_service():
+                print("  VPN enabled and started")
+            else:
+                print("  service start failed; run: sudo systemctl enable --now wyrm-vpn.service")
             return 0
 
         if args.password_file:
@@ -945,11 +978,17 @@ def cmd_vpn(args) -> int:
             print(f"  password: {generated_password}  (stored 0600 in {password_file})")
         else:
             print(f"  password: read from {password_file}")
-        if not which("swanctl"):
-            print("  install strongSwan first (installer flag --with-ikev2), then:")
-        print("  sudo wyrm vpn apply")
         print("  phone: Settings > VPN > IKEv2 — server address, username, password")
         print("  (accept the self-signed cert once, or install your CA on the phone)")
+        if args.no_start:
+            print("  configured only; start with: sudo systemctl enable --now wyrm-vpn.service")
+        elif not which("swanctl"):
+            print("  install strongSwan first (installer flag --with-ikev2)")
+            print("  then: sudo systemctl enable --now wyrm-vpn.service")
+        elif _start_vpn_service():
+            print("  VPN enabled and started")
+        else:
+            print("  service start failed; run: sudo systemctl enable --now wyrm-vpn.service")
         return 0
 
     if args.action == "up":
@@ -1308,6 +1347,8 @@ def cmd_vpn(args) -> int:
 
 
 def _honeypot_enable(args) -> int:
+    from .config import HoneypotListenerConfig
+
     config = _load(args)
     hp = config.honeypot
     if not args.confirm_host:
@@ -1317,29 +1358,55 @@ def _honeypot_enable(args) -> int:
             file=sys.stderr,
         )
         return 2
-    if not hp.listeners or not hp.allowed_bind_addresses or not hp.allowed_ports:
-        print(
-            "wyrm: configure honeypot.listeners, "
-            "honeypot.allowed_bind_addresses, and honeypot.allowed_ports first",
-            file=sys.stderr,
-        )
-        return 2
-    try:
-        answer = input("Type 'enable honeypot' to confirm host deployment: ")
-    except EOFError:
-        answer = ""
-    if answer.strip() != "enable honeypot":
-        print("wyrm: confirmation did not match; honeypot remains disabled")
-        return 1
+    if not hp.listeners:
+        hp.listeners = [
+            HoneypotListenerConfig(
+                name="ssh-loopback",
+                service="ssh",
+                bind="127.0.0.1",
+                port=2222,
+                protocol="tcp",
+            ),
+            HoneypotListenerConfig(
+                name="generic-loopback",
+                service="generic-tcp",
+                bind="127.0.0.1",
+                port=2323,
+                protocol="tcp",
+            ),
+        ]
+    if not hp.allowed_bind_addresses:
+        hp.allowed_bind_addresses = ["127.0.0.1"]
+    if not hp.allowed_ports:
+        hp.allowed_ports = sorted({listener.port for listener in hp.listeners})
+    if not args.yes:
+        try:
+            answer = input("Type 'enable honeypot' to confirm host deployment: ")
+        except EOFError:
+            answer = ""
+        if answer.strip() != "enable honeypot":
+            print("wyrm: confirmation did not match; honeypot remains disabled")
+            return 1
     hp.deployment_profile = "host"
     hp.host_deployment_confirmed = True
     hp.enabled = True
     config.save(args.config)
+    if args.no_start:
+        print(
+            "wyrm: honeypot enabled; start it with "
+            "systemctl enable --now wyrm-honeypot.service"
+        )
+        return 0
+    proc = run(["systemctl", "enable", "--now", "wyrm-honeypot.service"], timeout=30)
+    if proc.returncode == 0:
+        print("wyrm: honeypot enabled and started")
+        return 0
     print(
-        "wyrm: honeypot host profile enabled; start it with "
-        "systemctl enable --now wyrm-honeypot.service"
+        "wyrm: honeypot enabled, but service start failed; run: "
+        "sudo systemctl enable --now wyrm-honeypot.service",
+        file=sys.stderr,
     )
-    return 0
+    return 1
 
 
 def _honeypot_disable(args) -> int:
@@ -1347,8 +1414,22 @@ def _honeypot_disable(args) -> int:
     config.honeypot.enabled = False
     config.honeypot.host_deployment_confirmed = False
     config.save(args.config)
-    print("wyrm: honeypot disabled; stop it with systemctl disable --now wyrm-honeypot.service")
-    return 0
+    if args.no_stop:
+        print(
+            "wyrm: honeypot disabled; stop it with "
+            "systemctl disable --now wyrm-honeypot.service"
+        )
+        return 0
+    proc = run(["systemctl", "disable", "--now", "wyrm-honeypot.service"], timeout=30)
+    if proc.returncode == 0:
+        print("wyrm: honeypot disabled and stopped")
+        return 0
+    print(
+        "wyrm: honeypot disabled, but service stop failed; run: "
+        "sudo systemctl disable --now wyrm-honeypot.service",
+        file=sys.stderr,
+    )
+    return 1
 
 
 def cmd_honeypot(args) -> int:

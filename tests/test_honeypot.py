@@ -226,12 +226,49 @@ def test_honeypot_enable_requires_flag_and_typed_confirmation(tmp_path, monkeypa
 
     monkeypatch.setattr("builtins.input", lambda prompt: "enable honeypot")
     assert (
-        main(["--config", str(path), "honeypot", "enable", "--confirm-host"]) == 0
+        main(
+            [
+                "--config",
+                str(path),
+                "honeypot",
+                "enable",
+                "--confirm-host",
+                "--no-start",
+            ]
+        )
+        == 0
     )
     loaded = Config.load(path)
     assert loaded.honeypot.enabled is True
     assert loaded.honeypot.host_deployment_confirmed is True
     assert loaded.honeypot.deployment_profile == "host"
+
+
+def test_honeypot_enable_yes_fills_loopback_defaults(tmp_path):
+    from wyrm.cli import main
+
+    path = tmp_path / "config.json"
+    Config().save(path)
+    assert (
+        main(
+            [
+                "--config",
+                str(path),
+                "honeypot",
+                "enable",
+                "--confirm-host",
+                "--yes",
+                "--no-start",
+            ]
+        )
+        == 0
+    )
+    loaded = Config.load(path)
+    assert loaded.honeypot.enabled is True
+    assert loaded.honeypot.host_deployment_confirmed is True
+    assert {listener.port for listener in loaded.honeypot.listeners} == {2222, 2323}
+    assert loaded.honeypot.allowed_bind_addresses == ["127.0.0.1"]
+    assert loaded.honeypot.allowed_ports == [2222, 2323]
 
 
 def test_honeypot_disable_rolls_back_confirmation(tmp_path):
@@ -242,7 +279,7 @@ def test_honeypot_disable_rolls_back_confirmation(tmp_path):
     path = tmp_path / "config.json"
     cfg.save(path)
 
-    assert main(["--config", str(path), "honeypot", "disable"]) == 0
+    assert main(["--config", str(path), "honeypot", "disable", "--no-stop"]) == 0
     loaded = Config.load(path)
     assert loaded.honeypot.enabled is False
     assert loaded.honeypot.host_deployment_confirmed is False

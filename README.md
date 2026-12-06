@@ -103,7 +103,7 @@ signed tarball with
 ### Package install (Debian/Kali/Ubuntu)
 
 ```bash
-sudo apt install ./wyrmwood_0.1.2_all.deb
+sudo apt install ./wyrmwood_0.1.3_all.deb
 ```
 
 The `.deb` postinst runs the same installer and refuses to put the default
@@ -592,16 +592,19 @@ Settings → VPN. The smoothest zero-app mode is **PSK — no certificates at
 all**. To use it instead of the WireGuard app:
 
 ```bash
+# Optional: route clients' traffic through this PC (set before enabling).
+sudo wyrm config set vpn.nat true
+
 # PSK mode (recommended): no certificates, no app, one command.
-sudo wyrm vpn enable-ikev2 --psk          # prints a strong random PSK
-sudo wyrm config set vpn.nat true         # route clients' traffic through this PC
-sudo wyrm vpn apply
+# Configures IKEv2, starts wyrm-vpn.service, and prints a strong random PSK.
+sudo wyrm vpn enable-ikev2 --psk
 ```
 
 `enable-ikev2` defaults to route-based mode: it creates `xfrmi42`, routes
-the client pool to it, and `vpn apply` installs the XFRM policies plus
-forwarding/MSS clamping. Add `--l7` to point the dedicated Suricata
-instance at `xfrmi42` (deploy with `--with-vpn-suricata`).
+the client pool to it, and starts the VPN unit, which installs the XFRM
+policies plus forwarding/MSS clamping. Add `--l7` to point the dedicated
+Suricata instance at `xfrmi42` (deploy with `--with-vpn-suricata`). Use
+`--no-start` for config-only setup.
 
 Android (Settings → VPN → + → **IKEv2/IPsec PSK**): Server = this PC's
 address, **IPsec identifier = anything (e.g. `android-client` — required or
@@ -664,9 +667,12 @@ discarded; only metadata is emitted.
 
 `bind` must be a concrete unicast address; wildcard binds are rejected. Every
 listener bind address and port must also appear in the explicit
-`allowed_bind_addresses` and `allowed_ports` allowlists. Host-profile startup
-requires `host_deployment_confirmed=true`, set only by
-`wyrm honeypot enable --confirm-host` after typing the confirmation phrase.
+`allowed_bind_addresses` and `allowed_ports` allowlists. If those are empty,
+`wyrm honeypot enable` fills in the safe loopback defaults
+(`127.0.0.1:2222` SSH-labelled and `127.0.0.1:2323` generic TCP). Host-profile
+startup requires `host_deployment_confirmed=true`, set by
+`wyrm honeypot enable --confirm-host`; add `--yes` to skip the typed
+confirmation, and `--no-start` to configure without starting the unit.
 There are no firewall, route, NAT, forwarding, default-interface, auto-block,
 or redirect changes. Events go through the existing outbox with source
 `wyrm-honeypot`; only metadata such as listener, service, port, protocol,
@@ -681,11 +687,9 @@ window with `throttled_count`. `wyrm-health` includes
 [`docs/honeypot.md`](docs/honeypot.md).
 
 ```bash
-sudo wyrm honeypot enable --confirm-host   # prompts for typed confirmation
-sudo systemctl enable --now wyrm-honeypot.service
+sudo wyrm honeypot enable --confirm-host --yes   # defaults + start
 sudo wyrm honeypot status --json
-sudo systemctl disable --now wyrm-honeypot.service
-sudo wyrm honeypot disable
+sudo wyrm honeypot disable                       # disable + stop
 ```
 
 ## Location (multi-sensor trilateration)
