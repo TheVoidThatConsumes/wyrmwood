@@ -160,6 +160,8 @@ def test_release_script_signs_and_checks_tree():
     assert "minisign -S" in release
     assert "working tree is dirty" in release
     assert "minisig" in release
+    assert "wyrmwood-$VERSION.tar.gz" in release
+    assert "-- pyproject.toml README.md LICENSE MANIFEST.in packaging src" in release
 
 
 def test_build_deb_wraps_installer():

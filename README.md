@@ -98,7 +98,7 @@ cd wyrm
 
 Releases are minisign-signed (see [RELEASING.md](RELEASING.md)); deploy a
 signed tarball with
-`sudo bash scripts/deploy-host.sh --release dist/wyrm-<version>.tar.gz --verify packaging/deploy-minisign.pub`.
+`sudo bash scripts/deploy-host.sh --release dist/wyrmwood-<version>.tar.gz --verify packaging/deploy-minisign.pub`.
 
 ### Package install (Debian/Kali/Ubuntu)
 

@@ -11,7 +11,7 @@
 #
 # Usage (as root):
 #   sudo bash scripts/deploy-host.sh [--with-vpn-suricata] [GIT-REF]
-#   sudo bash scripts/deploy-host.sh --release dist/wyrm-X.tar.gz --verify <minisign.pub> [--with-vpn-suricata]
+#   sudo bash scripts/deploy-host.sh --release dist/wyrmwood-X.tar.gz --verify <minisign.pub> [--with-vpn-suricata]
 #
 # --with-vpn-suricata also installs and starts the second Suricata instance
 # that watches the VPN concentrator tunnel (wg0) for full L7 of VPN peers.

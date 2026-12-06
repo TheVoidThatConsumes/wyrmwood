@@ -9,8 +9,9 @@
 # Usage:
 #   scripts/release.sh <secret-key-file>
 # Outputs:
-#   dist/wyrm-<version>.tar.gz
-#   dist/wyrm-<version>.tar.gz.minisig
+#   dist/wyrmwood-<version>.tar.gz
+#   dist/wyrmwood-<version>.tar.gz.minisig
+# The tarball is product-only: no research/, tests/, docs/, or scripts/.
 set -euo pipefail
 
 SECRET_KEY="${1:?usage: scripts/release.sh <minisign-secret-key>}"
@@ -29,9 +30,10 @@ fi
 VERSION="$(python3 -c "import tomllib,sys; print(tomllib.load(open('$SRC_REPO/pyproject.toml','rb'))['project']['version'])")"
 REF="$(git -C "$SRC_REPO" rev-parse HEAD)"
 mkdir -p "$DIST"
-OUT="$DIST/wyrm-$VERSION.tar.gz"
+OUT="$DIST/wyrmwood-$VERSION.tar.gz"
 
-git -C "$SRC_REPO" archive --format=tar --prefix="wyrm-$VERSION/" "$REF" \
+git -C "$SRC_REPO" archive --format=tar --prefix="wyrmwood-$VERSION/" "$REF" \
+  -- pyproject.toml README.md LICENSE MANIFEST.in packaging src \
   | gzip -n > "$OUT"
 
 if [ -n "${MINISIGN_PASSWORD:-}" ]; then

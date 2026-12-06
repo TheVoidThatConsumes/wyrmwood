@@ -18,14 +18,14 @@ public key ships in the repository at `packaging/deploy-minisign.pub`.
 ```bash
 # on the signing host (clean tree required):
 MINISIGN_PASSWORD=<passphrase> scripts/release.sh ~/.config/wyrm-signing/wyrm-release.key
-# -> dist/wyrm-<version>.tar.gz + .minisig
+# -> dist/wyrmwood-<version>.tar.gz + .minisig
 ```
 
 ## Publishing
 
 ```bash
 gh release create v<version> \
-  dist/wyrm-<version>.tar.gz dist/wyrm-<version>.tar.gz.minisig \
+  dist/wyrmwood-<version>.tar.gz dist/wyrmwood-<version>.tar.gz.minisig \
   --title "Wyrmwood v<version>" --notes "see README; verify with minisign -V -x <.minisig> -m <.tar.gz> -p packaging/deploy-minisign.pub"
 ```
 
@@ -33,7 +33,7 @@ gh release create v<version> \
 
 ```bash
 sudo install -m 0644 packaging/deploy-minisign.pub /etc/wyrm/deploy-minisign.pub
-sudo bash scripts/deploy-host.sh --release dist/wyrm-<version>.tar.gz --verify /etc/wyrm/deploy-minisign.pub
+sudo bash scripts/deploy-host.sh --release dist/wyrmwood-<version>.tar.gz --verify /etc/wyrm/deploy-minisign.pub
 ```
 
 Unsigned deploys warn loudly whenever the trusted key exists at
