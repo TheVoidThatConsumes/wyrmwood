@@ -164,7 +164,9 @@ def test_release_script_signs_and_checks_tree():
 
 def test_build_deb_wraps_installer():
     build = (PACKAGING / ".." / "scripts" / "build-deb.sh").read_text(encoding="utf-8")
-    assert "dpkg-deb --build" in build
+    assert "dpkg-deb" in build
+    assert "--build" in build
+    assert "--root-owner-group" in build
     assert "packaging/install.sh" in build
     assert "Package: wyrmwood" in build
 
