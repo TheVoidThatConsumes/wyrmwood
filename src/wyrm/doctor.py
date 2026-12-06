@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .config import Config
 from .outbox import Outbox
+from .system import expected_monitor_channel
 from .util import human_age, parse_link_flags, run, which
 
 
@@ -76,11 +77,12 @@ def _check_monitor(config: Config) -> Check:
             "interface is not in monitor mode",
             "sudo wyrm ensure-monitor",
         )
-    if config.channel is not None and channel != config.channel:
+    expected = expected_monitor_channel(config)
+    if expected is not None and channel != expected:
         return Check(
             "monitor mode",
             "WARN",
-            f"monitor on channel {channel}, config says {config.channel}",
+            f"monitor on channel {channel}, expected {expected}",
             "sudo wyrm ensure-monitor",
         )
     return Check("monitor mode", "PASS", f"monitor mode, channel {channel or '?'}")

@@ -1,7 +1,9 @@
 {
   "alert_file": "/var/lib/wyrm/alerts/alerts.jsonl",
   "capture": {
+    "buffer_kib": 131072,
     "channel_plans": {},
+    "follow_uplink": false,
     "hop_channels": [],
     "hop_seconds": 5,
     "interfaces": [],

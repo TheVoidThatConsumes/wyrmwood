@@ -227,3 +227,15 @@ def test_deploy_skips_wg0_suricata_for_strongswan():
     )
     assert 'provider") == "wireguard"' in deploy
     assert "systemctl disable --now suricata-wg0.service" in deploy
+
+
+def test_capture_ring_buffer_is_packaged():
+    conf = (PACKAGING / "99-wyrm-capture.conf").read_text(encoding="utf-8")
+    assert "net.core.rmem_max" in conf
+    assert "268435456" in conf
+    deploy = (PACKAGING.parent / "scripts" / "deploy-host.sh").read_text(
+        encoding="utf-8"
+    )
+    install = (PACKAGING / "install.sh").read_text(encoding="utf-8")
+    assert "99-wyrm-capture.conf" in deploy
+    assert "99-wyrm-capture.conf" in install

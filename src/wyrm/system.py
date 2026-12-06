@@ -33,6 +33,48 @@ def _link_is_up(interface: str) -> bool:
         return False
 
 
+def _channel_from_iw_info(text: str) -> int | None:
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("channel "):
+            try:
+                return int(line.split()[1])
+            except (IndexError, ValueError):
+                return None
+    return None
+
+
+def uplink_interface() -> str | None:
+    """Return the interface carrying the default IPv4 route, if any."""
+    try:
+        proc = run(["ip", "route", "get", "1.1.1.1"])
+    except Exception:
+        return None
+    if proc.returncode != 0:
+        return None
+    parts = proc.stdout.split()
+    if "dev" in parts:
+        index = parts.index("dev")
+        if index + 1 < len(parts):
+            return parts[index + 1]
+    return None
+
+
+def expected_monitor_channel(config: Config) -> int | None:
+    """Channel the monitor should use.
+
+    Follow the active uplink only for 2.4 GHz channels; the current monitor
+    adapter (AR9271) cannot tune 5 GHz. Fall back to Config.channel otherwise.
+    """
+    if config.capture.follow_uplink:
+        uplink = uplink_interface()
+        if uplink and uplink != config.interface:
+            channel = _channel_from_iw_info(_iw_info(uplink))
+            if channel is not None and 1 <= channel <= 14:
+                return channel
+    return config.channel
+
+
 def ensure_monitor(config: Config) -> int:
     iface = config.interface
     if not Path(f"/sys/class/net/{iface}").exists():
@@ -41,19 +83,13 @@ def ensure_monitor(config: Config) -> int:
 
     info = _iw_info(iface)
     is_monitor = "type monitor" in info
-    current_channel = None
-    for line in info.splitlines():
-        line = line.strip()
-        if line.startswith("channel "):
-            try:
-                current_channel = int(line.split()[1])
-            except (IndexError, ValueError):
-                pass
+    current_channel = _channel_from_iw_info(info)
+    desired_channel = expected_monitor_channel(config)
 
     if (
         is_monitor
         and _link_is_up(iface)
-        and (config.channel is None or current_channel == config.channel)
+        and (desired_channel is None or current_channel == desired_channel)
     ):
         print(f"wyrm: {iface} already in monitor mode (channel {current_channel or '?'})")
         return 0
@@ -72,11 +108,11 @@ def ensure_monitor(config: Config) -> int:
         return 1
     run(["ip", "link", "set", iface, "up"], check=False)
 
-    if config.channel is not None:
-        proc = run(["iw", "dev", iface, "set", "channel", str(config.channel)])
+    if desired_channel is not None:
+        proc = run(["iw", "dev", iface, "set", "channel", str(desired_channel)])
         if proc.returncode != 0:
             print(
-                f"wyrm: warning: could not set channel {config.channel}: "
+                f"wyrm: warning: could not set channel {desired_channel}: "
                 f"{proc.stderr.strip()}"
             )
 
@@ -84,7 +120,7 @@ def ensure_monitor(config: Config) -> int:
     if "type monitor" not in info:
         print("wyrm: monitor mode did not stick; check the adapter")
         return 1
-    print(f"wyrm: {iface} is now in monitor mode (channel {config.channel or '?'})")
+    print(f"wyrm: {iface} is now in monitor mode (channel {desired_channel or '?'})")
     return 0
 
 
@@ -104,6 +140,8 @@ def capture_cmd(config: Config, interface: str) -> list[str]:
         "IEEE802_11_RADIO",
         "-s",
         str(config.capture.snaplen or 0),
+        "-B",
+        str(config.capture.buffer_kib),
         "-U",
         "-G",
         str(config.capture.rotate_seconds),
@@ -245,8 +283,33 @@ def _capture_loop(config: Config, interface: str, stop: threading.Event) -> None
                     daemon=True,
                 )
                 hop.start()
+            follow_check = time.monotonic()
             while proc.poll() is None and not stop.is_set():
                 stop.wait(1)
+                if (
+                    config.capture.follow_uplink
+                    and time.monotonic() - follow_check >= 30
+                ):
+                    follow_check = time.monotonic()
+                    desired = expected_monitor_channel(iface_config)
+                    current = _channel_from_iw_info(_iw_info(interface))
+                    if (
+                        desired is not None
+                        and current is not None
+                        and desired != current
+                    ):
+                        print(
+                            f"wyrm: {interface} channel {current} -> {desired}; "
+                            "restarting capture",
+                            flush=True,
+                        )
+                        proc.terminate()
+                        try:
+                            proc.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            proc.kill()
+                            proc.wait()
+                        break
             if stop.is_set() and proc.poll() is None:
                 proc.terminate()
                 try:

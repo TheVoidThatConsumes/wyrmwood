@@ -107,6 +107,12 @@ class CaptureConfig:
     # fixed-channel sentinel (stays on Config.channel); a non-empty list is its
     # own hop plan. Interfaces not listed use hop_channels.
     channel_plans: dict[str, list[int]] = field(default_factory=dict)
+    # Re-tune a 2.4 GHz monitor to the active uplink's channel. This keeps the
+    # sensor on the BSSID the host is actually using after a roam.
+    follow_uplink: bool = False
+    # tcpdump ring buffer in KiB. 128 MiB prevents kernel drops at 10k pps;
+    # net.core.rmem_max must be at least as large (packaged sysctl).
+    buffer_kib: int = 131072
 
 
 @dataclass
@@ -533,6 +539,14 @@ class Config:
             isinstance(cap.hop_channels, list)
             and all(_is_int(c) and 1 <= c <= 233 for c in cap.hop_channels),
             "capture.hop_channels must be a list of channels 1..233",
+        )
+        check(
+            isinstance(cap.follow_uplink, bool),
+            "capture.follow_uplink must be true or false",
+        )
+        check(
+            _is_int(cap.buffer_kib) and 1024 <= cap.buffer_kib <= 1048576,
+            "capture.buffer_kib must be 1024..1048576",
         )
         check(
             isinstance(cap.channel_plans, dict),

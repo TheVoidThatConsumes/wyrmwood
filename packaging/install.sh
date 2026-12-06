@@ -198,6 +198,8 @@ install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-retention.timer /etc/systemd/system
 ln -sf "$VENV/bin/wyrm" /usr/local/bin/wyrm
 install -d -m 0755 /etc/logrotate.d
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm.logrotate /etc/logrotate.d/wyrm
+install -m 0644 "$SCRIPT_DIR"/packaging/99-wyrm-capture.conf /etc/sysctl.d/99-wyrm-capture.conf
+sysctl -p /etc/sysctl.d/99-wyrm-capture.conf >/dev/null 2>&1 || true
 systemctl daemon-reload
 
 echo "[6/7] starting services"

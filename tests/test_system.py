@@ -4,12 +4,15 @@ import pytest
 import stat
 
 from wyrm.config import Config
+import wyrm.system as system
 from wyrm.system import (
     _parse_tcpdump_stats,
     _record_capture_stats,
     capture_cmd,
     capture_interfaces,
+    expected_monitor_channel,
     hop_plan_for,
+    uplink_interface,
 )
 
 
@@ -31,7 +34,42 @@ def test_capture_cmd_contains_radiotap_and_rotation():
     assert "-i wlan2" in text
     assert "IEEE802_11_RADIO" in text
     assert "-G 300" in text
+    assert "-B 131072" in text
     assert "wlan2-live-%Y%m%d-%H%M%S.pcap" in text
+
+
+def test_uplink_interface_parses_route(monkeypatch):
+    class Proc:
+        returncode = 0
+        stdout = "1.1.1.1 via 192.168.1.1 dev wlan0 src 192.168.1.77 uid 0\n"
+        stderr = ""
+
+    monkeypatch.setattr(system, "run", lambda *args, **kwargs: Proc())
+    assert uplink_interface() == "wlan0"
+
+
+def test_expected_monitor_channel_follows_uplink(monkeypatch):
+    cfg = Config(interface="wlan1", channel=6)
+    cfg.capture.follow_uplink = True
+    monkeypatch.setattr(system, "uplink_interface", lambda: "wlan0")
+    monkeypatch.setattr(
+        system,
+        "_iw_info",
+        lambda iface: "channel 1 (2412 MHz)\n" if iface == "wlan0" else "",
+    )
+    assert expected_monitor_channel(cfg) == 1
+
+
+def test_expected_monitor_channel_falls_back_on_5ghz(monkeypatch):
+    cfg = Config(interface="wlan1", channel=6)
+    cfg.capture.follow_uplink = True
+    monkeypatch.setattr(system, "uplink_interface", lambda: "wlan0")
+    monkeypatch.setattr(
+        system,
+        "_iw_info",
+        lambda iface: "channel 36 (5180 MHz)\n" if iface == "wlan0" else "",
+    )
+    assert expected_monitor_channel(cfg) == 6
 
 
 def test_hop_plan_for_global_plan():
