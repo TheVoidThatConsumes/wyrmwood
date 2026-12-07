@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "product": "wyrmwood",
+  "version": "0.3.0",
+  "event_schema": 1,
+  "sigma": "2.1",
+  "python": {
+    "supported": [
+      "3.10",
+      "3.12"
+    ],
+    "minimum": "3.10",
+    "implementation": "CPython",
+    "policy": "A Python minor is supported only while it is present in the CI test matrix; no untested minor is claimed."
+  },
+  "platforms": [
+    {
+      "name": "Linux",
+      "deployment": "systemd",
+      "support": "supported",
+      "notes": "Capture requires a monitor-mode interface and CAP_NET_ADMIN; detector, outbox and retention services run without capture privileges."
+    },
+    {
+      "name": "Docker",
+      "deployment": "container",
+      "support": "supported",
+      "notes": "The container is supported as a local deployment. Monitor-mode capture needs host networking and NET_ADMIN; this is a same-LAN/offline-first design, not a hosted service."
+    }
+  ],
+  "ocelli": {
+    "event_schema": 1,
+    "network_scope": "same-LAN",
+    "offline_first": true,
+    "boundary": "same-LAN/offline-first",
+    "public_relay": false,
+    "cross_network": false,
+    "notes": [
+      "Wyrm emits the versioned event envelope in src/wyrm/contracts.py; Ocelli consumes that envelope and the Sigma content pack.",
+      "Transport is direct to a local or same-LAN Ocelli endpoint. Wyrm ships no public relay and does not forward between networks; an operator-provided VPN endpoint is not a product default."
+    ]
+  },
+  "content_pack": {
+    "name": "wyrmwood-sigma",
+    "version": "1.0.0",
+    "pack_id": "4f0ecdbf-f58d-4dec-92e9-f5ef6b0ff215",
+    "pack_sha256": "d55e5c7ede84ab0e3fec7302d90b23aa8bc1b68116653724e8e770a2ac2fd6bc",
+    "event_schema": 1,
+    "sigma": "2.1",
+    "source": "packaging/sigma/pack.json"
+  },
+  "deprecation": {
+    "policy_version": 1,
+    "status": "draft",
+    "summary": "Compatibility surfaces are deprecated in release notes and in this file before removal. No silent break of the event schema, Sigma version or content-pack contract.",
+    "support_window": {
+      "status": "undecided",
+      "decided": false,
+      "placeholder": "current minor + previous minor",
+      "lts": {
+        "offered": false,
+        "dates": null,
+        "notes": "No LTS program or LTS dates have been announced; do not infer an LTS commitment from this file."
+      },
+      "notes": "The support window has not been ratified. The placeholder above is a policy proposal, not a commitment."
+    },
+    "notice_period": {
+      "status": "undecided",
+      "decided": false,
+      "placeholder": "one minor release",
+      "notes": "The exact notice period has not been ratified."
+    },
+    "removal": {
+      "status": "undecided",
+      "decided": false,
+      "notes": "No interface or content-pack version has been scheduled for removal."
+    },
+    "emergency_exception": "A security fix may remove a vulnerable interface before the notice period. The advisory records the exception and the fixed version.",
+    "announcement": [
+      "GitHub release notes",
+      "packaging/compatibility.json",
+      "packaging/advisories.json for security-related removals"
+    ],
+    "deprecated": []
+  },
+  "lifecycle": {
+    "security_policy": "SECURITY.md",
+    "advisory_log": "packaging/advisories.json",
+    "release_process": "RELEASING.md",
+    "sbom_generator": "scripts/sbom.py"
+  }
+}

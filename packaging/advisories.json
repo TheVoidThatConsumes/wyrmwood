@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "product": "wyrmwood",
+  "policy": "SECURITY.md#cve-response",
+  "description": "Published Wyrmwood security advisories. The log is empty until the first advisory is published; the field definitions below are a template, not advisory entries.",
+  "advisories": [],
+  "id_format": "WYRM-YYYY-NNNN",
+  "advisory_fields": {
+    "id": {
+      "type": "string",
+      "format": "WYRM-YYYY-NNNN",
+      "required": true,
+      "description": "Stable Wyrmwood advisory identifier. Never reused."
+    },
+    "cve": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "CVE-YYYY-NNNNN",
+      "required": true,
+      "description": "CVE identifier when one was assigned; null when no CVE was requested."
+    },
+    "title": {
+      "type": "string",
+      "required": true,
+      "description": "Short, non-exploit summary of the issue."
+    },
+    "severity": {
+      "type": "string",
+      "enum": [
+        "low",
+        "moderate",
+        "high",
+        "critical"
+      ],
+      "required": true,
+      "description": "Qualitative severity after triage. CVSS details, if used, belong in the advisory text."
+    },
+    "affected_versions": {
+      "type": "array",
+      "items": "string",
+      "required": true,
+      "description": "Released versions known to be affected, including ranges where appropriate."
+    },
+    "fixed_versions": {
+      "type": "array",
+      "items": "string",
+      "required": true,
+      "description": "Released versions containing the fix. Empty only while the fix is embargoed."
+    },
+    "reported": {
+      "type": "string",
+      "format": "date",
+      "required": true,
+      "description": "Date the private report was received (YYYY-MM-DD)."
+    },
+    "disclosed": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date",
+      "required": true,
+      "description": "Date the advisory became public (YYYY-MM-DD), or null while embargoed."
+    },
+    "credit": {
+      "type": "string",
+      "required": true,
+      "description": "Reporter credit as agreed, or 'anonymous' when requested."
+    },
+    "references": {
+      "type": "array",
+      "items": "string",
+      "required": true,
+      "description": "Public references such as the GitHub advisory, release notes or upstream fix."
+    },
+    "advisory_url": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "required": true,
+      "description": "Canonical GitHub security advisory URL once published; null while private."
+    },
+    "notes": {
+      "type": "string",
+      "required": false,
+      "description": "Operational mitigations or scope notes that do not disclose exploit details."
+    }
+  }
+}
