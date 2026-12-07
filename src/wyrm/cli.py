@@ -109,6 +109,52 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--output", default=None)
     p.add_argument("--force", action="store_true")
 
+    p = sub.add_parser(
+        "install",
+        help="one-command install + first-run wizard (same-LAN, offline-first)",
+    )
+    _add_config(p)
+    p.add_argument("--interface", default="wlan1", help="monitor interface (default: wlan1)")
+    p.add_argument("--channel", type=int, default=6, help="monitor channel (default: 6)")
+    p.add_argument(
+        "--vpn",
+        choices=["none", "wireguard", "strongswan"],
+        default="none",
+        help="optional LAN-only VPN (default: none; no public relay)",
+    )
+    p.add_argument(
+        "--siem",
+        choices=["none", "local", "remote"],
+        default="none",
+        help="none/local keep alerts on this appliance; remote wires Ocelli",
+    )
+    p.add_argument(
+        "--ocelli-url",
+        default=None,
+        help="Ocelli base URL (required with --siem remote)",
+    )
+    p.add_argument(
+        "--token-file",
+        default=None,
+        help="file containing the Ocelli bearer token (required with "
+        "--siem remote); the token is never printed or placed in argv",
+    )
+    p.add_argument(
+        "--non-interactive",
+        action="store_true",
+        help="never prompt; fully scriptable (existing configs still need --yes)",
+    )
+    p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="print the planned actions and change nothing",
+    )
+    p.add_argument(
+        "--yes",
+        action="store_true",
+        help="replace an existing config without asking",
+    )
+
     p = sub.add_parser("doctor", help="check the sensor end to end")
     _add_config(p)
     p.add_argument("--json", action="store_true")
@@ -2553,6 +2599,10 @@ def dispatch(args) -> int:
             file=sys.stderr,
         )
         return 2
+    if args.command == "install":
+        from .wizard import run_install
+
+        return run_install(args, dry_run=bool(args.dry_run))
     if args.command == "init":
         return cmd_init(args)
     if args.command == "doctor":
