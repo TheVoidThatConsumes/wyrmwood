@@ -76,3 +76,12 @@ def test_ensure_starts_builtin_when_no_backend(tmp_path, monkeypatch):
         assert result["builtin_active"] is True
     finally:
         mdns.stop(cfg)
+
+
+def test_responder_start_stop_is_idempotent():
+    responder = mdnsd.Responder("wyrm.local", lambda: None, port=0)
+    responder.start()
+    assert responder.running
+    responder.stop()
+    assert not responder.running
+    responder.stop()

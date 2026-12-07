@@ -58,6 +58,7 @@ class Responder:
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._responses: list[float] = []
+        self._joined: str | None = None
 
     def build_response(self, data: bytes, address: str | None = None) -> bytes | None:
         if len(data) < 12 or len(data) > MAX_PACKET:
@@ -87,8 +88,32 @@ class Responder:
         )
         return header + question + answer
 
+    def _join(self, sock: socket.socket, address: str | None) -> None:
+        address = address or "0.0.0.0"
+        if address == self._joined:
+            return
+        try:
+            if self._joined and self._joined != "0.0.0.0":
+                sock.setsockopt(
+                    socket.IPPROTO_IP,
+                    socket.IP_DROP_MEMBERSHIP,
+                    socket.inet_aton(MDNS_GROUP) + socket.inet_aton(self._joined),
+                )
+            if address != "0.0.0.0":
+                sock.setsockopt(
+                    socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(address)
+                )
+            sock.setsockopt(
+                socket.IPPROTO_IP,
+                socket.IP_ADD_MEMBERSHIP,
+                socket.inet_aton(MDNS_GROUP) + socket.inet_aton(address),
+            )
+            self._joined = address
+        except OSError as exc:
+            LOG.warning("mDNS interface %s unavailable: %s", address, exc)
+
     def start(self) -> None:
-        if self._thread is not None:
+        if self.running:
             return
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -99,23 +124,22 @@ class Responder:
                 pass
         sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
         sock.bind(("", self.port))
-        sock.setsockopt(
-            socket.IPPROTO_IP,
-            socket.IP_ADD_MEMBERSHIP,
-            socket.inet_aton(MDNS_GROUP) + socket.inet_aton("0.0.0.0"),
-        )
         sock.settimeout(1.0)
         self._sock = sock
         self._stop.clear()
+        self._joined = None
+        self._join(sock, self.address())
         self._thread = threading.Thread(target=self._loop, name="wyrm-mdns", daemon=True)
         self._thread.start()
         LOG.info("mDNS responder advertising %s", self.name)
 
     def _loop(self) -> None:
-        assert self._sock is not None
         while not self._stop.is_set():
+            sock = self._sock
+            if sock is None:
+                break
             try:
-                data, _addr = self._sock.recvfrom(MAX_PACKET)
+                data, _addr = sock.recvfrom(MAX_PACKET)
             except socket.timeout:
                 continue
             except OSError:
@@ -124,27 +148,31 @@ class Responder:
             self._responses = [value for value in self._responses if now - value < 1.0]
             if len(self._responses) >= RATE_LIMIT:
                 continue
-            response = self.build_response(data)
+            address = self.address()
+            if address:
+                self._join(sock, address)
+            response = self.build_response(data, address)
             if not response:
                 continue
             self._responses.append(now)
             try:
-                self._sock.sendto(response, (MDNS_GROUP, self.port))
+                sock.sendto(response, (MDNS_GROUP, self.port))
             except OSError:
                 pass
 
     def stop(self) -> None:
         self._stop.set()
-        if self._sock is not None:
+        sock = self._sock
+        if sock is not None:
             try:
-                self._sock.close()
+                sock.close()
             except OSError:
                 pass
-            self._sock = None
         if self._thread is not None:
             self._thread.join(timeout=3)
             self._thread = None
+        self._sock = None
 
     @property
     def running(self) -> bool:
-        return self._thread is not None
+        return self._thread is not None and self._thread.is_alive()
