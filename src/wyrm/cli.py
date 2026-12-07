@@ -287,6 +287,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="configure only; do not enable/start wyrm-vpn.service",
     )
     veap.add_argument(
+        "--endpoint",
+        default=None,
+        help="stable DNS name clients dial (overrides vpn.endpoint_name/"
+        "vpn.public_endpoint)",
+    )
+    veap.add_argument(
         "--pq",
         action="store_true",
         help="use the post-quantum proposal aes256-sha256-x25519-ke1_mlkem768 "
@@ -956,8 +962,9 @@ def cmd_vpn(args) -> int:
             VpnError,
             WireGuardPeerStore,
             build_peer_conf,
-            lan_ip,
+            endpoint_for_client,
             print_peer_qr,
+            record_profile,
             server_public_key,
         )
 
@@ -984,13 +991,15 @@ def cmd_vpn(args) -> int:
         if not pubkey:
             print("wyrm: cannot read server public key (wg not installed?)", file=sys.stderr)
             return 2
-        endpoint = args.endpoint or config.vpn.public_endpoint
+        endpoint = endpoint_for_client(config, args.endpoint, with_port=True)
         if not endpoint:
-            ip = lan_ip()
-            if not ip:
-                print("wyrm: cannot determine LAN address; pass --endpoint", file=sys.stderr)
-                return 2
-            endpoint = f"{ip}:{config.vpn.listen_port}"
+            print(
+                "wyrm: no stable VPN endpoint; set vpn.endpoint_name (DNS name) "
+                "or vpn.public_endpoint, or pass --endpoint. Refusing to embed "
+                "a LAN IP in the profile.",
+                file=sys.stderr,
+            )
+            return 2
         conf = build_peer_conf(
             config, peer, pubkey, endpoint=endpoint, full_tunnel=args.full_tunnel
         )
@@ -1004,6 +1013,7 @@ def cmd_vpn(args) -> int:
                 file=sys.stderr,
             )
             return 1
+        record_profile(config, kind="wireguard", endpoint=endpoint, content=conf)
         if not print_peer_qr(conf):
             print(
                 "wyrm: qrcode package missing; here is the config text "
@@ -1020,12 +1030,21 @@ def cmd_vpn(args) -> int:
         import secrets
         import socket as socket_module
 
-        from .vpn import lan_ip
+        from .vpn import endpoint_for_client, record_profile
 
         if not is_root():
             print("wyrm: enable-ikev2 requires root", file=sys.stderr)
             return 2
         config = _load(args)
+        endpoint = endpoint_for_client(config, getattr(args, "endpoint", None))
+        if not endpoint:
+            print(
+                "wyrm: no stable VPN endpoint; set vpn.endpoint_name (DNS name) "
+                "or vpn.public_endpoint, or pass --endpoint. Refusing to emit "
+                "an IP-pinned profile.",
+                file=sys.stderr,
+            )
+            return 2
         strong = config.vpn.strongswan
         if getattr(args, "pq", False):
             # RFC 9370 multiple key exchange: X25519 + ML-KEM-768 hybrid.
@@ -1209,16 +1228,18 @@ def cmd_vpn(args) -> int:
                 strong.psk_file = str(psk_path)
             config.save(args.config)
 
-            ip = lan_ip() or "this PC's LAN IP"
             setup = (
                 "Wyrm IKEv2 PSK\n"
-                f"server: {ip}\n"
+                f"server: {endpoint}\n"
                 f"PSK: {generated_psk}\n"
                 "identifier: anything (for example, the client name)\n"
             )
+            record_profile(
+                config, kind="ikev2-psk", endpoint=endpoint, content=setup
+            )
             setup_path = _write_vpn_setup(setup, args.qr)
             print("wyrm: built-in VPN (IKEv2 PSK) configured — no certs, no app")
-            print(f"  server:  this host ({ip} or your LAN IP)")
+            print(f"  server:  {endpoint}")
             print("  tablet/phone: Settings > VPN > + > IKEv2/IPsec PSK")
             print("    server address: this PC's LAN IP")
             print("    identifier: anything (e.g. tablet)")
@@ -1332,20 +1353,20 @@ def cmd_vpn(args) -> int:
         strong.psk_file = None
         config.save(args.config)
 
-        ip = lan_ip() or "this PC's LAN IP"
         if generated_password:
             password_line = f"password: {generated_password}"
         else:
             password_line = f"password: (see {password_file})"
         setup = (
             "Wyrm IKEv2 EAP\n"
-            f"server: {ip}\n"
+            f"server: {endpoint}\n"
             f"username: {args.username}\n"
             f"{password_line}\n"
         )
+        record_profile(config, kind="ikev2-eap", endpoint=endpoint, content=setup)
         setup_path = _write_vpn_setup(setup, args.qr)
         print("wyrm: built-in phone VPN (IKEv2/EAP) configured")
-        print(f"  server:  this host (cert {cert_file})")
+        print(f"  server:  {endpoint} (cert {cert_file})")
         print(f"  username: {args.username}")
         if setup_path:
             print(

@@ -705,6 +705,77 @@ def _check_strongswan(config: Config) -> list[Check]:
                 "policy-based IPsec (no xfrmi configured)",
             )
         )
+    checks.extend(_check_vpn_network(config))
+    return checks
+
+
+def _check_vpn_network(config: Config) -> list[Check]:
+    """Detect firewall drift after an uplink change and profile pinning."""
+    from .vpn import lan_cidr, network_state, profile_state
+
+    checks: list[Check] = []
+    current = lan_cidr()
+    state = network_state(config) or {}
+    if not current:
+        checks.append(
+            Check(
+                "vpn network",
+                "WARN",
+                "cannot determine the uplink CIDR",
+                "check iproute2 and the default route; wyrmd reconciles automatically",
+            )
+        )
+    elif state.get("lan_cidr") == current:
+        checks.append(Check("vpn network", "PASS", f"reconciled for {current}"))
+    elif state.get("lan_cidr"):
+        checks.append(
+            Check(
+                "vpn network",
+                "FAIL",
+                f"firewall reconciled for {state.get('lan_cidr')} but uplink is {current}",
+                "wyrmd reconciles automatically; run sudo wyrm vpn apply to do it now",
+            )
+        )
+    else:
+        checks.append(
+            Check(
+                "vpn network",
+                "WARN",
+                "no reconciliation state yet",
+                "restart wyrmd or run sudo wyrm vpn apply",
+            )
+        )
+    endpoint = config.vpn.endpoint_name or config.vpn.public_endpoint
+    if endpoint:
+        checks.append(Check("vpn endpoint", "PASS", str(endpoint)))
+    else:
+        checks.append(
+            Check(
+                "vpn endpoint",
+                "FAIL",
+                "no stable endpoint name; client profiles would pin a LAN IP",
+                "set vpn.endpoint_name to a DNS name and regenerate profiles",
+            )
+        )
+    profile = profile_state(config)
+    if profile:
+        digest = str(profile.get("sha256") or "")[:12]
+        checks.append(
+            Check(
+                "vpn profile",
+                "PASS",
+                f"{profile.get('kind')} {digest} endpoint={profile.get('endpoint')}",
+            )
+        )
+    else:
+        checks.append(
+            Check(
+                "vpn profile",
+                "WARN",
+                "no client profile generated yet",
+                "wyrm vpn qr or wyrm vpn enable-ikev2",
+            )
+        )
     return checks
 
 
@@ -892,6 +963,7 @@ def _check_vpn(config: Config) -> list[Check]:
             "sudo wyrm vpn apply",
         )
     )
+    checks.extend(_check_vpn_network(config))
     return checks
 
 

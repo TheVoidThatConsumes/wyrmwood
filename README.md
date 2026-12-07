@@ -417,6 +417,8 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "private_key_file": "/etc/wireguard/wg0.key",
     "peer_dir": "/etc/wireguard/peers",
     "public_endpoint": null,
+    "endpoint_name": null,
+    "endpoint_mode": "lan",
     "suricata_interface": null,
     "nat": false,
     "strongswan": {
@@ -661,6 +663,28 @@ sudo wyrm vpn status
   `xfrmi42` and the forwarding/NAT state at boot) and disables the
   WireGuard-only watcher.
 
+### Stable endpoints and network changes
+
+Client profiles use a **stable endpoint name**, not the sensor's current LAN IP.
+Set `vpn.endpoint_name` to a DNS/mDNS name that resolves on the client network
+(or `vpn.public_endpoint` for a public address). `wyrm vpn qr` and
+`wyrm vpn enable-ikev2` **refuse to generate an IP-pinned profile**; `--endpoint`
+is an explicit override for a fixed-address deployment.
+
+`wyrmd` reconciles the IKE/WireGuard firewall when the uplink changes (15 s
+poll, first tick forced), and the firewall accepts RFC1918 ranges so a DHCP or
+AP change does not strand the VPN. `wyrm doctor` reports `vpn network`,
+`vpn endpoint`, and `vpn profile` drift. LAN-only mode still requires the client
+to be on the same LAN; cross-network clients need a public endpoint or relay.
+
+```json
+"vpn": {
+  "enabled": true,
+  "endpoint_name": "sensor-01.lan.example",
+  "endpoint_mode": "lan"
+}
+```
+
 Rollback:
 
 ```bash
@@ -685,7 +709,16 @@ printed — a one-time `0600` setup file (plus a scannable QR with `--qr`) is
 written to a runtime directory so the phone can be enrolled without copying
 secrets from the terminal. Delete the setup file once the phone connects.
 Re-provisioning with a new PSK requires `--rotate` so you never silently
-break enrolled devices. `--username <name>` switches to EAP with a
+break enrolled devices.
+
+**The profile needs a stable endpoint.** Set `vpn.endpoint_name` (DNS/mDNS) or
+`vpn.public_endpoint` first; `enable-ikev2` refuses to emit a profile that pins
+the sensor's current LAN IP. For a fixed-address lab, pass `--endpoint` as an
+explicit override. A client profile is only valid while its endpoint name
+resolves to the sensor and the client can route to it; cross-network use needs
+a public endpoint or relay, not a new IP typed into the phone.
+
+`--username <name>` switches to EAP with a
 self-signed server certificate instead of a PSK. `--pq` opts into the
 `aes256-sha256-x25519-ke1_mlkem768` hybrid proposal (RFC 9370; strongSwan
 >= 6.0.2 with OpenSSL 3.5+). Native iOS/Android IKEv2 clients do not support
@@ -710,10 +743,11 @@ sudo wyrm vpn qr --peer phone            # prints a QR of the full client config
 # phone/tablet: WireGuard app -> + -> Scan from QR code  (no certs, no fields)
 ```
 
-(`vpn qr` embeds the 0600 peer key, the server public key, the detected LAN
-endpoint and the allowed IPs; `--full-tunnel` switches to `0.0.0.0/0`. For
-client-supplied keys it prints the summary fields instead — nothing private
-is stored to embed.)
+(`vpn qr` embeds the 0600 peer key, the server public key, the configured
+stable endpoint and the allowed IPs; `--full-tunnel` switches to `0.0.0.0/0`.
+For client-supplied keys it prints the summary fields instead — nothing private
+is stored to embed. Set `vpn.endpoint_name` or pass `--endpoint`; an IP-pinned
+profile is refused by default.)
 
 The wg0 instance writes its own `/var/log/suricata/wg0-eve.json`
 (never the main instance's eve.json) with community-id, event-time

@@ -204,6 +204,7 @@ def test_vpn_enable_ikev2_one_shot(tmp_path, monkeypatch):
 
     _os.chmod(keyfile, 0o600)
     cfg0.vpn.strongswan.private_key_file = str(keyfile)
+    cfg0.vpn.endpoint_name = "sensor.test"
     cfg0.save(path)
     cert = tmp_path / "server.pem"
     cert.write_text("CERT")
@@ -268,6 +269,7 @@ def _ikev2_seed_config(tmp_path):
     _os.chmod(keyfile, 0o600)
     cfg = Config()
     cfg.vpn.strongswan.private_key_file = str(keyfile)
+    cfg.vpn.endpoint_name = "sensor.test"
     path = tmp_path / "config.json"
     cfg.save(path)
     return path

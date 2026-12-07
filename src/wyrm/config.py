@@ -24,6 +24,10 @@ DEFAULT_LOG_DIR = str(platform_paths.log_dir())
 DEFAULT_MIRROR_SPOOL_DIR = str(platform_paths.mirror_spool_dir())
 CONFIG_SCHEMA_VERSION = 1
 _IFACE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,32}$")
+_HOSTNAME_RE = re.compile(
+    r"^(?=.{1,253}\.?$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*"
+    r"[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.?$"
+)
 
 
 def _is_int(value: Any) -> bool:
@@ -311,6 +315,11 @@ class VpnConfig:
     private_key_file: str = "/etc/wireguard/wg0.key"
     peer_dir: str = "/etc/wireguard/peers"
     public_endpoint: str | None = None
+    # Stable name clients dial instead of a LAN IP. A LAN change must never
+    # invalidate an issued profile; resolve this name to the current address
+    # (DNS, mDNS or the Ocelli endpoint record).
+    endpoint_name: str | None = None
+    endpoint_mode: str = "lan"  # lan | public | relay
     # WiFi-native full-L7 path: when set, this is the tunnel interface a
     # Suricata instance watches (traffic lands decrypted on the concentrator);
     # doctor and health verify the interface and Suricata attachment.
@@ -944,6 +953,17 @@ class Config:
                 _is_host_port(vpn.public_endpoint),
                 "vpn.public_endpoint must be host:port",
             )
+        if vpn.endpoint_name is not None:
+            check(
+                isinstance(vpn.endpoint_name, str)
+                and bool(_HOSTNAME_RE.fullmatch(vpn.endpoint_name)),
+                "vpn.endpoint_name must be a DNS hostname "
+                "(no scheme, path or port)",
+            )
+        check(
+            vpn.endpoint_mode in {"lan", "public", "relay"},
+            "vpn.endpoint_mode must be one of: lan, public, relay",
+        )
         check(
             vpn.suricata_interface is None
             or (

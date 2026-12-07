@@ -62,6 +62,7 @@ def make_strongswan(tmp_path, *, enabled=True, key_mode=0o600):
     )
     cfg.vpn.enabled = enabled
     cfg.vpn.provider = "strongswan"
+    cfg.vpn.endpoint_name = "sensor.test"
     cfg.vpn.strongswan.remote_gateway = "192.0.2.10"
     cfg.vpn.strongswan.local_ts = ["10.10.0.0/24"]
     cfg.vpn.strongswan.remote_ts = ["10.20.0.0/24"]

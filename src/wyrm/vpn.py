@@ -2,8 +2,10 @@
 
 Nothing here runs unless ``vpn.enabled=true`` and an operator explicitly calls
 ``wyrm vpn apply`` (or starts the opt-in unit). Apply uses explicit ``ip`` and
-``wg`` operations only: no ``wg-quick``, routes, NAT, forwarding, DNS, firewall,
-or default-interface changes.
+``wg`` operations only: no ``wg-quick``, routes, NAT, forwarding, DNS, or
+default-interface changes. Firewall scoping (UDP listen_port to RFC1918) is
+opt-in by the presence of an ``inet filter input`` chain and is always
+comment-tagged so it can be removed idempotently.
 
 Private keys are generated locally and written once to ``0600`` files inside a
 ``0700`` peer directory. They are never returned by the public API, printed,
@@ -18,8 +20,10 @@ it is excluded from ``Peer.to_dict()``, ``repr``, and CLI output.
 from __future__ import annotations
 
 import base64
+import hashlib
 import ipaddress
 import json
+import logging
 import os
 import re
 import shutil
@@ -39,6 +43,8 @@ from .config import Config, StrongSwanConfig
 from .contracts import public_key_fingerprint
 
 PEER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$")
+LAN_CLIENT_RANGES = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+LOG = logging.getLogger("wyrm.vpn")
 VPN_CONNECTED_WITHIN_SECONDS = 180
 # Runtime tmpfs for the rendered swanctl secrets conf (RAM only; cleared on
 # reboot). The conf.d entry is a managed symlink to this file.
@@ -708,6 +714,12 @@ class WireGuardProvider(VpnProvider):
             raise
 
         nat = apply_nat(config) if cfg.nat else None
+        firewall = None
+        try:
+            firewall = _apply_wireguard_firewall(self.config)
+        except VpnError as exc:
+            LOG.warning("wireguard firewall not applied: %s", exc)
+            firewall = f"error: {exc}"
 
         return {
             "status": "applied",
@@ -719,6 +731,7 @@ class WireGuardProvider(VpnProvider):
             "created_interface": created,
             "server_key_generated": key_generated,
             "nat": nat,
+            "firewall": firewall,
         }
 
     def down(self) -> dict:
@@ -736,6 +749,10 @@ class WireGuardProvider(VpnProvider):
                 f"refusing to delete {cfg.interface}: it is not a WireGuard interface"
             )
         _run([ip, "link", "del", "dev", cfg.interface])
+        try:
+            _nft_delete_commented("inet", "filter", "input", "wyrm-wireguard")
+        except VpnError:
+            pass
         return {"status": "down", "interface": cfg.interface}
 
     def add_peer(
@@ -1664,6 +1681,100 @@ def lan_cidr() -> str | None:
     return None
 
 
+def lan_interface() -> str | None:
+    """The interface carrying the default route (the VPN uplink)."""
+    if not shutil.which("ip"):
+        return None
+    try:
+        proc = subprocess.run(
+            ["ip", "-4", "route", "get", "1.1.1.1"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    parts = proc.stdout.split()
+    try:
+        return parts[parts.index("dev") + 1]
+    except (ValueError, IndexError):
+        return None
+
+
+def endpoint_host(config: Config, override: str | None = None) -> str | None:
+    """Stable endpoint clients dial: override, public endpoint, then name."""
+    value = override or config.vpn.public_endpoint or config.vpn.endpoint_name
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    return value or None
+
+
+def endpoint_for_client(
+    config: Config, override: str | None = None, *, with_port: bool = False
+) -> str | None:
+    """Endpoint for a generated client profile.
+
+    A LAN IP is deliberately not a fallback: profiles must survive an uplink
+    change, so callers refuse to generate one without a stable endpoint.
+    """
+    host = endpoint_host(config, override)
+    if not host:
+        return None
+    if with_port and ":" not in host:
+        return f"{host}:{config.vpn.listen_port}"
+    return host
+
+
+def _write_state_file(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+
+
+def record_profile(
+    config: Config, *, kind: str, endpoint: str, content: str
+) -> dict:
+    """Record non-secret profile metadata: never the PSK/private key."""
+    data = {
+        "kind": kind,
+        "endpoint": endpoint,
+        "sha256": hashlib.sha256(content.encode("utf-8")).hexdigest(),
+        "generated_at": _now_iso(),
+        "mode": config.vpn.endpoint_mode,
+    }
+    _write_state_file(Path(config.state_dir) / "vpn-profile.json", data)
+    return data
+
+
+def profile_state(config: Config) -> dict | None:
+    try:
+        return json.loads(
+            (Path(config.state_dir) / "vpn-profile.json").read_text(
+                encoding="utf-8"
+            )
+        )
+    except (OSError, ValueError):
+        return None
+
+
+def network_state(config: Config) -> dict | None:
+    try:
+        return json.loads(
+            (Path(config.state_dir) / "vpn-network.json").read_text(
+                encoding="utf-8"
+            )
+        )
+    except (OSError, ValueError):
+        return None
+
+
+def record_network_state(config: Config, payload: dict) -> None:
+    _write_state_file(Path(config.state_dir) / "vpn-network.json", payload)
+
+
 def build_peer_conf(
     config: Config,
     peer: Peer,
@@ -1916,41 +2027,29 @@ def _apply_mss_clamp(subnets: list[str]) -> None:
             )
 
 
-def _apply_vpn_firewall(config: Config) -> str | None:
-    """Restrict strongSwan IKEv2 (UDP 500/4500) to the LAN by default.
+def _apply_udp_firewall(port: int, comment: str) -> None:
+    """Insert accept-from-RFC1918 then drop for one UDP port.
 
-    Only extends an existing ``inet filter input`` chain; it never creates a
-    firewall or touches unrelated rules. ``vpn.public_endpoint`` opts out
-    (intentional WAN exposure) and removes any rules we previously added.
+    RFC1918 rather than the current LAN CIDR: a DHCP/interface change must
+    not strand the VPN. Public sources remain dropped unless
+    ``vpn.public_endpoint`` explicitly opens the listener.
     """
-    if config.vpn.provider != "strongswan":
-        return None
-    if not _nft_chain_exists("inet", "filter", "input"):
-        return None
-    _nft_delete_commented("inet", "filter", "input", "wyrm-ikev2")
-    if config.vpn.public_endpoint:
-        return "open (vpn.public_endpoint configured)"
-    cidr = lan_cidr()
-    if not cidr:
-        return None
-    for port in (500, 4500):
-        # Insert the drop first, then the accept: each insert prepends, so
-        # the final order is accept-from-LAN, drop-everything-else.
-        _run_nft(
-            [
-                "insert",
-                "rule",
-                "inet",
-                "filter",
-                "input",
-                "udp",
-                "dport",
-                str(port),
-                "drop",
-                "comment",
-                "wyrm-ikev2",
-            ]
-        )
+    _run_nft(
+        [
+            "insert",
+            "rule",
+            "inet",
+            "filter",
+            "input",
+            "udp",
+            "dport",
+            str(port),
+            "drop",
+            "comment",
+            comment,
+        ]
+    )
+    for cidr in LAN_CLIENT_RANGES:
         _run_nft(
             [
                 "insert",
@@ -1966,30 +2065,61 @@ def _apply_vpn_firewall(config: Config) -> str | None:
                 cidr,
                 "accept",
                 "comment",
-                "wyrm-ikev2",
+                comment,
             ]
         )
-        # The pool/NAT path is IPv4-only; close the IPv6 wildcard listener
-        # too so the bind is not reachable on an IPv6 path we do not serve.
-        _run_nft(
-            [
-                "insert",
-                "rule",
-                "inet",
-                "filter",
-                "input",
-                "meta",
-                "nfproto",
-                "ipv6",
-                "udp",
-                "dport",
-                str(port),
-                "drop",
-                "comment",
-                "wyrm-ikev2",
-            ]
-        )
-    return f"inet filter input: udp 500/4500 from {cidr} (IPv6 closed)"
+    # The pool/NAT path is IPv4-only; close the IPv6 wildcard listener too.
+    _run_nft(
+        [
+            "insert",
+            "rule",
+            "inet",
+            "filter",
+            "input",
+            "meta",
+            "nfproto",
+            "ipv6",
+            "udp",
+            "dport",
+            str(port),
+            "drop",
+            "comment",
+            comment,
+        ]
+    )
+
+
+def _apply_vpn_firewall(config: Config) -> str | None:
+    """Restrict strongSwan IKEv2 (UDP 500/4500) to private LANs.
+
+    Only extends an existing ``inet filter input`` chain; it never creates a
+    firewall or touches unrelated rules. ``vpn.public_endpoint`` opts out
+    (intentional WAN exposure) and removes any rules we previously added.
+    """
+    if config.vpn.provider != "strongswan":
+        return None
+    if not _nft_chain_exists("inet", "filter", "input"):
+        return None
+    _nft_delete_commented("inet", "filter", "input", "wyrm-ikev2")
+    if config.vpn.public_endpoint:
+        return "open (vpn.public_endpoint configured)"
+    for port in (500, 4500):
+        _apply_udp_firewall(port, "wyrm-ikev2")
+    return "inet filter input: udp 500/4500 from RFC1918 LANs (IPv6 closed)"
+
+
+def _apply_wireguard_firewall(config: Config) -> str | None:
+    """Restrict WireGuard (UDP listen_port) to private LANs when nft exists."""
+    if config.vpn.provider != "wireguard" or not config.vpn.enabled:
+        return None
+    if not _nft_chain_exists("inet", "filter", "input"):
+        return None
+    _nft_delete_commented("inet", "filter", "input", "wyrm-wireguard")
+    if config.vpn.public_endpoint:
+        return "open (vpn.public_endpoint configured)"
+    port = int(config.vpn.listen_port)
+    _apply_udp_firewall(port, "wyrm-wireguard")
+    return f"inet filter input: udp {port} from RFC1918 LANs (IPv6 closed)"
 
 
 def apply_nat(config: Config) -> dict:

@@ -24,7 +24,14 @@ from .honeypot import collect_honeypot_health
 from .outbox import Outbox
 from .system import capture_interfaces, hop_plan_for, mirror_status
 from .util import run, which
-from .vpn import collect_vpn_health
+from .vpn import (
+    collect_vpn_health,
+    lan_cidr,
+    lan_interface,
+    lan_ip,
+    network_state,
+    profile_state,
+)
 from .wyrmd import component_states as daemon_component_states
 
 
@@ -391,6 +398,22 @@ def collect_health(config: Config) -> dict:
 
     loss = _capture_loss(capture_stats)
     coverage = _capture_coverage(config, channel)
+    current_cidr = lan_cidr()
+    net_state = network_state(config) or {}
+    network = {
+        "interface": lan_interface(),
+        "lan_ip": lan_ip(),
+        "lan_cidr": current_cidr,
+        "endpoint_name": config.vpn.endpoint_name,
+        "endpoint_mode": config.vpn.endpoint_mode,
+        "public_endpoint": config.vpn.public_endpoint,
+        "firewall": net_state.get("firewall"),
+        "reconciled_at": net_state.get("reconciled_at"),
+        "firewall_matches_lan": (
+            net_state.get("lan_cidr") == current_cidr if net_state else None
+        ),
+        "profile": profile_state(config),
+    }
     health = {
         "capture": {
             "state": capture_state,
@@ -421,6 +444,7 @@ def collect_health(config: Config) -> dict:
             "devices": _device_counts(config),
         },
         "vpn": vpn_state,
+        "network": network,
         "vpn_suricata": vpn_suricata,
         "honeypot": honeypot_state,
         "mirror": mirror_state,

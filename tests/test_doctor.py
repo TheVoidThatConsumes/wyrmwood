@@ -559,6 +559,7 @@ def test_strongswan_doctor_accepts_active_apply_unit(monkeypatch):
     cfg = Config()
     cfg.vpn.provider = "strongswan"
     cfg.vpn.enabled = True
+    cfg.vpn.endpoint_name = "sensor.test"
     cfg.vpn.strongswan.xfrm_if_id = 42
 
     monkeypatch.setattr("wyrm.doctor.which", lambda name: f"/usr/bin/{name}")
@@ -590,6 +591,7 @@ def test_strongswan_doctor_flags_wireguard_watcher(monkeypatch):
     cfg = Config()
     cfg.vpn.provider = "strongswan"
     cfg.vpn.enabled = True
+    cfg.vpn.endpoint_name = "sensor.test"
     cfg.vpn.strongswan.xfrm_if_id = 42
 
     monkeypatch.setattr("wyrm.doctor.which", lambda name: f"/usr/bin/{name}")

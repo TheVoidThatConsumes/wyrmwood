@@ -786,11 +786,13 @@ def test_apply_vpn_firewall_scopes_ikev2_to_lan(monkeypatch, tmp_path):
 
     detail = vpn_module._apply_vpn_firewall(cfg)
     assert detail == (
-        "inet filter input: udp 500/4500 from 192.0.2.0/24 (IPv6 closed)"
+        "inet filter input: udp 500/4500 from RFC1918 LANs (IPv6 closed)"
     )
     assert deleted
     joined = [" ".join(c) for c in calls]
-    assert sum("accept" in c and "192.0.2.0/24" in c for c in joined) == 2
+    assert sum("accept" in c for c in joined) == 6
+    for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"):
+        assert sum("accept" in c and cidr in c for c in joined) == 2
     assert sum("drop" in c for c in joined) == 4
     assert sum("nfproto ipv6" in c for c in joined) == 2
     assert any("dport 500" in c for c in joined)
@@ -818,3 +820,68 @@ def test_apply_vpn_firewall_public_endpoint_opens_and_cleans(monkeypatch, tmp_pa
     detail = vpn_module._apply_vpn_firewall(cfg)
     assert detail == "open (vpn.public_endpoint configured)"
     assert deleted
+
+
+def test_endpoint_for_client_requires_stable_name(tmp_path):
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    assert vpn_mod.endpoint_for_client(cfg) is None
+    cfg.vpn.endpoint_name = "sensor-01.lan.example"
+    assert vpn_mod.endpoint_for_client(cfg) == "sensor-01.lan.example"
+    assert (
+        vpn_mod.endpoint_for_client(cfg, with_port=True)
+        == "sensor-01.lan.example:51820"
+    )
+    cfg.vpn.public_endpoint = "vpn.example.net:443"
+    assert (
+        vpn_mod.endpoint_for_client(cfg, with_port=True)
+        == "vpn.example.net:443"
+    )
+
+
+def test_record_profile_stores_hash_not_content(tmp_path):
+    import hashlib
+    from pathlib import Path
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    data = vpn_mod.record_profile(
+        cfg, kind="ikev2-psk", endpoint="sensor.lan", content="PSK TOP-SECRET"
+    )
+    assert data["sha256"] == hashlib.sha256(b"PSK TOP-SECRET").hexdigest()
+    raw = (Path(cfg.state_dir) / "vpn-profile.json").read_text()
+    assert "TOP-SECRET" not in raw
+    assert vpn_mod.profile_state(cfg)["endpoint"] == "sensor.lan"
+
+
+def test_network_reconciler_reapplies_on_change(monkeypatch, tmp_path):
+    from wyrm import netwatch
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.vpn.enabled = True
+    cfg.vpn.provider = "strongswan"
+    calls = []
+    monkeypatch.setattr(netwatch, "lan_interface", lambda: "wlan0")
+    monkeypatch.setattr(netwatch, "lan_ip", lambda: "10.0.0.5")
+    monkeypatch.setattr(netwatch, "lan_cidr", lambda: "10.0.0.0/24")
+    monkeypatch.setattr(
+        netwatch,
+        "_apply_vpn_firewall",
+        lambda config: calls.append("apply") or "ok",
+    )
+    reconciler = netwatch.NetworkReconciler(cfg)
+    assert reconciler.reconcile()["status"] == "reconciled"
+    assert calls == ["apply"]
+    assert reconciler.reconcile()["status"] == "unchanged"
+    monkeypatch.setattr(netwatch, "lan_cidr", lambda: "10.1.0.0/24")
+    assert reconciler.reconcile()["status"] == "reconciled"
+    assert calls == ["apply", "apply"]
+
+
+def test_vpn_endpoint_validation(tmp_path):
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.vpn.endpoint_name = "https://bad/path"
+    with pytest.raises(ValueError):
+        cfg.validate()
+    cfg.vpn.endpoint_name = "sensor.lan"
+    cfg.vpn.endpoint_mode = "bogus"
+    with pytest.raises(ValueError):
+        cfg.validate()

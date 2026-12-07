@@ -147,6 +147,7 @@ class Supervisor:
         backoff_max: float = DEFAULT_BACKOFF_MAX,
         stable_seconds: float = DEFAULT_STABLE_SECONDS,
         stop_timeout: float = DEFAULT_STOP_TIMEOUT,
+        network_interval: float = 15.0,
         status_file: str | os.PathLike[str] | None = None,
         spawn: Spawn | None = None,
         clock: Clock = time.monotonic,
@@ -170,6 +171,7 @@ class Supervisor:
         self.backoff_max = max(self.backoff_initial, float(backoff_max))
         self.stable_seconds = max(0.0, float(stable_seconds))
         self.stop_timeout = max(0.1, float(stop_timeout))
+        self.network_interval = max(0.0, float(network_interval))
         self.status_file = (
             Path(status_file) if status_file is not None else status_path(config)
         )
@@ -191,6 +193,9 @@ class Supervisor:
         self._stopping = False
         self._last_status_write = -1.0
         self._last_status_payload: str | None = None
+        self._next_network_mono = 0.0
+        self._network_first = True
+        self._network_reconciler = None
 
     def _default_spawn(self, argv: Sequence[str]) -> object:
         return subprocess.Popen(
@@ -287,10 +292,30 @@ class Supervisor:
             ):
                 self._start_runtime(runtime)
         self._tick_health(now)
+        self._tick_network(now)
         self._write_status()
         return any(
             runtime.state in {"running", "restarting"} for runtime in self._runtimes
         )
+
+    def _tick_network(self, now: float) -> None:
+        """Reconcile the VPN firewall when the uplink network changes."""
+        if self.network_interval <= 0:
+            return
+        if now < self._next_network_mono:
+            return
+        self._next_network_mono = now + self.network_interval
+        try:
+            if self._network_reconciler is None:
+                from .netwatch import NetworkReconciler
+
+                self._network_reconciler = NetworkReconciler(self.config)
+            force = self._network_first
+            self._network_first = False
+            self._network_reconciler.reconcile(force=force)
+        except Exception:
+            # A firewall/tool failure must never take the sensor down.
+            LOG.exception("network reconciliation failed; continuing")
 
     def _tick_health(self, now: float) -> None:
         if not self.health_command:
@@ -562,6 +587,12 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--backoff-max", type=float, default=DEFAULT_BACKOFF_MAX)
     run.add_argument("--stable-seconds", type=float, default=DEFAULT_STABLE_SECONDS)
     run.add_argument("--stop-timeout", type=float, default=DEFAULT_STOP_TIMEOUT)
+    run.add_argument(
+        "--network-interval",
+        type=float,
+        default=15.0,
+        help="seconds between VPN uplink reconciliation checks (0 disables)",
+    )
     status = sub.add_parser("status", help="show daemon status")
     status.add_argument("--json", action="store_true")
     status.add_argument("--max-age", type=float, default=STATUS_MAX_AGE_SECONDS)
@@ -585,6 +616,7 @@ def main(argv: list[str] | None = None) -> int:
         backoff_max=args.backoff_max,
         stable_seconds=args.stable_seconds,
         stop_timeout=args.stop_timeout,
+        network_interval=args.network_interval,
     )
     return supervisor.run_forever()
 

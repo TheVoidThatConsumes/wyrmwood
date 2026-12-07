@@ -33,9 +33,15 @@ def _ns(**kwargs) -> SimpleNamespace:
     return SimpleNamespace(**base)
 
 
+def _ike_config(path):
+    cfg = Config()
+    cfg.vpn.endpoint_name = "sensor.test"
+    cfg.save(path)
+
+
 def test_psk_refuses_existing_without_rotate(tmp_path, monkeypatch):
     path = tmp_path / "config.json"
-    Config().save(path)
+    _ike_config(path)
     psk = tmp_path / "wyrm.psk"
     psk.write_text("old-secret\n")
     monkeypatch.setattr(cli_module, "is_root", lambda: True)
@@ -48,7 +54,7 @@ def test_psk_refuses_existing_without_rotate(tmp_path, monkeypatch):
 
 def test_psk_rotates_with_force_and_redacts(tmp_path, monkeypatch, capsys):
     path = tmp_path / "config.json"
-    Config().save(path)
+    _ike_config(path)
     psk = tmp_path / "wyrm.psk"
     psk.write_text("old-secret\n")
     monkeypatch.setattr(cli_module, "is_root", lambda: True)
@@ -69,7 +75,7 @@ def test_psk_rotates_with_force_and_redacts(tmp_path, monkeypatch, capsys):
 
 def test_psk_setup_file_contains_secret_but_stdout_does_not(tmp_path, monkeypatch, capsys):
     path = tmp_path / "config.json"
-    Config().save(path)
+    _ike_config(path)
     captured: dict[str, str] = {}
 
     def fake_setup(content, qr):
@@ -107,7 +113,7 @@ def test_config_show_redacts_secrets(tmp_path, capsys):
 
 def test_config_ocelli_token_stdin(tmp_path, monkeypatch, capsys):
     path = tmp_path / "config.json"
-    Config().save(path)
+    _ike_config(path)
     monkeypatch.setattr(sys, "stdin", io.StringIO("stdin-token-456\n"))
     rc = main(
         ["--config", str(path), "config", "ocelli", "--url", "https://x", "--token-stdin"]
@@ -118,7 +124,7 @@ def test_config_ocelli_token_stdin(tmp_path, monkeypatch, capsys):
 
 def test_config_ocelli_token_file(tmp_path, capsys):
     path = tmp_path / "config.json"
-    Config().save(path)
+    _ike_config(path)
     token_file = tmp_path / "tok"
     token_file.write_text("file-token-789\n")
     os.chmod(token_file, 0o600)
@@ -140,7 +146,7 @@ def test_config_ocelli_token_file(tmp_path, capsys):
 
 def test_ikev2_missing_swanctl_hint(tmp_path, monkeypatch, capsys):
     path = tmp_path / "config.json"
-    Config().save(path)
+    _ike_config(path)
     psk = tmp_path / "wyrm.psk"
     monkeypatch.setattr(cli_module, "is_root", lambda: True)
     monkeypatch.setattr(cli_module, "which", lambda name: None)
@@ -154,7 +160,7 @@ def test_ikev2_missing_swanctl_hint(tmp_path, monkeypatch, capsys):
 
 def test_ikev2_install_flag_installs_strongswan(tmp_path, monkeypatch, capsys):
     path = tmp_path / "config.json"
-    Config().save(path)
+    _ike_config(path)
     psk = tmp_path / "wyrm.psk"
     state = {"swanctl": False, "calls": []}
 
