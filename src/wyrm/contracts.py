@@ -13,6 +13,8 @@ from typing import Any
 SCHEMA_VERSION = 1
 
 SOURCE_IDS = "wyrm-ids"
+SOURCE_NIDS = "wyrm-nids"
+SOURCE_NSM = "wyrm-nsm"
 SOURCE_VPN = "wyrm-vpn"
 SOURCE_HONEYPOT = "wyrm-honeypot"
 SOURCE_HEALTH = "wyrm-health"
@@ -170,6 +172,19 @@ RF_FORBIDDEN_FIELDS = {
     "cookie",
     "session_key",
 }
+
+NIDS_EVENT_TYPES = ("alert", "flow", "dns", "tls", "http")
+
+# Suricata emits alert.severity on the Ocelli 1..5 scale (1 = most severe).
+NIDS_SEVERITY_LABEL = {
+    1: "critical",
+    2: "high",
+    3: "medium",
+    4: "low",
+    5: "info",
+}
+
+NIDS_FINGERPRINT_FIELDS = ("ja4", "ja4s", "ja4x", "ja4h")
 
 
 def _canonical(value: Any) -> str:
@@ -840,3 +855,261 @@ def honeypot_event(
     }
     validate_honeypot_event(event)
     return event
+
+
+def _nids_text(value: Any, label: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"NIDS {label} must be a string or null")
+    return value[:512]
+
+
+def _nids_required_text(value: Any, label: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"NIDS {label} must be a non-empty string")
+    return value[:512]
+
+
+def _nids_port(value: Any, label: str) -> int | None:
+    if value is None:
+        return None
+    if (
+        not isinstance(value, int)
+        or isinstance(value, bool)
+        or not 0 <= value <= 65535
+    ):
+        raise ValueError(f"NIDS {label} must be 0..65535 or null")
+    return value
+
+
+def _nids_bytes(value: Any, label: str) -> int | None:
+    if value is None:
+        return None
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise ValueError(f"NIDS {label} must be a non-negative integer or null")
+    return value
+
+
+def _nids_flow_id(value: Any) -> int | str | None:
+    if value is None:
+        return None
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    if isinstance(value, str) and value:
+        return value[:512]
+    raise ValueError("NIDS flow_id must be a non-negative integer, string, or null")
+
+
+def _nids_part(value: Any) -> str:
+    return "" if value is None else str(value)
+
+
+def _nids_stable_id(source: str, engine: str, sensor: str, stable_key: str) -> str:
+    material = "|".join((source, engine, sensor, stable_key))
+    digest = hashlib.sha256(material.encode("utf-8")).hexdigest()
+    return f"{source}:{digest}"
+
+
+def _nids_envelope(
+    source: str,
+    *,
+    host: str,
+    timestamp: str,
+    event_type: str,
+    engine: str,
+    sensor_id: str | None = None,
+    src_ip: str | None = None,
+    dst_ip: str | None = None,
+    src_port: int | None = None,
+    dst_port: int | None = None,
+    proto: str | None = None,
+    app_proto: str | None = None,
+    community_id: str | None = None,
+    flow_id: int | str | None = None,
+    eve_event_type: str | None = None,
+    signature: str | None = None,
+    signature_id: int | None = None,
+    category: str | None = None,
+    severity: int | None = None,
+    ja4: str | None = None,
+    ja4s: str | None = None,
+    ja4x: str | None = None,
+    ja4h: str | None = None,
+    bytes_toserver: int | None = None,
+    bytes_toclient: int | None = None,
+    stable_key: str | None = None,
+) -> dict[str, Any]:
+    """Shared wyrm-nids / wyrm-nsm envelope builder.
+
+    Only flow metadata is accepted. There are deliberately no payload, HTTP
+    body, header, credential, or key parameters: those bytes never cross the
+    Ocelli boundary.
+    """
+    if event_type not in NIDS_EVENT_TYPES:
+        raise ValueError(f"unknown NIDS event_type: {event_type}")
+    host = _nids_required_text(host, "host")
+    timestamp = _nids_required_text(timestamp, "timestamp")
+    engine = _nids_required_text(engine, "engine")
+    if sensor_id is not None:
+        sensor_id = _nids_required_text(sensor_id, "sensor_id")
+
+    src_ip = _nids_text(src_ip, "src_ip")
+    dst_ip = _nids_text(dst_ip, "dst_ip")
+    src_port = _nids_port(src_port, "src_port")
+    dst_port = _nids_port(dst_port, "dst_port")
+    proto = _nids_text(proto, "proto")
+    app_proto = _nids_text(app_proto, "app_proto")
+    community_id = _nids_text(community_id, "community_id")
+    flow_id = _nids_flow_id(flow_id)
+    eve_event_type = _nids_text(eve_event_type or event_type, "eve_event_type")
+
+    if event_type == "alert":
+        signature = _nids_required_text(signature, "signature")
+        category = _nids_required_text(category, "category")
+        if (
+            not isinstance(signature_id, int)
+            or isinstance(signature_id, bool)
+            or signature_id < 0
+        ):
+            raise ValueError("NIDS signature_id must be a non-negative integer")
+        if (
+            not isinstance(severity, int)
+            or isinstance(severity, bool)
+            or severity not in NIDS_SEVERITY_LABEL
+        ):
+            raise ValueError("NIDS alert severity must be an integer 1..5")
+        level = NIDS_SEVERITY_LABEL[severity]
+    else:
+        level = "info"
+
+    if stable_key is None:
+        if event_type == "alert":
+            stable_key = f"{_nids_part(community_id or flow_id)}|{timestamp}"
+        else:
+            stable_key = f"{_nids_part(flow_id)}|{event_type}|{timestamp}"
+    stable_key = _nids_required_text(stable_key, "stable_key")
+
+    fingerprint: dict[str, str] = {}
+    for field, value in zip(
+        NIDS_FINGERPRINT_FIELDS, (ja4, ja4s, ja4x, ja4h)
+    ):
+        text = _nids_text(value, field)
+        if text is not None:
+            fingerprint[field] = text
+
+    entities = {
+        "src_ip": src_ip,
+        "dst_ip": dst_ip,
+        "src_port": src_port,
+        "dst_port": dst_port,
+    }
+    data: dict[str, Any] = {
+        "nids": {
+            "engine": engine,
+            "eve_event_type": eve_event_type,
+            "community_id": community_id,
+            "flow_id": flow_id,
+            "app_proto": app_proto,
+            "proto": proto,
+        }
+    }
+    if event_type == "alert":
+        data["alert"] = {
+            "signature": signature,
+            "signature_id": signature_id,
+            "category": category,
+            "severity": severity,
+        }
+    else:
+        data["flow"] = {
+            "src_ip": src_ip,
+            "dst_ip": dst_ip,
+            "src_port": src_port,
+            "dst_port": dst_port,
+            "proto": proto,
+            "app_proto": app_proto,
+            "bytes_toserver": _nids_bytes(bytes_toserver, "bytes_toserver"),
+            "bytes_toclient": _nids_bytes(bytes_toclient, "bytes_toclient"),
+        }
+    if fingerprint:
+        data["fingerprint"] = fingerprint
+
+    sensor = sensor_id or host
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "id": _nids_stable_id(source, engine, sensor, stable_key),
+        "source": source,
+        "event_type": event_type,
+        "timestamp": timestamp,
+        "host": host,
+        "sensor_id": sensor_id,
+        "severity": level,
+        "entities": entities,
+        "data": data,
+    }
+
+
+def nids_event(
+    *,
+    host: str,
+    timestamp: str,
+    event_type: str,
+    engine: str = "suricata",
+    sensor_id: str | None = None,
+    src_ip: str | None = None,
+    dst_ip: str | None = None,
+    src_port: int | None = None,
+    dst_port: int | None = None,
+    proto: str | None = None,
+    app_proto: str | None = None,
+    community_id: str | None = None,
+    flow_id: int | str | None = None,
+    eve_event_type: str | None = None,
+    signature: str | None = None,
+    signature_id: int | None = None,
+    category: str | None = None,
+    severity: int | None = None,
+    ja4: str | None = None,
+    ja4s: str | None = None,
+    ja4x: str | None = None,
+    ja4h: str | None = None,
+    bytes_toserver: int | None = None,
+    bytes_toclient: int | None = None,
+    stable_key: str | None = None,
+) -> dict[str, Any]:
+    """Ocelli envelope for one normalized Suricata observation."""
+    return _nids_envelope(
+        SOURCE_NIDS,
+        host=host,
+        timestamp=timestamp,
+        event_type=event_type,
+        engine=engine,
+        sensor_id=sensor_id,
+        src_ip=src_ip,
+        dst_ip=dst_ip,
+        src_port=src_port,
+        dst_port=dst_port,
+        proto=proto,
+        app_proto=app_proto,
+        community_id=community_id,
+        flow_id=flow_id,
+        eve_event_type=eve_event_type,
+        signature=signature,
+        signature_id=signature_id,
+        category=category,
+        severity=severity,
+        ja4=ja4,
+        ja4s=ja4s,
+        ja4x=ja4x,
+        ja4h=ja4h,
+        bytes_toserver=bytes_toserver,
+        bytes_toclient=bytes_toclient,
+        stable_key=stable_key,
+    )
+
+
+def nsm_event(**kwargs: Any) -> dict[str, Any]:
+    """Ocelli envelope for one normalized Zeek observation (source wyrm-nsm)."""
+    kwargs.setdefault("engine", "zeek")
+    return _nids_envelope(SOURCE_NSM, **kwargs)

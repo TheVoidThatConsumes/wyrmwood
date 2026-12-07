@@ -191,6 +191,18 @@ class RFConfig:
 
 
 @dataclass
+class NidsConfig:
+    """Suricata/Zeek log tailing producer (wyrm-nids / wyrm-nsm), off by default."""
+
+    enabled: bool = False
+    suricata_eve_paths: list[str] = field(default_factory=list)
+    zeek_log_dir: str = ""
+    include_flows: bool = False
+    max_events_per_pass: int = 200
+    offset_file: str | None = None
+
+
+@dataclass
 class RetentionConfig:
     pcap_days: int = 7
     alert_days: int = 30
@@ -361,6 +373,7 @@ class Config:
     capture: CaptureConfig = field(default_factory=CaptureConfig)
     detection: DetectionConfig = field(default_factory=DetectionConfig)
     rf: RFConfig = field(default_factory=RFConfig)
+    nids: NidsConfig = field(default_factory=NidsConfig)
     retention: RetentionConfig = field(default_factory=RetentionConfig)
     outputs: OutputConfig = field(default_factory=OutputConfig)
     vpn: VpnConfig = field(default_factory=VpnConfig)
@@ -389,6 +402,7 @@ class Config:
             ("capture", CaptureConfig),
             ("detection", DetectionConfig),
             ("rf", RFConfig),
+            ("nids", NidsConfig),
             ("retention", RetentionConfig),
             ("outputs", OutputConfig),
         ):
@@ -450,6 +464,7 @@ class Config:
                 "capture",
                 "detection",
                 "rf",
+                "nids",
                 "retention",
                 "outputs",
                 "vpn",
@@ -485,6 +500,9 @@ class Config:
         raw_strongswan = raw_vpn.get("strongswan", {})
         if not isinstance(raw_strongswan, dict):
             raise ValueError("vpn.strongswan must be a JSON object")
+        raw_nids = data.get("nids", {})
+        if not isinstance(raw_nids, dict):
+            raise ValueError("nids must be a JSON object")
         strongswan = StrongSwanConfig(
             **_known(StrongSwanConfig, raw_strongswan)
         )
@@ -502,6 +520,7 @@ class Config:
             capture=CaptureConfig(**_known(CaptureConfig, data.get("capture", {}))),
             detection=DetectionConfig(**_known(DetectionConfig, data.get("detection", {}))),
             rf=RFConfig(**_known(RFConfig, data.get("rf", {}))),
+            nids=NidsConfig(**_known(NidsConfig, raw_nids)),
             retention=RetentionConfig(**_known(RetentionConfig, data.get("retention", {}))),
             outputs=OutputConfig(**_known(OutputConfig, data.get("outputs", {}))),
             vpn=vpn,
@@ -699,6 +718,54 @@ class Config:
             and 1 <= rf.rate_limit_seconds <= 86400,
             "rf.rate_limit_seconds must be 1..86400",
         )
+
+        nids = self.nids
+        check(isinstance(nids.enabled, bool), "nids.enabled must be boolean")
+        check(
+            isinstance(nids.include_flows, bool),
+            "nids.include_flows must be boolean",
+        )
+        check(
+            isinstance(nids.suricata_eve_paths, list)
+            and all(isinstance(path, str) and path for path in nids.suricata_eve_paths),
+            "nids.suricata_eve_paths must be a list of non-empty path strings",
+        )
+        if isinstance(nids.suricata_eve_paths, list):
+            for index, path_value in enumerate(nids.suricata_eve_paths):
+                if isinstance(path_value, str):
+                    check(
+                        ".." not in Path(path_value).parts,
+                        f"nids.suricata_eve_paths[{index}] must not contain '..'",
+                    )
+        check(
+            isinstance(nids.zeek_log_dir, str),
+            "nids.zeek_log_dir must be a string",
+        )
+        if isinstance(nids.zeek_log_dir, str):
+            check(
+                ".." not in Path(nids.zeek_log_dir).parts,
+                "nids.zeek_log_dir must not contain '..'",
+            )
+        check(
+            nids.offset_file is None
+            or (
+                isinstance(nids.offset_file, str)
+                and bool(nids.offset_file)
+                and ".." not in Path(nids.offset_file).parts
+            ),
+            "nids.offset_file must be a path without '..' or null",
+        )
+        check(
+            _is_int(nids.max_events_per_pass) and nids.max_events_per_pass >= 0,
+            "nids.max_events_per_pass must be a non-negative integer",
+        )
+        if nids.enabled:
+            zeek_dir = nids.zeek_log_dir if isinstance(nids.zeek_log_dir, str) else ""
+            check(
+                bool(nids.suricata_eve_paths) or bool(zeek_dir.strip()),
+                "nids.enabled requires at least one of "
+                "nids.suricata_eve_paths or nids.zeek_log_dir",
+            )
 
         ret = self.retention
         check(_is_int(ret.pcap_days) and 0 <= ret.pcap_days <= 3650, "retention.pcap_days must be 0..3650")

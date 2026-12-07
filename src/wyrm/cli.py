@@ -372,6 +372,40 @@ def build_parser() -> argparse.ArgumentParser:
     orun.add_argument("--batch-size", type=int, default=10,
                       help="events per poll (default 10; rate stays below Ocelli's limiter)")
 
+    p = sub.add_parser("nids", help="tail Suricata/Zeek logs into the Ocelli outbox")
+    _add_config(p)
+    nsub = p.add_subparsers(dest="action", required=True)
+    nstatus = nsub.add_parser("status", help="show source counts, log ages and offset lag")
+    _add_config(nstatus)
+    nstatus.add_argument("--json", action="store_true")
+    nrun = nsub.add_parser("run", help="tail logs once or continuously")
+    _add_config(nrun)
+    nrun.add_argument("--once", action="store_true")
+    nrun.add_argument("--interval", type=float, default=2.0)
+    nenable = nsub.add_parser("enable", help="enable NIDS log tailing")
+    _add_config(nenable)
+    nenable.add_argument(
+        "--suricata-eve",
+        action="append",
+        default=None,
+        metavar="PATH",
+        help="Suricata eve.json path (repeatable)",
+    )
+    nenable.add_argument(
+        "--zeek-log-dir",
+        default=None,
+        metavar="DIR",
+        help="Zeek log directory (LogAscii::use_json=T)",
+    )
+    nenable.add_argument(
+        "--include-flows",
+        action="store_true",
+        help="also ingest flow/dns/tls/http observations",
+    )
+    nenable.add_argument("--max-events-per-pass", type=int, default=None)
+    ndisable = nsub.add_parser("disable", help="disable NIDS log tailing")
+    _add_config(ndisable)
+
     p = sub.add_parser("replay", help="process a pcap into local alerts + configured sinks")
     _add_config(p)
     p.add_argument("pcap")
@@ -1848,6 +1882,92 @@ def cmd_outbox(args) -> int:
         outbox.close()
 
 
+def cmd_nids(args) -> int:
+    from .nids import nids_status, run_nids
+
+    config = _load(args)
+    if args.action == "status":
+        data = nids_status(config)
+        if getattr(args, "json", False):
+            print(json.dumps(data, indent=2, sort_keys=True))
+        elif not data["enabled"]:
+            print("nids: disabled (nids.enabled=false)")
+        else:
+            counts = data["source_counts"]
+            print(
+                f"nids: enabled ({counts['suricata']} Suricata path(s), "
+                f"{counts['zeek']} Zeek log(s))"
+            )
+            print(
+                f"log age: youngest={data['youngest_log_age_s']}s "
+                f"oldest={data['oldest_log_age_s']}s"
+            )
+            print(
+                f"offsets lag: {data['offsets_lag_bytes']} bytes, "
+                f"malformed lines: {data['malformed_lines']}"
+            )
+        return 0
+
+    if args.action == "enable":
+        eve_paths = getattr(args, "suricata_eve", None)
+        if eve_paths is not None:
+            config.nids.suricata_eve_paths = list(eve_paths)
+        zeek_dir = getattr(args, "zeek_log_dir", None)
+        if zeek_dir is not None:
+            config.nids.zeek_log_dir = zeek_dir
+        if getattr(args, "include_flows", False):
+            config.nids.include_flows = True
+        max_events = getattr(args, "max_events_per_pass", None)
+        if max_events is not None:
+            config.nids.max_events_per_pass = max_events
+        if not config.nids.suricata_eve_paths and not config.nids.zeek_log_dir.strip():
+            print(
+                "wyrm: nids enable requires a source: "
+                "--suricata-eve PATH or --zeek-log-dir DIR",
+                file=sys.stderr,
+            )
+            return 2
+        config.nids.enabled = True
+        try:
+            config.save(args.config)
+        except ValueError as exc:
+            print(f"wyrm: {exc}", file=sys.stderr)
+            return 2
+        print(
+            "wyrm: NIDS tailing enabled "
+            f"({len(config.nids.suricata_eve_paths)} Suricata path(s), "
+            f"{'1' if config.nids.zeek_log_dir else '0'} Zeek log dir); "
+            "run the producer: wyrm nids run"
+        )
+        return 0
+
+    if args.action == "disable":
+        config.nids.enabled = False
+        config.save(args.config)
+        print("wyrm: NIDS tailing disabled")
+        return 0
+
+    if args.action == "run":
+        once = getattr(args, "once", False)
+        queued = run_nids(
+            config,
+            once=once,
+            interval=getattr(args, "interval", 2.0),
+        )
+        if once:
+            stats = nids_status(config)
+            print(
+                json.dumps(
+                    {"queued": queued, "sources": stats["source_counts"]},
+                    sort_keys=True,
+                )
+            )
+        return 0
+
+    print(f"wyrm: unknown nids action: {args.action}", file=sys.stderr)
+    return 2
+
+
 def _redacted_config(data: dict, show_secrets: bool = False) -> dict:
     out = json.loads(json.dumps(data))
     if show_secrets:
@@ -2306,6 +2426,8 @@ def dispatch(args) -> int:
         return cmd_config(args)
     if args.command == "outbox":
         return cmd_outbox(args)
+    if args.command == "nids":
+        return cmd_nids(args)
     if args.command == "health":
         return cmd_health(args)
     if args.command == "vpn":

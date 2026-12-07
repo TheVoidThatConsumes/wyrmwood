@@ -234,6 +234,7 @@ wyrm vpn             opt-in VPN: WireGuard status/peers/apply/down/watch/QR,
                     or the IKEv2 phone VPN (vpn enable-ikev2 --psk)
                     (vpn up = enable + peer + apply + units in one)
 wyrm honeypot        opt-in passive SSH/generic TCP listeners
+wyrm nids            ingest Suricata/Zeek logs as outbox producers (opt-in)
 wyrm upgrade         migrate config schema (--check, --rollback)
 wyrm location        multi-sensor trilateration (export/solve)
 wyrm devices         inspect the device-timeline store
@@ -566,10 +567,34 @@ Wyrm ──POST /ingest──▶ Ocelli ──/api/search + /stream──▶ Gos
 
 Setup, token creation, and mTLS are driven by `wyrm config ocelli`; pass the
 bearer token with `--token-file` or `--token-stdin` so it never appears in
-process listings.
+process listings. `wyrm doctor` also probes the Ocelli TLS channel for
+X25519MLKEM768 and warns when the link negotiates classical key exchange.
 
 Other sinks: EVE/EveBox (`eve_file`), webhook, syslog, and Elastic. All are
 optional and isolated from the local JSONL write.
+
+## Network IDS producers (opt-in)
+
+Wyrm can ingest an existing Suricata/Zeek deployment as first-class producers
+instead of leaving it as a separate, unmanaged pipeline. **Disabled by
+default.**
+
+```bash
+sudo wyrm nids enable --suricata-eve /var/log/suricata/eve.json \
+  --zeek-log-dir /var/lib/wyrm/nsm
+sudo wyrm nids status --json
+```
+
+- Suricata eve alerts become `source: wyrm-nids` events; Zeek notices become
+  `source: wyrm-nsm`. They flow through the same outbox as every other alert
+  (retry, backoff, stable-id dedupe, retention caps).
+- Flow/protocol metadata (Suricata `flow`/`dns`/`tls`/`http`, Zeek
+  `conn`/`dns`/`http`/`ssl`) is opt-in with `--include-flows`.
+- **Metadata only:** payloads, HTTP bodies, headers, and credentials are never
+  copied. JA4/JA4S/JA4X/JA4H fingerprints pass through as `data.fingerprint`.
+- Per-file offsets are tracked with rotation handling (inode/size reset). A
+  failed enqueue replays safely because event ids are stable.
+- Zeek must log JSON (`LogAscii::use_json=T`).
 
 ## WireGuard VPN (opt-in)
 
@@ -591,6 +616,11 @@ sudo wyrm vpn status
 
 - Peer private keys are `0600` inside a `0700` directory. They are never
   printed, passed in argv, sent to Ocelli, or included in events.
+- Each WireGuard peer gets a 256-bit `PresharedKey` by default, embedded in the
+  server config and the client config/QR (never printed). It is mixed into the
+  tunnel's ChaCha20 key schedule, so recorded traffic stays confidential as
+  long as the symmetric key holds — the pre-v2 post-quantum hedge. Opt out per
+  peer with `vpn add-peer --no-psk`.
 - `apply` uses explicit `ip` and `wg` operations only. It does not use
   `wg-quick` or change routes/DNS. Assigning the interface address creates
   only the kernel's connected-subnet link route. With `vpn.nat=true`, apply
@@ -633,7 +663,10 @@ written to a runtime directory so the phone can be enrolled without copying
 secrets from the terminal. Delete the setup file once the phone connects.
 Re-provisioning with a new PSK requires `--rotate` so you never silently
 break enrolled devices. `--username <name>` switches to EAP with a
-self-signed server certificate instead of a PSK.
+self-signed server certificate instead of a PSK. `--pq` opts into the
+`aes256-sha256-x25519-ke1_mlkem768` hybrid proposal (RFC 9370; strongSwan
+>= 6.0.2 with OpenSSL 3.5+). Native iOS/Android IKEv2 clients do not support
+it yet, so use it only for capable clients — the default stays classical.
 
 ### WiFi-native full L7 (general public): VPN concentrator + Suricata
 
