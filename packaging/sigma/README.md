@@ -79,6 +79,34 @@ Sigma 2.1 correlation types used by Ocelli are represented.
 `temporal_ordered` is the Sigma 2.1 name for the ordered temporal correlation
 type. Some tooling refers to the same semantics as `ordered_temporal`.
 
+## Registry, fixtures and ownership
+
+`pack.json` is the content registry. It pins:
+
+- `pack_id`, `version`, `sigma_version` and `event_schema_version`
+- `files[]` with the SHA-256 of every rule/correlation YAML
+- `rules[]` / `correlations[]` with UUID, name, title, source/type, file hash,
+  owner and fixture reference
+- `fixtures/events.json` with a positive and negative envelope for each atomic
+  rule and an event sequence for each correlation
+- `deprecated[]` entries (`id`, `date`, `reason`, optional `replaced_by`)
+- `compatibility` and `pack_sha256` over all files and the fixture file
+
+Ownership is explicit: atomic `wyrm-*` rules are **wyrmwood** content; the
+cross-source correlations are **ocelli**-owned evaluation content. The
+`duplicate_policy` forbids Ocelli from re-implementing the atomic wireless
+rules; it consumes this pack and owns correlation/case workflow.
+
+Regenerate and verify:
+
+```bash
+python scripts/sigma-registry.py --write packaging/sigma
+python scripts/sigma-registry.py --check packaging/sigma
+```
+
+CI runs `--check`, so a rule edit without a regenerated registry fails the
+build. Fixtures are event envelopes only; no credentials or raw captures.
+
 ## Consumption by Ocelli
 
 Ocelli reads every `.yml` file in this directory recursively:

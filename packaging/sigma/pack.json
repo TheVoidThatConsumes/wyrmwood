@@ -1,0 +1,251 @@
+{
+  "schema_version": 1,
+  "pack_id": "4f0ecdbf-f58d-4dec-92e9-f5ef6b0ff215",
+  "name": "wyrmwood-sigma",
+  "version": "1.0.0",
+  "created": "2026-12-07",
+  "sigma_version": "2.1",
+  "event_schema_version": 1,
+  "content_owner": "wyrmwood",
+  "evaluation_owner": "ocelli",
+  "duplicate_policy": "Ocelli must not re-implement the atomic wyrm-* rules; it evaluates this pack and owns cross-source correlation and case workflow.",
+  "compatibility": {
+    "wyrm": ">=0.3.0",
+    "ocelli_event_schema": 1,
+    "sigma": "2.1"
+  },
+  "files": [
+    {
+      "path": "correlations/wyrm_nids_correlations.yml",
+      "sha256": "f16eb9ac6d74be6f5fc0b0d327c47db3d07a0944b6b554d758b359efaaaf98d9"
+    },
+    {
+      "path": "correlations/wyrm_vpn_correlations.yml",
+      "sha256": "9ebbe4c8d6069a47389ba3e959111f35a28f20fb2c590a89a6a620d843c658b7"
+    },
+    {
+      "path": "correlations/wyrm_wireless_correlations.yml",
+      "sha256": "1d132a97c2956ca5bb6281ea5df191a51874441aae55c693b9c081f53dbba7b9"
+    },
+    {
+      "path": "rules/wyrm_devices.yml",
+      "sha256": "ca2f4ceec2c9a0137621c4a86bbcb701dedc6111da69fcb1554bbe4ff3fdfb61"
+    },
+    {
+      "path": "rules/wyrm_health.yml",
+      "sha256": "41f5e1fbae1ad927b8f0677f49dc09a3cd58677abca311dbad7f9d3bbe0821d4"
+    },
+    {
+      "path": "rules/wyrm_honeypot.yml",
+      "sha256": "75d1bbaf850691a66b9434e6f90f4f989527388bdc635f63819ecd349e20b437"
+    },
+    {
+      "path": "rules/wyrm_ids.yml",
+      "sha256": "1fe733f2c9e46cc68ca9dd79a7912936a0f43d4811d4897e9c7f88ffe76e919b"
+    },
+    {
+      "path": "rules/wyrm_nids.yml",
+      "sha256": "4307c2b09188131d356a4943b01b39f2c44aa4f9bbf5f6060f2c395caac7e637"
+    },
+    {
+      "path": "rules/wyrm_nsm.yml",
+      "sha256": "151a0877f5d983de8afc83ce1abbff189de6bfa3bd799e726e8266c9a2c3cc23"
+    },
+    {
+      "path": "rules/wyrm_vpn.yml",
+      "sha256": "222318985a96f19253a5780d4f8a0cecab159955bafdede11bdc317e42929ead"
+    }
+  ],
+  "rules": [
+    {
+      "id": "79983728-3cba-4973-bf1f-f5e71d30e897",
+      "name": "wyrm_device_no_pmf",
+      "title": "Access Point Without Protected Management Frames",
+      "level": "low",
+      "status": "test",
+      "source": "wyrm-devices",
+      "file": "rules/wyrm_devices.yml",
+      "sha256": "ca2f4ceec2c9a0137621c4a86bbcb701dedc6111da69fcb1554bbe4ff3fdfb61",
+      "owner": "wyrmwood",
+      "fixture": "fixtures/events.json"
+    },
+    {
+      "id": "d8f88a8e-6e30-4730-9656-b20f711a23f8",
+      "name": "wyrm_health_degraded",
+      "title": "Wyrm Sensor Health Degraded",
+      "level": "medium",
+      "status": "test",
+      "source": "wyrm-health",
+      "file": "rules/wyrm_health.yml",
+      "sha256": "41f5e1fbae1ad927b8f0677f49dc09a3cd58677abca311dbad7f9d3bbe0821d4",
+      "owner": "wyrmwood",
+      "fixture": "fixtures/events.json"
+    },
+    {
+      "id": "ced41702-402f-4a5d-b0e0-a8c6e128f4af",
+      "name": "wyrm_honeypot_rate_limited",
+      "title": "Honeypot Probe Rate Limited",
+      "level": "medium",
+      "status": "test",
+      "source": "wyrm-honeypot",
+      "file": "rules/wyrm_honeypot.yml",
+      "sha256": "75d1bbaf850691a66b9434e6f90f4f989527388bdc635f63819ecd349e20b437",
+      "owner": "wyrmwood",
+      "fixture": "fixtures/events.json"
+    },
+    {
+      "id": "2c3d04db-ed87-4690-8511-971022398469",
+      "name": "wyrm_client_churn",
+      "title": "Wireless Client Churn Anomaly",
+      "level": "medium",
+      "status": "test",
+      "source": "wyrm-ids",
+      "file": "rules/wyrm_ids.yml",
+      "sha256": "1fe733f2c9e46cc68ca9dd79a7912936a0f43d4811d4897e9c7f88ffe76e919b",
+      "owner": "wyrmwood",
+      "fixture": "fixtures/events.json"
+    },
+    {
+      "id": "4d25da47-bd3d-440d-92e4-bee37e6bc6f6",
+      "name": "wyrm_deauth_flood",
+      "title": "802.11 Deauthentication Flood",
+      "level": "high",
+      "status": "test",
+      "source": "wyrm-ids",
+      "file": "rules/wyrm_ids.yml",
+      "sha256": "1fe733f2c9e46cc68ca9dd79a7912936a0f43d4811d4897e9c7f88ffe76e919b",
+      "owner": "wyrmwood",
+      "fixture": "fixtures/events.json"
+    },
+    {
+      "id": "44f6d2c2-d800-4ad7-9698-f9bc4eab533d",
+      "name": "wyrm_evil_twin",
+      "title": "Evil Twin or Rogue Access Point Detected",
+      "level": "high",
+      "status": "test",
+      "source": "wyrm-ids",
+      "file": "rules/wyrm_ids.yml",
+      "sha256": "1fe733f2c9e46cc68ca9dd79a7912936a0f43d4811d4897e9c7f88ffe76e919b",
+      "owner": "wyrmwood",
+      "fixture": "fixtures/events.json"
+    },
+    {
+      "id": "a4614682-42a1-451c-9690-c60e2edea3bf",
+      "name": "wyrm_pmf_downgrade",
+      "title": "Wi-Fi PMF or Security Capability Downgrade",
+      "level": "high",
+      "status": "test",
+      "source": "wyrm-ids",
+      "file": "rules/wyrm_ids.yml",
+      "sha256": "1fe733f2c9e46cc68ca9dd79a7912936a0f43d4811d4897e9c7f88ffe76e919b",
+      "owner": "wyrmwood",
+      "fixture": "fixtures/events.json"
+    },
+    {
+      "id": "d4b98b6f-4de1-4c74-acc4-8c6f13d45066",
+      "name": "wyrm_nids_exploit",
+      "title": "Suricata Exploit or Malware Alert",
+      "level": "high",
+      "status": "test",
+      "source": "wyrm-nids",
+      "file": "rules/wyrm_nids.yml",
+      "sha256": "4307c2b09188131d356a4943b01b39f2c44aa4f9bbf5f6060f2c395caac7e637",
+      "owner": "wyrmwood",
+      "fixture": "fixtures/events.json"
+    },
+    {
+      "id": "dab78a7d-afe9-478b-a64d-5bea91af3a9a",
+      "name": "wyrm_nids_scan",
+      "title": "Suricata Network Scan Signature",
+      "level": "medium",
+      "status": "test",
+      "source": "wyrm-nids",
+      "file": "rules/wyrm_nids.yml",
+      "sha256": "4307c2b09188131d356a4943b01b39f2c44aa4f9bbf5f6060f2c395caac7e637",
+      "owner": "wyrmwood",
+      "fixture": "fixtures/events.json"
+    },
+    {
+      "id": "266c404b-de86-4bdc-9a5c-5212170cc2db",
+      "name": "wyrm_nsm_dns_over_tcp",
+      "title": "Zeek NSM DNS over TCP",
+      "level": "low",
+      "status": "test",
+      "source": "wyrm-nsm",
+      "file": "rules/wyrm_nsm.yml",
+      "sha256": "151a0877f5d983de8afc83ce1abbff189de6bfa3bd799e726e8266c9a2c3cc23",
+      "owner": "wyrmwood",
+      "fixture": "fixtures/events.json"
+    },
+    {
+      "id": "35b10ed7-c434-49c0-897d-ce7c5350ab1a",
+      "name": "wyrm_vpn_auth_failure",
+      "title": "VPN Authentication Failure",
+      "level": "high",
+      "status": "test",
+      "source": "wyrm-vpn",
+      "file": "rules/wyrm_vpn.yml",
+      "sha256": "222318985a96f19253a5780d4f8a0cecab159955bafdede11bdc317e42929ead",
+      "owner": "wyrmwood",
+      "fixture": "fixtures/events.json"
+    },
+    {
+      "id": "19e1630e-0b31-4b61-a129-b1e1c25e39ab",
+      "name": "wyrm_vpn_peer_disconnect",
+      "title": "VPN Peer Disconnected",
+      "level": "low",
+      "status": "test",
+      "source": "wyrm-vpn",
+      "file": "rules/wyrm_vpn.yml",
+      "sha256": "222318985a96f19253a5780d4f8a0cecab159955bafdede11bdc317e42929ead",
+      "owner": "wyrmwood",
+      "fixture": "fixtures/events.json"
+    }
+  ],
+  "correlations": [
+    {
+      "id": "1bc47e95-b48b-4648-8651-e53b20b1d091",
+      "name": "wyrm_corr_wireless_disruption",
+      "title": "Repeated Wireless Disruption and Client Churn",
+      "type": "event_count",
+      "file": "correlations/wyrm_wireless_correlations.yml",
+      "sha256": "1d132a97c2956ca5bb6281ea5df191a51874441aae55c693b9c081f53dbba7b9",
+      "owner": "ocelli",
+      "fixture": "fixtures/events.json"
+    },
+    {
+      "id": "04399e63-2104-4adb-8663-3bd5907b23f6",
+      "name": "wyrm_corr_evil_twin_deauth",
+      "title": "Evil Twin With Concurrent Deauthentication Flood",
+      "type": "temporal",
+      "file": "correlations/wyrm_wireless_correlations.yml",
+      "sha256": "1d132a97c2956ca5bb6281ea5df191a51874441aae55c693b9c081f53dbba7b9",
+      "owner": "ocelli",
+      "fixture": "fixtures/events.json"
+    },
+    {
+      "id": "60dfc948-8323-4fa1-a7e8-bc552b613f56",
+      "name": "wyrm_corr_nids_scan_then_exploit",
+      "title": "NIDS Scan Followed by Exploit",
+      "type": "temporal_ordered",
+      "file": "correlations/wyrm_nids_correlations.yml",
+      "sha256": "f16eb9ac6d74be6f5fc0b0d327c47db3d07a0944b6b554d758b359efaaaf98d9",
+      "owner": "ocelli",
+      "fixture": "fixtures/events.json"
+    },
+    {
+      "id": "04b5d8f8-003b-4c71-ae8b-8613f1d0e29b",
+      "name": "wyrm_corr_vpn_peer_multi_host",
+      "title": "VPN Peer Identity Across Multiple Gateways",
+      "type": "value_count",
+      "file": "correlations/wyrm_vpn_correlations.yml",
+      "sha256": "9ebbe4c8d6069a47389ba3e959111f35a28f20fb2c590a89a6a620d843c658b7",
+      "owner": "ocelli",
+      "fixture": "fixtures/events.json"
+    }
+  ],
+  "fixtures": "fixtures/events.json",
+  "fixtures_sha256": "e5851e7fdc20c0c5ae860b3a1a12b7a8029faf47e4ef1fb0062dd3943daf20f6",
+  "deprecated": [],
+  "pack_sha256": "d55e5c7ede84ab0e3fec7302d90b23aa8bc1b68116653724e8e770a2ac2fd6bc"
+}

@@ -29,6 +29,7 @@ jobs:
       - run: uv venv --python ${{ matrix.python-version }}
       - run: uv pip install -e ".[test]"
       - run: uv run python scripts/sigma-lint.py packaging/sigma
+      - run: uv run python scripts/sigma-registry.py --check packaging/sigma
       - run: uv run pytest -q
       - run: uv run python scripts/attack-suite.py --json /tmp/wyrm-attack-scorecard.json
       - run: uv run python tests/corpus/evaluate.py --split test --json /tmp/wyrm-tier1-scorecard.json --fail-on-failures

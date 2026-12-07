@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import json
 import subprocess
 import sys
 import uuid
@@ -152,3 +154,56 @@ def test_correlation_types_cover_sigma_2_1_set():
     _, correlations = _split_documents()
     types = {correlation["correlation"]["type"] for correlation in correlations}
     assert types == CORRELATION_TYPES
+
+
+REGISTRY = ROOT / "scripts" / "sigma-registry.py"
+MANIFEST = PACK / "pack.json"
+
+
+def test_registry_check_clean():
+    result = subprocess.run(
+        [sys.executable, str(REGISTRY), "--check", str(PACK)],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "12 rules, 4 correlations" in result.stdout
+
+
+def test_registry_pins_every_rule_correlation_and_fixture():
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    rules, correlations = _split_documents()
+    assert {entry["id"] for entry in manifest["rules"]} == {
+        rule["id"] for rule in rules
+    }
+    assert {entry["id"] for entry in manifest["correlations"]} == {
+        correlation["id"] for correlation in correlations
+    }
+    for entry in [*manifest["rules"], *manifest["correlations"]]:
+        path = PACK / entry["file"]
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == entry["sha256"]
+        assert entry["fixture"] == "fixtures/events.json"
+    fixtures = json.loads((PACK / "fixtures" / "events.json").read_text())
+    for entry in manifest["rules"]:
+        pair = fixtures["fixtures"][entry["id"]]
+        assert pair["positive"]["source"] == entry["source"]
+        assert pair["negative"]["source"] == entry["source"]
+    for entry in manifest["correlations"]:
+        pair = fixtures["correlations"][entry["id"]]
+        assert len(pair["events"]) >= 2
+        assert len(pair["negative_events"]) >= 2
+
+
+def test_registry_ownership_and_deprecation_contract():
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    assert manifest["content_owner"] == "wyrmwood"
+    assert manifest["evaluation_owner"] == "ocelli"
+    assert all(rule["owner"] == "wyrmwood" for rule in manifest["rules"])
+    assert all(
+        correlation["owner"] == "ocelli"
+        for correlation in manifest["correlations"]
+    )
+    assert "must not re-implement" in manifest["duplicate_policy"]
+    assert manifest["deprecated"] == []
+    assert manifest["compatibility"]["sigma"] == "2.1"
+    assert manifest["compatibility"]["ocelli_event_schema"] == 1

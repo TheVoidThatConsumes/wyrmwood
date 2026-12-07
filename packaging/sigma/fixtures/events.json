@@ -1,0 +1,1406 @@
+{
+  "pack_id": "4f0ecdbf-f58d-4dec-92e9-f5ef6b0ff215",
+  "fixtures": {
+    "44f6d2c2-d800-4ad7-9698-f9bc4eab533d": {
+      "positive": {
+        "schema_version": 1,
+        "id": "wyrm-ids:evil-pos",
+        "source": "wyrm-ids",
+        "event_type": "alert",
+        "timestamp": "2026-12-07T12:00:00Z",
+        "host": "fixture-sensor",
+        "sensor_id": "sensor-fixture",
+        "severity": "high",
+        "entities": {
+          "user": null,
+          "peer": null,
+          "src_ip": null,
+          "mac": "02:00:00:00:00:01",
+          "bssid": "02:00:00:00:00:03",
+          "session_id": null
+        },
+        "data": {
+          "alert": {
+            "signature_id": 910012,
+            "signature": "WYRM 910012",
+            "category": "wireless-ids",
+            "severity": 2,
+            "severity_label": "HIGH",
+            "metadata": {
+              "signature_severity": [
+                "High"
+              ],
+              "wyrm_type": [
+                "FIXTURE"
+              ]
+            }
+          },
+          "wifi": {
+            "src_mac": "02:00:00:00:00:01",
+            "dest_mac": "02:00:00:00:00:02",
+            "bssid": "02:00:00:00:00:03",
+            "ssid": "FixtureNet",
+            "channel": 1,
+            "protected": false,
+            "vendor": null
+          }
+        }
+      },
+      "negative": {
+        "schema_version": 1,
+        "id": "wyrm-ids:evil-neg",
+        "source": "wyrm-ids",
+        "event_type": "alert",
+        "timestamp": "2026-12-07T12:00:00Z",
+        "host": "fixture-sensor",
+        "sensor_id": "sensor-fixture",
+        "severity": "high",
+        "entities": {
+          "user": null,
+          "peer": null,
+          "src_ip": null,
+          "mac": "02:00:00:00:00:01",
+          "bssid": "02:00:00:00:00:03",
+          "session_id": null
+        },
+        "data": {
+          "alert": {
+            "signature_id": 910001,
+            "signature": "WYRM 910001",
+            "category": "wireless-ids",
+            "severity": 2,
+            "severity_label": "HIGH",
+            "metadata": {
+              "signature_severity": [
+                "High"
+              ],
+              "wyrm_type": [
+                "FIXTURE"
+              ]
+            }
+          },
+          "wifi": {
+            "src_mac": "02:00:00:00:00:01",
+            "dest_mac": "02:00:00:00:00:02",
+            "bssid": "02:00:00:00:00:03",
+            "ssid": "FixtureNet",
+            "channel": 1,
+            "protected": false,
+            "vendor": null
+          }
+        }
+      }
+    },
+    "4d25da47-bd3d-440d-92e4-bee37e6bc6f6": {
+      "positive": {
+        "schema_version": 1,
+        "id": "wyrm-ids:deauth-pos",
+        "source": "wyrm-ids",
+        "event_type": "alert",
+        "timestamp": "2026-12-07T12:00:00Z",
+        "host": "fixture-sensor",
+        "sensor_id": "sensor-fixture",
+        "severity": "high",
+        "entities": {
+          "user": null,
+          "peer": null,
+          "src_ip": null,
+          "mac": "02:00:00:00:00:01",
+          "bssid": "02:00:00:00:00:03",
+          "session_id": null
+        },
+        "data": {
+          "alert": {
+            "signature_id": 910001,
+            "signature": "WYRM 910001",
+            "category": "wireless-ids",
+            "severity": 2,
+            "severity_label": "HIGH",
+            "metadata": {
+              "signature_severity": [
+                "High"
+              ],
+              "wyrm_type": [
+                "FIXTURE"
+              ]
+            }
+          },
+          "wifi": {
+            "src_mac": "02:00:00:00:00:01",
+            "dest_mac": "02:00:00:00:00:02",
+            "bssid": "02:00:00:00:00:03",
+            "ssid": "FixtureNet",
+            "channel": 1,
+            "protected": false,
+            "vendor": null
+          }
+        }
+      },
+      "negative": {
+        "schema_version": 1,
+        "id": "wyrm-ids:deauth-neg",
+        "source": "wyrm-ids",
+        "event_type": "alert",
+        "timestamp": "2026-12-07T12:00:00Z",
+        "host": "fixture-sensor",
+        "sensor_id": "sensor-fixture",
+        "severity": "high",
+        "entities": {
+          "user": null,
+          "peer": null,
+          "src_ip": null,
+          "mac": "02:00:00:00:00:01",
+          "bssid": "02:00:00:00:00:03",
+          "session_id": null
+        },
+        "data": {
+          "alert": {
+            "signature_id": 910004,
+            "signature": "WYRM 910004",
+            "category": "wireless-ids",
+            "severity": 2,
+            "severity_label": "HIGH",
+            "metadata": {
+              "signature_severity": [
+                "High"
+              ],
+              "wyrm_type": [
+                "FIXTURE"
+              ]
+            }
+          },
+          "wifi": {
+            "src_mac": "02:00:00:00:00:01",
+            "dest_mac": "02:00:00:00:00:02",
+            "bssid": "02:00:00:00:00:03",
+            "ssid": "FixtureNet",
+            "channel": 1,
+            "protected": false,
+            "vendor": null
+          }
+        }
+      }
+    },
+    "a4614682-42a1-451c-9690-c60e2edea3bf": {
+      "positive": {
+        "schema_version": 1,
+        "id": "wyrm-ids:pmf-pos",
+        "source": "wyrm-ids",
+        "event_type": "alert",
+        "timestamp": "2026-12-07T12:00:00Z",
+        "host": "fixture-sensor",
+        "sensor_id": "sensor-fixture",
+        "severity": "high",
+        "entities": {
+          "user": null,
+          "peer": null,
+          "src_ip": null,
+          "mac": "02:00:00:00:00:01",
+          "bssid": "02:00:00:00:00:03",
+          "session_id": null
+        },
+        "data": {
+          "alert": {
+            "signature_id": 910014,
+            "signature": "WYRM 910014",
+            "category": "wireless-ids",
+            "severity": 2,
+            "severity_label": "HIGH",
+            "metadata": {
+              "signature_severity": [
+                "High"
+              ],
+              "wyrm_type": [
+                "FIXTURE"
+              ]
+            }
+          },
+          "wifi": {
+            "src_mac": "02:00:00:00:00:01",
+            "dest_mac": "02:00:00:00:00:02",
+            "bssid": "02:00:00:00:00:03",
+            "ssid": "FixtureNet",
+            "channel": 1,
+            "protected": false,
+            "vendor": null
+          }
+        }
+      },
+      "negative": {
+        "schema_version": 1,
+        "id": "wyrm-ids:pmf-neg",
+        "source": "wyrm-ids",
+        "event_type": "alert",
+        "timestamp": "2026-12-07T12:00:00Z",
+        "host": "fixture-sensor",
+        "sensor_id": "sensor-fixture",
+        "severity": "high",
+        "entities": {
+          "user": null,
+          "peer": null,
+          "src_ip": null,
+          "mac": "02:00:00:00:00:01",
+          "bssid": "02:00:00:00:00:03",
+          "session_id": null
+        },
+        "data": {
+          "alert": {
+            "signature_id": 910001,
+            "signature": "WYRM 910001",
+            "category": "wireless-ids",
+            "severity": 2,
+            "severity_label": "HIGH",
+            "metadata": {
+              "signature_severity": [
+                "High"
+              ],
+              "wyrm_type": [
+                "FIXTURE"
+              ]
+            }
+          },
+          "wifi": {
+            "src_mac": "02:00:00:00:00:01",
+            "dest_mac": "02:00:00:00:00:02",
+            "bssid": "02:00:00:00:00:03",
+            "ssid": "FixtureNet",
+            "channel": 1,
+            "protected": false,
+            "vendor": null
+          }
+        }
+      }
+    },
+    "2c3d04db-ed87-4690-8511-971022398469": {
+      "positive": {
+        "schema_version": 1,
+        "id": "wyrm-ids:churn-pos",
+        "source": "wyrm-ids",
+        "event_type": "alert",
+        "timestamp": "2026-12-07T12:00:00Z",
+        "host": "fixture-sensor",
+        "sensor_id": "sensor-fixture",
+        "severity": "high",
+        "entities": {
+          "user": null,
+          "peer": null,
+          "src_ip": null,
+          "mac": "02:00:00:00:00:01",
+          "bssid": "02:00:00:00:00:03",
+          "session_id": null
+        },
+        "data": {
+          "alert": {
+            "signature_id": 910028,
+            "signature": "WYRM 910028",
+            "category": "wireless-ids",
+            "severity": 2,
+            "severity_label": "HIGH",
+            "metadata": {
+              "signature_severity": [
+                "High"
+              ],
+              "wyrm_type": [
+                "FIXTURE"
+              ]
+            }
+          },
+          "wifi": {
+            "src_mac": "02:00:00:00:00:01",
+            "dest_mac": "02:00:00:00:00:02",
+            "bssid": "02:00:00:00:00:03",
+            "ssid": "FixtureNet",
+            "channel": 1,
+            "protected": false,
+            "vendor": null
+          }
+        }
+      },
+      "negative": {
+        "schema_version": 1,
+        "id": "wyrm-ids:churn-neg",
+        "source": "wyrm-ids",
+        "event_type": "alert",
+        "timestamp": "2026-12-07T12:00:00Z",
+        "host": "fixture-sensor",
+        "sensor_id": "sensor-fixture",
+        "severity": "high",
+        "entities": {
+          "user": null,
+          "peer": null,
+          "src_ip": null,
+          "mac": "02:00:00:00:00:01",
+          "bssid": "02:00:00:00:00:03",
+          "session_id": null
+        },
+        "data": {
+          "alert": {
+            "signature_id": 910001,
+            "signature": "WYRM 910001",
+            "category": "wireless-ids",
+            "severity": 2,
+            "severity_label": "HIGH",
+            "metadata": {
+              "signature_severity": [
+                "High"
+              ],
+              "wyrm_type": [
+                "FIXTURE"
+              ]
+            }
+          },
+          "wifi": {
+            "src_mac": "02:00:00:00:00:01",
+            "dest_mac": "02:00:00:00:00:02",
+            "bssid": "02:00:00:00:00:03",
+            "ssid": "FixtureNet",
+            "channel": 1,
+            "protected": false,
+            "vendor": null
+          }
+        }
+      }
+    },
+    "dab78a7d-afe9-478b-a64d-5bea91af3a9a": {
+      "positive": {
+        "schema_version": 1,
+        "id": "wyrm-nids:scan-pos",
+        "source": "wyrm-nids",
+        "event_type": "alert",
+        "timestamp": "2026-12-07T12:00:00Z",
+        "host": "fixture-sensor",
+        "sensor_id": "sensor-fixture",
+        "severity": "medium",
+        "entities": {
+          "user": null,
+          "peer": null,
+          "src_ip": "192.0.2.10",
+          "mac": null,
+          "bssid": null,
+          "session_id": null,
+          "dst_ip": "192.0.2.20"
+        },
+        "data": {
+          "nids": {
+            "engine": "suricata"
+          },
+          "alert": {
+            "signature_id": 2000001,
+            "signature": "ET SCAN Potential Scan",
+            "category": "Attempted Information Leak",
+            "severity": 3,
+            "severity_label": "MEDIUM",
+            "metadata": {}
+          },
+          "flow": {
+            "dst_port": 443
+          }
+        }
+      },
+      "negative": {
+        "schema_version": 1,
+        "id": "wyrm-nids:scan-neg",
+        "source": "wyrm-nids",
+        "event_type": "alert",
+        "timestamp": "2026-12-07T12:00:00Z",
+        "host": "fixture-sensor",
+        "sensor_id": "sensor-fixture",
+        "severity": "medium",
+        "entities": {
+          "user": null,
+          "peer": null,
+          "src_ip": "192.0.2.10",
+          "mac": null,
+          "bssid": null,
+          "session_id": null,
+          "dst_ip": "192.0.2.20"
+        },
+        "data": {
+          "nids": {
+            "engine": "suricata"
+          },
+          "alert": {
+            "signature_id": 2000002,
+            "signature": "ET POLICY TLS",
+            "category": "Potential Corporate Privacy Violation",
+            "severity": 3,
+            "severity_label": "MEDIUM",
+            "metadata": {}
+          },
+          "flow": {
+            "dst_port": 443
+          }
+        }
+      }
+    },
+    "d4b98b6f-4de1-4c74-acc4-8c6f13d45066": {
+      "positive": {
+        "schema_version": 1,
+        "id": "wyrm-nids:exploit-pos",
+        "source": "wyrm-nids",
+        "event_type": "alert",
+        "timestamp": "2026-12-07T12:00:00Z",
+        "host": "fixture-sensor",
+        "sensor_id": "sensor-fixture",
+        "severity": "high",
+        "entities": {
+          "user": null,
+          "peer": null,
+          "src_ip": "192.0.2.10",
+          "mac": null,
+          "bssid": null,
+          "session_id": null,
+          "dst_ip": "192.0.2.20"
+        },
+        "data": {
+          "nids": {
+            "engine": "suricata"
+          },
+          "alert": {
+            "signature_id": 2000003,
+            "signature": "ET EXPLOIT Example",
+            "category": "Web Application Attack",
+            "severity": 2,
+            "severity_label": "HIGH",
+            "metadata": {}
+          },
+          "flow": {
+            "dst_port": 80
+          }
+        }
+      },
+      "negative": {
+        "schema_version": 1,
+        "id": "wyrm-nids:exploit-neg",
+        "source": "wyrm-nids",
+        "event_type": "alert",
+        "timestamp": "2026-12-07T12:00:00Z",
+        "host": "fixture-sensor",
+        "sensor_id": "sensor-fixture",
+        "severity": "medium",
+        "entities": {
+          "user": null,
+          "peer": null,
+          "src_ip": "192.0.2.10",
+          "mac": null,
+          "bssid": null,
+          "session_id": null,
+          "dst_ip": "192.0.2.20"
+        },
+        "data": {
+          "nids": {
+            "engine": "suricata"
+          },
+          "alert": {
+            "signature_id": 2000004,
+            "signature": "ET INFO Example",
+            "category": "Attempted Information Leak",
+            "severity": 3,
+            "severity_label": "MEDIUM",
+            "metadata": {}
+          },
+          "flow": {
+            "dst_port": 80
+          }
+        }
+      }
+    },
+    "266c404b-de86-4bdc-9a5c-5212170cc2db": {
+      "positive": {
+        "schema_version": 1,
+        "id": "wyrm-nsm:dns-pos",
+        "source": "wyrm-nsm",
+        "event_type": "dns",
+        "timestamp": "2026-12-07T12:00:00Z",
+        "host": "fixture-sensor",
+        "sensor_id": "sensor-fixture",
+        "severity": "low",
+        "entities": {
+          "user": null,
+          "peer": null,
+          "src_ip": "192.0.2.10",
+          "mac": null,
+          "bssid": null,
+          "session_id": null,
+          "dst_ip": "192.0.2.53"
+        },
+        "data": {
+          "nids": {
+            "engine": "zeek"
+          },
+          "flow": {
+            "proto": "tcp",
+            "dst_port": 53
+          },
+          "dns": {
+            "query": "example.test"
+          }
+        }
+      },
+      "negative": {
+        "schema_version": 1,
+        "id": "wyrm-nsm:dns-neg",
+        "source": "wyrm-nsm",
+        "event_type": "dns",
+        "timestamp": "2026-12-07T12:00:00Z",
+        "host": "fixture-sensor",
+        "sensor_id": "sensor-fixture",
+        "severity": "low",
+        "entities": {
+          "user": null,
+          "peer": null,
+          "src_ip": "192.0.2.10",
+          "mac": null,
+          "bssid": null,
+          "session_id": null,
+          "dst_ip": "192.0.2.53"
+        },
+        "data": {
+          "nids": {
+            "engine": "zeek"
+          },
+          "flow": {
+            "proto": "udp",
+            "dst_port": 53
+          },
+          "dns": {
+            "query": "example.test"
+          }
+        }
+      }
+    },
+    "35b10ed7-c434-49c0-897d-ce7c5350ab1a": {
+      "positive": {
+        "schema_version": 1,
+        "id": "wyrm-vpn:vpn-auth-pos",
+        "source": "wyrm-vpn",
+        "event_type": "alert",
+        "timestamp": "2026-12-07T12:00:00Z",
+        "host": "fixture-sensor",
+        "sensor_id": "sensor-fixture",
+        "severity": "high",
+        "entities": {
+          "user": null,
+          "peer": "peer-1",
+          "src_ip": null,
+          "mac": null,
+          "bssid": null,
+          "session_id": null
+        },
+        "data": {
+          "vpn": {
+            "provider": "strongswan",
+            "event": "auth_failure",
+            "connection": "wyrm",
+            "remote_gateway": "192.0.2.10"
+          }
+        }
+      },
+      "negative": {
+        "schema_version": 1,
+        "id": "wyrm-vpn:vpn-auth-neg",
+        "source": "wyrm-vpn",
+        "event_type": "alert",
+        "timestamp": "2026-12-07T12:00:00Z",
+        "host": "fixture-sensor",
+        "sensor_id": "sensor-fixture",
+        "severity": "info",
+        "entities": {
+          "user": null,
+          "peer": "peer-1",
+          "src_ip": null,
+          "mac": null,
+          "bssid": null,
+          "session_id": null
+        },
+        "data": {
+          "vpn": {
+            "provider": "strongswan",
+            "event": "auth_success",
+            "connection": "wyrm",
+            "remote_gateway": "192.0.2.10"
+          }
+        }
+      }
+    },
+    "19e1630e-0b31-4b61-a129-b1e1c25e39ab": {
+      "positive": {
+        "schema_version": 1,
+        "id": "wyrm-vpn:vpn-down-pos",
+        "source": "wyrm-vpn",
+        "event_type": "alert",
+        "timestamp": "2026-12-07T12:00:00Z",
+        "host": "fixture-sensor",
+        "sensor_id": "sensor-fixture",
+        "severity": "low",
+        "entities": {
+          "user": null,
+          "peer": "peer-1",
+          "src_ip": null,
+          "mac": null,
+          "bssid": null,
+          "session_id": null
+        },
+        "data": {
+          "vpn": {
+            "provider": "strongswan",
+            "event": "peer_disconnected",
+            "connection": "wyrm",
+            "remote_gateway": "192.0.2.10"
+          }
+        }
+      },
+      "negative": {
+        "schema_version": 1,
+        "id": "wyrm-vpn:vpn-down-neg",
+        "source": "wyrm-vpn",
+        "event_type": "alert",
+        "timestamp": "2026-12-07T12:00:00Z",
+        "host": "fixture-sensor",
+        "sensor_id": "sensor-fixture",
+        "severity": "info",
+        "entities": {
+          "user": null,
+          "peer": "peer-1",
+          "src_ip": null,
+          "mac": null,
+          "bssid": null,
+          "session_id": null
+        },
+        "data": {
+          "vpn": {
+            "provider": "strongswan",
+            "event": "peer_connected",
+            "connection": "wyrm",
+            "remote_gateway": "192.0.2.10"
+          }
+        }
+      }
+    },
+    "ced41702-402f-4a5d-b0e0-a8c6e128f4af": {
+      "positive": {
+        "schema_version": 1,
+        "id": "wyrm-honeypot:hp-pos",
+        "source": "wyrm-honeypot",
+        "event_type": "alert",
+        "timestamp": "2026-12-07T12:00:00Z",
+        "host": "fixture-sensor",
+        "sensor_id": "sensor-fixture",
+        "severity": "medium",
+        "entities": {
+          "user": null,
+          "peer": null,
+          "src_ip": "192.0.2.99",
+          "mac": null,
+          "bssid": null,
+          "session_id": null
+        },
+        "data": {
+          "honeypot": {
+            "outcome": "rate_limited",
+            "peer_ip": "192.0.2.99",
+            "throttled_count": 7
+          }
+        }
+      },
+      "negative": {
+        "schema_version": 1,
+        "id": "wyrm-honeypot:hp-neg",
+        "source": "wyrm-honeypot",
+        "event_type": "alert",
+        "timestamp": "2026-12-07T12:00:00Z",
+        "host": "fixture-sensor",
+        "sensor_id": "sensor-fixture",
+        "severity": "low",
+        "entities": {
+          "user": null,
+          "peer": null,
+          "src_ip": "192.0.2.99",
+          "mac": null,
+          "bssid": null,
+          "session_id": null
+        },
+        "data": {
+          "honeypot": {
+            "outcome": "closed",
+            "peer_ip": "192.0.2.99",
+            "throttled_count": 0
+          }
+        }
+      }
+    },
+    "79983728-3cba-4973-bf1f-f5e71d30e897": {
+      "positive": {
+        "schema_version": 1,
+        "id": "wyrm-devices:dev-pos",
+        "source": "wyrm-devices",
+        "event_type": "inventory",
+        "timestamp": "2026-12-07T12:00:00Z",
+        "host": "fixture-sensor",
+        "sensor_id": "sensor-fixture",
+        "severity": "low",
+        "entities": {
+          "user": null,
+          "peer": null,
+          "src_ip": null,
+          "mac": "02:00:00:00:00:03",
+          "bssid": "02:00:00:00:00:03",
+          "session_id": null
+        },
+        "data": {
+          "device": {
+            "kind": "ap",
+            "pmf": false,
+            "ssids": [
+              "FixtureNet"
+            ],
+            "channels": [
+              1
+            ],
+            "vendor": "Fixture"
+          }
+        }
+      },
+      "negative": {
+        "schema_version": 1,
+        "id": "wyrm-devices:dev-neg",
+        "source": "wyrm-devices",
+        "event_type": "inventory",
+        "timestamp": "2026-12-07T12:00:00Z",
+        "host": "fixture-sensor",
+        "sensor_id": "sensor-fixture",
+        "severity": "info",
+        "entities": {
+          "user": null,
+          "peer": null,
+          "src_ip": null,
+          "mac": "02:00:00:00:00:03",
+          "bssid": "02:00:00:00:00:03",
+          "session_id": null
+        },
+        "data": {
+          "device": {
+            "kind": "ap",
+            "pmf": true,
+            "ssids": [
+              "FixtureNet"
+            ],
+            "channels": [
+              1
+            ],
+            "vendor": "Fixture"
+          }
+        }
+      }
+    },
+    "d8f88a8e-6e30-4730-9656-b20f711a23f8": {
+      "positive": {
+        "schema_version": 1,
+        "id": "wyrm-health:health-pos",
+        "source": "wyrm-health",
+        "event_type": "health",
+        "timestamp": "2026-12-07T12:00:00Z",
+        "host": "fixture-sensor",
+        "sensor_id": "sensor-fixture",
+        "severity": "warning",
+        "entities": {
+          "user": null,
+          "peer": null,
+          "src_ip": null,
+          "mac": null,
+          "bssid": null,
+          "session_id": null
+        },
+        "data": {
+          "status": "degraded",
+          "health": {
+            "capture": {
+              "fresh": false
+            }
+          }
+        }
+      },
+      "negative": {
+        "schema_version": 1,
+        "id": "wyrm-health:health-neg",
+        "source": "wyrm-health",
+        "event_type": "health",
+        "timestamp": "2026-12-07T12:00:00Z",
+        "host": "fixture-sensor",
+        "sensor_id": "sensor-fixture",
+        "severity": "info",
+        "entities": {
+          "user": null,
+          "peer": null,
+          "src_ip": null,
+          "mac": null,
+          "bssid": null,
+          "session_id": null
+        },
+        "data": {
+          "status": "ok",
+          "health": {
+            "capture": {
+              "fresh": true
+            }
+          }
+        }
+      }
+    }
+  },
+  "correlations": {
+    "1bc47e95-b48b-4648-8651-e53b20b1d091": {
+      "events": [
+        {
+          "schema_version": 1,
+          "id": "wyrm-ids:deauth-pos",
+          "source": "wyrm-ids",
+          "event_type": "alert",
+          "timestamp": "2026-12-07T12:00:00Z",
+          "host": "fixture-sensor",
+          "sensor_id": "sensor-fixture",
+          "severity": "high",
+          "entities": {
+            "user": null,
+            "peer": null,
+            "src_ip": null,
+            "mac": "02:00:00:00:00:01",
+            "bssid": "02:00:00:00:00:03",
+            "session_id": null
+          },
+          "data": {
+            "alert": {
+              "signature_id": 910001,
+              "signature": "WYRM 910001",
+              "category": "wireless-ids",
+              "severity": 2,
+              "severity_label": "HIGH",
+              "metadata": {
+                "signature_severity": [
+                  "High"
+                ],
+                "wyrm_type": [
+                  "FIXTURE"
+                ]
+              }
+            },
+            "wifi": {
+              "src_mac": "02:00:00:00:00:01",
+              "dest_mac": "02:00:00:00:00:02",
+              "bssid": "02:00:00:00:00:03",
+              "ssid": "FixtureNet",
+              "channel": 1,
+              "protected": false,
+              "vendor": null
+            }
+          }
+        },
+        {
+          "schema_version": 1,
+          "id": "wyrm-ids:churn-pos",
+          "source": "wyrm-ids",
+          "event_type": "alert",
+          "timestamp": "2026-12-07T12:00:00Z",
+          "host": "fixture-sensor",
+          "sensor_id": "sensor-fixture",
+          "severity": "high",
+          "entities": {
+            "user": null,
+            "peer": null,
+            "src_ip": null,
+            "mac": "02:00:00:00:00:01",
+            "bssid": "02:00:00:00:00:03",
+            "session_id": null
+          },
+          "data": {
+            "alert": {
+              "signature_id": 910028,
+              "signature": "WYRM 910028",
+              "category": "wireless-ids",
+              "severity": 2,
+              "severity_label": "HIGH",
+              "metadata": {
+                "signature_severity": [
+                  "High"
+                ],
+                "wyrm_type": [
+                  "FIXTURE"
+                ]
+              }
+            },
+            "wifi": {
+              "src_mac": "02:00:00:00:00:01",
+              "dest_mac": "02:00:00:00:00:02",
+              "bssid": "02:00:00:00:00:03",
+              "ssid": "FixtureNet",
+              "channel": 1,
+              "protected": false,
+              "vendor": null
+            }
+          }
+        }
+      ],
+      "negative_events": [
+        {
+          "schema_version": 1,
+          "id": "wyrm-health:health-pos",
+          "source": "wyrm-health",
+          "event_type": "health",
+          "timestamp": "2026-12-07T12:00:00Z",
+          "host": "fixture-sensor",
+          "sensor_id": "sensor-fixture",
+          "severity": "warning",
+          "entities": {
+            "user": null,
+            "peer": null,
+            "src_ip": null,
+            "mac": null,
+            "bssid": null,
+            "session_id": null
+          },
+          "data": {
+            "status": "degraded",
+            "health": {
+              "capture": {
+                "fresh": false
+              }
+            }
+          }
+        },
+        {
+          "schema_version": 1,
+          "id": "wyrm-health:health-neg",
+          "source": "wyrm-health",
+          "event_type": "health",
+          "timestamp": "2026-12-07T12:00:00Z",
+          "host": "fixture-sensor",
+          "sensor_id": "sensor-fixture",
+          "severity": "info",
+          "entities": {
+            "user": null,
+            "peer": null,
+            "src_ip": null,
+            "mac": null,
+            "bssid": null,
+            "session_id": null
+          },
+          "data": {
+            "status": "ok",
+            "health": {
+              "capture": {
+                "fresh": true
+              }
+            }
+          }
+        }
+      ]
+    },
+    "04399e63-2104-4adb-8663-3bd5907b23f6": {
+      "events": [
+        {
+          "schema_version": 1,
+          "id": "wyrm-ids:evil-pos",
+          "source": "wyrm-ids",
+          "event_type": "alert",
+          "timestamp": "2026-12-07T12:00:00Z",
+          "host": "fixture-sensor",
+          "sensor_id": "sensor-fixture",
+          "severity": "high",
+          "entities": {
+            "user": null,
+            "peer": null,
+            "src_ip": null,
+            "mac": "02:00:00:00:00:01",
+            "bssid": "02:00:00:00:00:03",
+            "session_id": null
+          },
+          "data": {
+            "alert": {
+              "signature_id": 910012,
+              "signature": "WYRM 910012",
+              "category": "wireless-ids",
+              "severity": 2,
+              "severity_label": "HIGH",
+              "metadata": {
+                "signature_severity": [
+                  "High"
+                ],
+                "wyrm_type": [
+                  "FIXTURE"
+                ]
+              }
+            },
+            "wifi": {
+              "src_mac": "02:00:00:00:00:01",
+              "dest_mac": "02:00:00:00:00:02",
+              "bssid": "02:00:00:00:00:03",
+              "ssid": "FixtureNet",
+              "channel": 1,
+              "protected": false,
+              "vendor": null
+            }
+          }
+        },
+        {
+          "schema_version": 1,
+          "id": "wyrm-ids:deauth-pos",
+          "source": "wyrm-ids",
+          "event_type": "alert",
+          "timestamp": "2026-12-07T12:00:00Z",
+          "host": "fixture-sensor",
+          "sensor_id": "sensor-fixture",
+          "severity": "high",
+          "entities": {
+            "user": null,
+            "peer": null,
+            "src_ip": null,
+            "mac": "02:00:00:00:00:01",
+            "bssid": "02:00:00:00:00:03",
+            "session_id": null
+          },
+          "data": {
+            "alert": {
+              "signature_id": 910001,
+              "signature": "WYRM 910001",
+              "category": "wireless-ids",
+              "severity": 2,
+              "severity_label": "HIGH",
+              "metadata": {
+                "signature_severity": [
+                  "High"
+                ],
+                "wyrm_type": [
+                  "FIXTURE"
+                ]
+              }
+            },
+            "wifi": {
+              "src_mac": "02:00:00:00:00:01",
+              "dest_mac": "02:00:00:00:00:02",
+              "bssid": "02:00:00:00:00:03",
+              "ssid": "FixtureNet",
+              "channel": 1,
+              "protected": false,
+              "vendor": null
+            }
+          }
+        }
+      ],
+      "negative_events": [
+        {
+          "schema_version": 1,
+          "id": "wyrm-devices:dev-pos",
+          "source": "wyrm-devices",
+          "event_type": "inventory",
+          "timestamp": "2026-12-07T12:00:00Z",
+          "host": "fixture-sensor",
+          "sensor_id": "sensor-fixture",
+          "severity": "low",
+          "entities": {
+            "user": null,
+            "peer": null,
+            "src_ip": null,
+            "mac": "02:00:00:00:00:03",
+            "bssid": "02:00:00:00:00:03",
+            "session_id": null
+          },
+          "data": {
+            "device": {
+              "kind": "ap",
+              "pmf": false,
+              "ssids": [
+                "FixtureNet"
+              ],
+              "channels": [
+                1
+              ],
+              "vendor": "Fixture"
+            }
+          }
+        },
+        {
+          "schema_version": 1,
+          "id": "wyrm-health:health-pos",
+          "source": "wyrm-health",
+          "event_type": "health",
+          "timestamp": "2026-12-07T12:00:00Z",
+          "host": "fixture-sensor",
+          "sensor_id": "sensor-fixture",
+          "severity": "warning",
+          "entities": {
+            "user": null,
+            "peer": null,
+            "src_ip": null,
+            "mac": null,
+            "bssid": null,
+            "session_id": null
+          },
+          "data": {
+            "status": "degraded",
+            "health": {
+              "capture": {
+                "fresh": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    "04b5d8f8-003b-4c71-ae8b-8613f1d0e29b": {
+      "events": [
+        {
+          "schema_version": 1,
+          "id": "wyrm-vpn:vpn-auth-pos",
+          "source": "wyrm-vpn",
+          "event_type": "alert",
+          "timestamp": "2026-12-07T12:00:00Z",
+          "host": "fixture-sensor",
+          "sensor_id": "sensor-fixture",
+          "severity": "high",
+          "entities": {
+            "user": null,
+            "peer": "peer-1",
+            "src_ip": null,
+            "mac": null,
+            "bssid": null,
+            "session_id": null
+          },
+          "data": {
+            "vpn": {
+              "provider": "strongswan",
+              "event": "auth_failure",
+              "connection": "wyrm",
+              "remote_gateway": "192.0.2.10"
+            }
+          }
+        },
+        {
+          "schema_version": 1,
+          "id": "wyrm-vpn:vpn-down-pos",
+          "source": "wyrm-vpn",
+          "event_type": "alert",
+          "timestamp": "2026-12-07T12:00:00Z",
+          "host": "fixture-sensor",
+          "sensor_id": "sensor-fixture",
+          "severity": "low",
+          "entities": {
+            "user": null,
+            "peer": "peer-1",
+            "src_ip": null,
+            "mac": null,
+            "bssid": null,
+            "session_id": null
+          },
+          "data": {
+            "vpn": {
+              "provider": "strongswan",
+              "event": "peer_disconnected",
+              "connection": "wyrm",
+              "remote_gateway": "192.0.2.10"
+            }
+          }
+        }
+      ],
+      "negative_events": [
+        {
+          "schema_version": 1,
+          "id": "wyrm-health:health-pos",
+          "source": "wyrm-health",
+          "event_type": "health",
+          "timestamp": "2026-12-07T12:00:00Z",
+          "host": "fixture-sensor",
+          "sensor_id": "sensor-fixture",
+          "severity": "warning",
+          "entities": {
+            "user": null,
+            "peer": null,
+            "src_ip": null,
+            "mac": null,
+            "bssid": null,
+            "session_id": null
+          },
+          "data": {
+            "status": "degraded",
+            "health": {
+              "capture": {
+                "fresh": false
+              }
+            }
+          }
+        },
+        {
+          "schema_version": 1,
+          "id": "wyrm-health:health-neg",
+          "source": "wyrm-health",
+          "event_type": "health",
+          "timestamp": "2026-12-07T12:00:00Z",
+          "host": "fixture-sensor",
+          "sensor_id": "sensor-fixture",
+          "severity": "info",
+          "entities": {
+            "user": null,
+            "peer": null,
+            "src_ip": null,
+            "mac": null,
+            "bssid": null,
+            "session_id": null
+          },
+          "data": {
+            "status": "ok",
+            "health": {
+              "capture": {
+                "fresh": true
+              }
+            }
+          }
+        }
+      ]
+    },
+    "60dfc948-8323-4fa1-a7e8-bc552b613f56": {
+      "events": [
+        {
+          "schema_version": 1,
+          "id": "wyrm-nids:scan-pos",
+          "source": "wyrm-nids",
+          "event_type": "alert",
+          "timestamp": "2026-12-07T12:00:00Z",
+          "host": "fixture-sensor",
+          "sensor_id": "sensor-fixture",
+          "severity": "medium",
+          "entities": {
+            "user": null,
+            "peer": null,
+            "src_ip": "192.0.2.10",
+            "mac": null,
+            "bssid": null,
+            "session_id": null,
+            "dst_ip": "192.0.2.20"
+          },
+          "data": {
+            "nids": {
+              "engine": "suricata"
+            },
+            "alert": {
+              "signature_id": 2000001,
+              "signature": "ET SCAN Potential Scan",
+              "category": "Attempted Information Leak",
+              "severity": 3,
+              "severity_label": "MEDIUM",
+              "metadata": {}
+            },
+            "flow": {
+              "dst_port": 443
+            }
+          }
+        },
+        {
+          "schema_version": 1,
+          "id": "wyrm-nids:exploit-pos",
+          "source": "wyrm-nids",
+          "event_type": "alert",
+          "timestamp": "2026-12-07T12:00:00Z",
+          "host": "fixture-sensor",
+          "sensor_id": "sensor-fixture",
+          "severity": "high",
+          "entities": {
+            "user": null,
+            "peer": null,
+            "src_ip": "192.0.2.10",
+            "mac": null,
+            "bssid": null,
+            "session_id": null,
+            "dst_ip": "192.0.2.20"
+          },
+          "data": {
+            "nids": {
+              "engine": "suricata"
+            },
+            "alert": {
+              "signature_id": 2000003,
+              "signature": "ET EXPLOIT Example",
+              "category": "Web Application Attack",
+              "severity": 2,
+              "severity_label": "HIGH",
+              "metadata": {}
+            },
+            "flow": {
+              "dst_port": 80
+            }
+          }
+        }
+      ],
+      "negative_events": [
+        {
+          "schema_version": 1,
+          "id": "wyrm-nids:exploit-pos",
+          "source": "wyrm-nids",
+          "event_type": "alert",
+          "timestamp": "2026-12-07T12:00:00Z",
+          "host": "fixture-sensor",
+          "sensor_id": "sensor-fixture",
+          "severity": "high",
+          "entities": {
+            "user": null,
+            "peer": null,
+            "src_ip": "192.0.2.10",
+            "mac": null,
+            "bssid": null,
+            "session_id": null,
+            "dst_ip": "192.0.2.20"
+          },
+          "data": {
+            "nids": {
+              "engine": "suricata"
+            },
+            "alert": {
+              "signature_id": 2000003,
+              "signature": "ET EXPLOIT Example",
+              "category": "Web Application Attack",
+              "severity": 2,
+              "severity_label": "HIGH",
+              "metadata": {}
+            },
+            "flow": {
+              "dst_port": 80
+            }
+          }
+        },
+        {
+          "schema_version": 1,
+          "id": "wyrm-nids:scan-pos",
+          "source": "wyrm-nids",
+          "event_type": "alert",
+          "timestamp": "2026-12-07T12:00:00Z",
+          "host": "fixture-sensor",
+          "sensor_id": "sensor-fixture",
+          "severity": "medium",
+          "entities": {
+            "user": null,
+            "peer": null,
+            "src_ip": "192.0.2.10",
+            "mac": null,
+            "bssid": null,
+            "session_id": null,
+            "dst_ip": "192.0.2.20"
+          },
+          "data": {
+            "nids": {
+              "engine": "suricata"
+            },
+            "alert": {
+              "signature_id": 2000001,
+              "signature": "ET SCAN Potential Scan",
+              "category": "Attempted Information Leak",
+              "severity": 3,
+              "severity_label": "MEDIUM",
+              "metadata": {}
+            },
+            "flow": {
+              "dst_port": 443
+            }
+          }
+        }
+      ]
+    }
+  }
+}
