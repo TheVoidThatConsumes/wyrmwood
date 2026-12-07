@@ -1,0 +1,30 @@
+#!/bin/sh
+# Local pre-push gate: run the cheap-but-meaningful checks before any push.
+# Installed by scripts/install-hooks.sh (sets core.hooksPath). Bypass with
+# SKIP_PREPUSH=1 for emergencies.
+set -u
+
+if [ "${SKIP_PREPUSH:-0}" = "1" ]; then
+    echo "pre-push: skipped (SKIP_PREPUSH=1)"
+    exit 0
+fi
+
+root=$(git rev-parse --show-toplevel) || exit 1
+cd "$root" || exit 1
+
+echo "pre-push: pytest"
+PYTHONPATH=src python3 -m pytest -q || exit 1
+
+echo "pre-push: sigma lint"
+python3 scripts/sigma-lint.py packaging/sigma || exit 1
+
+echo "pre-push: shell syntax"
+for f in scripts/*.sh packaging/*.sh; do
+    bash -n "$f" || { echo "pre-push: syntax error in $f" >&2; exit 1; }
+done
+
+echo "pre-push: whitespace"
+git diff --check || exit 1
+
+echo "pre-push: OK"
+exit 0

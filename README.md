@@ -965,6 +965,8 @@ python3 -m venv .venv
 Tests use synthetic Scapy frames only; no hardware or root required.
 CI (`.github/workflows/ci.yml`) runs the suite on Python 3.10 and 3.12,
 bandit, and a Docker build + fixture smoke test on every push and PR.
+Enable the bundled pre-push checks with `bash scripts/install-hooks.sh`
+(pytest, Sigma lint, shell syntax, whitespace; bypass with `SKIP_PREPUSH=1`).
 
 ## Security audit
 

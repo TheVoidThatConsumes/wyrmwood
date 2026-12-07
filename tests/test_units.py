@@ -273,3 +273,16 @@ def test_capture_ring_buffer_is_packaged():
     install = (PACKAGING / "install.sh").read_text(encoding="utf-8")
     assert "99-wyrm-capture.conf" in deploy
     assert "99-wyrm-capture.conf" in install
+
+
+def test_git_hooks_are_bundled_and_installable():
+    root = PACKAGING.parent
+    hook = root / "scripts" / "git-hooks" / "pre-push"
+    install = root / "scripts" / "install-hooks.sh"
+    assert hook.is_file() and install.is_file()
+    assert hook.stat().st_mode & 0o111
+    text = hook.read_text(encoding="utf-8")
+    assert "pytest" in text
+    assert "sigma-lint" in text
+    assert "SKIP_PREPUSH" in text
+    assert "core.hooksPath" in install.read_text(encoding="utf-8")
