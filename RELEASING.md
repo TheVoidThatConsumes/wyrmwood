@@ -60,7 +60,7 @@ minisign -Vm SHA256SUMS -p packaging/deploy-minisign.pub
 
 # OpenSSL Ed25519
 openssl pkeyutl -verify -rawin -pubin \
-  -inkey wyrm-release-ed25519.pub \
+  -inkey packaging/wyrm-release-ed25519.pub \
   -in SHA256SUMS -sigfile SHA256SUMS.sig
 
 # optional post-quantum manifest signature
@@ -87,7 +87,7 @@ python3 scripts/container-attestation.py \
   --output dist/wyrmwood-0.3.0-image-attestation.json \
   --sign-key /mnt/lexar-offline/wyrm-secrets/wyrm-release-ed25519.pem \
   --pass-file /mnt/lexar-offline/wyrm-secrets/passphrase \
-  --public-key /mnt/lexar-offline/wyrm-secrets/wyrm-release-ed25519.pub
+  --public-key packaging/wyrm-release-ed25519.pub
 ```
 
 The output records the image ID, `docker save` tarball SHA-256, source commit
@@ -99,7 +99,7 @@ document is written with `"status": "unsigned"` and must not be published.
 python3 scripts/container-attestation.py --verify \
   --attestation dist/wyrmwood-0.3.0-image-attestation.json \
   --signature dist/wyrmwood-0.3.0-image-attestation.json.sig \
-  --public-key wyrm-release-ed25519.pub
+  --public-key packaging/wyrm-release-ed25519.pub
 ```
 
 The release manifest includes the attestation JSON when it is present. A signed
@@ -121,5 +121,5 @@ gh release create v<version> \
 sudo bash scripts/deploy-host.sh \
   --release dist/wyrmwood-<version>.tar.gz \
   --verify packaging/deploy-minisign.pub \
-  --verify-openssl /mnt/lexar-offline/wyrm-secrets/wyrm-release-ed25519.pub
+  --verify-openssl packaging/wyrm-release-ed25519.pub
 ```

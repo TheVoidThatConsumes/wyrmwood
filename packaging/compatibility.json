@@ -101,6 +101,12 @@
     "security_policy": "SECURITY.md",
     "advisory_log": "packaging/advisories.json",
     "release_process": "RELEASING.md",
-    "sbom_generator": "scripts/sbom.py"
+    "sbom_generator": "scripts/sbom.py",
+    "verification": {
+      "minisign_public_key": "packaging/deploy-minisign.pub",
+      "ed25519_public_key": "packaging/wyrm-release-ed25519.pub",
+      "container_attestation": "dist/wyrmwood-<version>-image-attestation.json (+ .sig)",
+      "container_attestation_tool": "scripts/container-attestation.py"
+    }
   }
 }
