@@ -1,0 +1,211 @@
+# Wyrm internal service deception templates.
+#
+# INTERNAL ONLY. These services must never be attached to a public address,
+# a public VPS, host networking, a Wi-Fi SSID or a network with a route to the
+# LAN or management plane. The Compose network below is Docker-internal, so
+# containers have no default route off the bridge. There are deliberately no
+# published `ports`; an operator-provided ingress on the isolated VLAN may
+# DNAT only the documented ports to the static container addresses.
+#
+# Validate changes with:
+#   python scripts/deception-check.py packaging/deception
+#
+# Profiles:
+#   ssh-telnet  Cowrie SSH and Telnet
+#   http        nginx fake internal HTTP portal
+#   https       nginx fake internal HTTPS portal (operator-provided cert)
+#   files       Dionaea SMB, FTP and MySQL
+
+name: wyrm-deception
+
+services:
+  cowrie:
+    image: cowrie/cowrie:3.1.11
+    profiles: ["ssh-telnet"]
+    environment:
+      COWRIE_SSH_ENABLED: "yes"
+      COWRIE_TELNET_ENABLED: "yes"
+    expose:
+      - "2222/tcp"
+      - "2223/tcp"
+    networks:
+      deception:
+        ipv4_address: 172.31.251.10
+    volumes:
+      - cowrie-var:/cowrie/cowrie-git/var
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 128
+    cpus: 0.50
+    restart: unless-stopped
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    labels:
+      wyrm.deception: "true"
+      wyrm.deception.profile: "ssh-telnet"
+      wyrm.deception.protocols: "ssh,telnet"
+      wyrm.deception.metadata-only: "true"
+
+  web-http:
+    image: nginx:1.29.8-alpine
+    profiles: ["http"]
+    user: "101:101"
+    entrypoint: ["nginx", "-g", "daemon off;"]
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/http.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/html:/usr/share/nginx/html:ro
+    expose:
+      - "8080/tcp"
+    networks:
+      deception:
+        ipv4_address: 172.31.251.20
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+    pids_limit: 64
+    cpus: 0.25
+    restart: unless-stopped
+    stop_grace_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    labels:
+      wyrm.deception: "true"
+      wyrm.deception.profile: "http"
+      wyrm.deception.protocols: "http"
+      wyrm.deception.metadata-only: "true"
+
+  web-https:
+    image: nginx:1.29.8-alpine
+    profiles: ["https"]
+    user: "101:101"
+    entrypoint: ["nginx", "-g", "daemon off;"]
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/https.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/html:/usr/share/nginx/html:ro
+    secrets:
+      - source: deception_tls_cert
+        target: /etc/nginx/tls/tls.crt
+      - source: deception_tls_key
+        target: /etc/nginx/tls/tls.key
+    expose:
+      - "8443/tcp"
+    networks:
+      deception:
+        ipv4_address: 172.31.251.21
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+    pids_limit: 64
+    cpus: 0.25
+    restart: unless-stopped
+    stop_grace_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    labels:
+      wyrm.deception: "true"
+      wyrm.deception.profile: "https"
+      wyrm.deception.protocols: "https"
+      wyrm.deception.metadata-only: "true"
+
+  dionaea:
+    image: dinotools/dionaea:0.11.0
+    profiles: ["files"]
+    # The image would normally setuid from root to dionaea. cap_drop: [ALL]
+    # forbids that, so run as the image's dionaea UID/GID directly.
+    user: "1000:1000"
+    # The entrypoint copies template/etc into /opt/dionaea/etc. Keep the root
+    # read-only by making that config copy path a tmpfs. Our dionaea.cfg sends
+    # logs to /dev/stdout and /dev/stderr, and the service list replaces the
+    # template's default handlers with SMB, FTP and MySQL only.
+    command: ["-l", "all,-debug"]
+    volumes:
+      - ./dionaea/dionaea.cfg:/opt/dionaea/template/etc/dionaea/dionaea.cfg:ro
+      - ./dionaea/services-enabled:/opt/dionaea/template/etc/dionaea/services-enabled:ro
+    expose:
+      - "21/tcp"
+      - "445/tcp"
+      - "3306/tcp"
+    networks:
+      deception:
+        ipv4_address: 172.31.251.30
+    # The unprivileged dionaea user must bind FTP/21 and SMB/445. Dropping all
+    # capabilities is mandatory; allow low ports only inside this container's
+    # own network namespace instead of adding CAP_NET_BIND_SERVICE.
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
+      - /opt/dionaea/etc:rw,noexec,nosuid,nodev,size=8m,mode=1777
+      - /opt/dionaea/var:rw,noexec,nosuid,nodev,size=128m,mode=1777
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 256
+    cpus: 0.50
+    restart: unless-stopped
+    stop_grace_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    labels:
+      wyrm.deception: "true"
+      wyrm.deception.profile: "files"
+      wyrm.deception.protocols: "smb,ftp,mysql"
+      wyrm.deception.metadata-only: "true"
+
+networks:
+  deception:
+    name: wyrm-deception
+    driver: bridge
+    internal: true
+    attachable: false
+    driver_opts:
+      com.docker.network.bridge.name: "wyrm-dec0"
+      # No masquerading and no container-to-container forwarding. The only
+      # reachability is an operator ingress from the isolated VLAN.
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+      com.docker.network.bridge.enable_icc: "false"
+    ipam:
+      driver: default
+      config:
+        - subnet: 172.31.251.0/24
+
+secrets:
+  # External files, never inline. The host key lives outside the repository
+  # in a mode-0700 directory; Compose mounts it read-only for UID/GID 101.
+  deception_tls_cert:
+    file: ${DECEPTION_TLS_DIR:-./nginx/tls}/tls.crt
+  deception_tls_key:
+    file: ${DECEPTION_TLS_DIR:-./nginx/tls}/tls.key
+
+volumes:
+  cowrie-var:

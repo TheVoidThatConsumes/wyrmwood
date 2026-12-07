@@ -1,0 +1,16 @@
+# SMB emulation only with a small, non-sensitive fake share layout. No real
+# credentials, domain trust or host path is exposed.
+- name: smb
+  config:
+    os_type: 4
+    server_name: FILESRV01
+    native_os: Windows 7 Professional 7600
+    native_lan_manager: Windows 7 Professional 6.1
+    shares:
+      ADMIN$:
+        comment: Remote Admin
+        path: C:\\Windows
+        type: disktree
+      IPC$:
+        comment: Remote IPC
+        type: ipc

@@ -1,0 +1,7 @@
+# MySQL emulation backed by an in-memory schema. No credentials or persistent
+# database content are configured.
+- name: mysql
+  config:
+    databases:
+      information_schema:
+        path: ":memory:"

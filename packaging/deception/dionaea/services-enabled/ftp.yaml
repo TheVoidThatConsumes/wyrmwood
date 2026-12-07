@@ -1,0 +1,7 @@
+# FTP emulation only. No accounts or credentials are configured here; the
+# honeypot accepts protocol attempts and records connection metadata.
+- name: ftp
+  config:
+    root: "/opt/dionaea/var/lib/dionaea/ftp/root"
+    response_messages:
+      welcome_msg: "220 Microsoft FTP Service"
