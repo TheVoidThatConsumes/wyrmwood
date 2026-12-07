@@ -21,6 +21,7 @@ from .contracts import (
     health_event,
 )
 from .honeypot import collect_honeypot_health
+from .fleet import fleet_status
 from .outbox import Outbox
 from .system import capture_interfaces, hop_plan_for, mirror_status
 from .util import run, which
@@ -445,6 +446,7 @@ def collect_health(config: Config) -> dict:
         },
         "vpn": vpn_state,
         "network": network,
+        "fleet": fleet_status(config),
         "vpn_suricata": vpn_suricata,
         "honeypot": honeypot_state,
         "mirror": mirror_state,

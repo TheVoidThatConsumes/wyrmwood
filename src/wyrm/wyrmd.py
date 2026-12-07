@@ -197,6 +197,7 @@ class Supervisor:
         self._network_first = True
         self._network_reconciler = None
         self._control_server = None
+        self._fleet_agent = None
 
     def _default_spawn(self, argv: Sequence[str]) -> object:
         return subprocess.Popen(
@@ -285,6 +286,15 @@ class Supervisor:
             except Exception:
                 LOG.exception("control API failed to start; continuing")
                 self._control_server = None
+        if self.config.fleet.enabled:
+            try:
+                from .fleet import FleetAgent
+
+                self._fleet_agent = FleetAgent(self.config)
+                self._fleet_agent.start()
+            except Exception:
+                LOG.exception("fleet config-agent failed to start; continuing")
+                self._fleet_agent = None
         self._write_status(force=True)
         LOG.info("wyrmd started pid=%s", os.getpid())
 
@@ -397,6 +407,12 @@ class Supervisor:
             return
         self._stopping = True
         self._write_status(force=True)
+        if self._fleet_agent is not None:
+            try:
+                self._fleet_agent.stop()
+            except Exception:
+                LOG.exception("fleet config-agent failed to stop cleanly")
+            self._fleet_agent = None
         if self._control_server is not None:
             try:
                 self._control_server.stop()

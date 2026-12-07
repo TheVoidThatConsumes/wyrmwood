@@ -1434,6 +1434,61 @@ def _check_vpn_forwarding(config: Config) -> Check:
     )
 
 
+def _check_fleet(config: Config) -> list[Check]:
+    from .fleet import fleet_status
+
+    if not config.fleet.enabled:
+        return [Check("fleet config-agent", "PASS", "disabled")]
+    status = fleet_status(config)
+    checks: list[Check] = []
+    if status.get("cache_present"):
+        checks.append(
+            Check(
+                "fleet cache",
+                "PASS",
+                f"revision {str(status.get('revision'))[:12]} "
+                f"expires {status.get('expires_at')}",
+            )
+        )
+    else:
+        checks.append(
+            Check(
+                "fleet cache",
+                "WARN",
+                "no signed fleet config cached",
+                "sudo wyrm fleet sync",
+            )
+        )
+    if status.get("last_error"):
+        checks.append(
+            Check(
+                "fleet sync",
+                "FAIL",
+                str(status.get("last_error")),
+                "check fleet.manager_url/token/public key and retry: sudo wyrm fleet sync",
+            )
+        )
+    elif status.get("stale"):
+        checks.append(
+            Check(
+                "fleet sync",
+                "WARN",
+                f"config is {status.get('age_s')}s old; "
+                f"stale after {status.get('stale_after_s')}s",
+                "check the fleet manager; the last-good config is still cached",
+            )
+        )
+    else:
+        checks.append(
+            Check(
+                "fleet sync",
+                "PASS",
+                f"last success {status.get('last_success') or 'never'}",
+            )
+        )
+    return checks
+
+
 def run_doctor(config: Config, config_path: str) -> list[Check]:
     checks: list[Check] = [
         _check_config(config, config_path),
@@ -1454,6 +1509,7 @@ def run_doctor(config: Config, config_path: str) -> list[Check]:
     checks.append(_check_vpn_exposure(config))
     checks.append(_check_vpn_forwarding(config))
     checks.extend(_check_honeypot(config))
+    checks.extend(_check_fleet(config))
     checks.append(_check_capture(config))
     checks.append(_check_mirror(config))
     checks.append(_check_time_sync())

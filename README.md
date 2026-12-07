@@ -302,6 +302,54 @@ artifact), timestamps and revocation state. It never carries a PSK, private key
 or artifact bytes. The artifact is the only secret carrier; Ocelli/Gossamer must
 stream it once and never persist or log it.
 
+## Fleet config-agent (optional)
+
+Ocelli owns fleet state. Wyrm ships only the config-agent: it polls a signed
+config envelope, verifies Ed25519, caches the last-good copy, and runs offline.
+It is off by default.
+
+```json
+"fleet": {
+  "enabled": true,
+  "manager_url": "http://ocelli.lan:8443",
+  "sensor_id": "sensor-wifi-01",
+  "token_file": "/etc/wyrm/fleet-token",
+  "public_key_file": "/etc/wyrm/fleet-ed25519.pub",
+  "interval_seconds": 60,
+  "timeout_seconds": 10,
+  "ca_file": "/etc/ocelli/ca.crt",
+  "verify_tls": true
+}
+```
+
+Envelope contract (`GET /api/v1/fleet/sensors/<id>/config`):
+
+```json
+{
+  "sensor_id": "sensor-wifi-01",
+  "revision": "sha256 of canonical config",
+  "config": {"beacon_threshold": 50},
+  "issued_at": "2026-12-07T12:00:00Z",
+  "expires_at": "2026-12-07T13:00:00Z",
+  "algorithm": "ed25519",
+  "signature": "base64 Ed25519 over canonical {sensor_id,revision,config,issued_at,expires_at}"
+}
+```
+
+The agent rejects a bad signature, a revision mismatch, an expired envelope or
+a sensor-id mismatch. It writes `state_dir/fleet-config.json` and
+`state_dir/fleet-status.json` (0600), never the token or signature. If Ocelli is
+unreachable, the last-good config stays cached; `wyrm fleet status`,
+`wyrm doctor`, and the health heartbeat report stale/error state.
+
+```bash
+sudo wyrm fleet sync     # one fetch/verify/cache
+wyrm fleet status        # non-secret cache/status JSON
+```
+
+`wyrmd` starts the agent when `fleet.enabled=true`. No public ingress and no
+credential material in health, status or logs.
+
 ## How it works
 
 ```text
@@ -510,6 +558,19 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "bind": "127.0.0.1",
     "port": 8787,
     "token": null
+  },
+  "fleet": {
+    "enabled": false,
+    "manager_url": null,
+    "sensor_id": null,
+    "token": null,
+    "token_file": null,
+    "public_key": null,
+    "public_key_file": null,
+    "interval_seconds": 60,
+    "timeout_seconds": 10,
+    "ca_file": null,
+    "verify_tls": true
   }
 }
 

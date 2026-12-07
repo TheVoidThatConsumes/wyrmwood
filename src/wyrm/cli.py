@@ -177,6 +177,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--loop", action="store_true")
     p.add_argument("--interval", type=float, default=60.0)
 
+    pfleet = sub.add_parser(
+        "fleet", help="signed fleet config-agent (Ocelli owns fleet state)"
+    )
+    pfleet.add_argument("action", choices=["status", "sync"])
+    _add_config(pfleet)
+
     p = sub.add_parser("vpn", help="manage the optional WireGuard VPN (disabled by default)")
     _add_config(p)
     vsub = p.add_subparsers(dest="action", required=True)
@@ -1055,6 +1061,21 @@ def cmd_vpn_profile(args) -> int:
     print(f"expires:  {profile.expires_at}")
     print(f"artifact: {store.artifact_path(profile.id)} (0600, one-time)")
     return 0
+
+
+def cmd_fleet(args) -> int:
+    from .fleet import FleetAgent, fleet_status
+
+    config = _load(args)
+    if args.action == "status":
+        print(json.dumps(fleet_status(config), indent=2, sort_keys=True))
+        return 0
+    if not config.fleet.enabled:
+        print("wyrm: fleet.enabled=false", file=sys.stderr)
+        return 2
+    status = FleetAgent(config).sync_once()
+    print(json.dumps(status, indent=2, sort_keys=True))
+    return 0 if not status.get("last_error") else 2
 
 
 def cmd_vpn(args) -> int:
@@ -2109,6 +2130,9 @@ def _redacted_config(data: dict, show_secrets: bool = False) -> dict:
     control = out.get("control") or {}
     if control.get("token"):
         control["token"] = "***"
+    fleet = out.get("fleet") or {}
+    if fleet.get("token"):
+        fleet["token"] = "***"
     return out
 
 
@@ -2567,6 +2591,8 @@ def dispatch(args) -> int:
         return cmd_health(args)
     if args.command == "vpn":
         return cmd_vpn(args)
+    if args.command == "fleet":
+        return cmd_fleet(args)
     if args.command == "honeypot":
         return cmd_honeypot(args)
     if args.command == "location":

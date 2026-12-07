@@ -397,6 +397,23 @@ class ControlConfig:
 
 
 @dataclass
+class FleetConfig:
+    """Signed fleet config-agent. Ocelli owns fleet state; Wyrm caches/offline."""
+
+    enabled: bool = False
+    manager_url: str | None = None
+    sensor_id: str | None = None
+    token: str | None = None
+    token_file: str | None = None
+    public_key: str | None = None
+    public_key_file: str | None = None
+    interval_seconds: int = 60
+    timeout_seconds: int = 10
+    ca_file: str | None = None
+    verify_tls: bool = True
+
+
+@dataclass
 class Config:
     schema_version: int = CONFIG_SCHEMA_VERSION
     interface: str = "wlan1"
@@ -416,6 +433,7 @@ class Config:
     location: LocationConfig = field(default_factory=LocationConfig)
     mirror: MirrorConfig = field(default_factory=MirrorConfig)
     control: ControlConfig = field(default_factory=ControlConfig)
+    fleet: FleetConfig = field(default_factory=FleetConfig)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Config":
@@ -442,6 +460,7 @@ class Config:
             ("retention", RetentionConfig),
             ("outputs", OutputConfig),
             ("control", ControlConfig),
+            ("fleet", FleetConfig),
         ):
             raw = data.get(section, {})
             if isinstance(raw, dict):
@@ -509,6 +528,7 @@ class Config:
                 "location",
                 "mirror",
                 "control",
+                "fleet",
             }
         }
         hp_data = data.get("honeypot", {})
@@ -566,6 +586,7 @@ class Config:
             location=LocationConfig(**_known(LocationConfig, data.get("location", {}))),
             mirror=MirrorConfig(**_known(MirrorConfig, data.get("mirror", {}))),
             control=ControlConfig(**_known(ControlConfig, data.get("control", {}))),
+            fleet=FleetConfig(**_known(FleetConfig, data.get("fleet", {}))),
         )
 
     def validate(self) -> None:
@@ -1367,6 +1388,62 @@ class Config:
             check(
                 isinstance(control.token, str) and len(control.token) >= 16,
                 "control.token is required when control.enabled=true",
+            )
+
+        fleet = self.fleet
+        check(isinstance(fleet.enabled, bool), "fleet.enabled must be boolean")
+        check(
+            _is_int(fleet.interval_seconds)
+            and 10 <= fleet.interval_seconds <= 3600,
+            "fleet.interval_seconds must be 10..3600",
+        )
+        check(
+            _is_int(fleet.timeout_seconds) and 1 <= fleet.timeout_seconds <= 60,
+            "fleet.timeout_seconds must be 1..60",
+        )
+        check(isinstance(fleet.verify_tls, bool), "fleet.verify_tls must be boolean")
+        for label, value in (
+            ("fleet.token_file", fleet.token_file),
+            ("fleet.public_key_file", fleet.public_key_file),
+            ("fleet.ca_file", fleet.ca_file),
+        ):
+            if value is not None:
+                check(
+                    isinstance(value, str)
+                    and bool(value)
+                    and ".." not in Path(value).parts,
+                    f"{label} must be a path without '..'",
+                )
+        if fleet.token is not None:
+            check(
+                isinstance(fleet.token, str) and len(fleet.token) >= 16,
+                "fleet.token must be at least 16 characters",
+            )
+        if fleet.sensor_id is not None:
+            check(
+                isinstance(fleet.sensor_id, str)
+                and bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", fleet.sensor_id)),
+                "fleet.sensor_id must be a stable name, not an IP",
+            )
+        if fleet.enabled:
+            check(
+                fleet.manager_url is not None and _is_http_url(fleet.manager_url),
+                "fleet.manager_url must be http(s) when fleet.enabled=true",
+            )
+            sensor = fleet.sensor_id or self.outputs.sensor_id
+            check(
+                isinstance(sensor, str)
+                and bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", sensor)),
+                "fleet.sensor_id or outputs.sensor_id is required when fleet.enabled=true",
+            )
+            check(
+                bool(fleet.token or fleet.token_file),
+                "fleet.token or fleet.token_file is required when fleet.enabled=true",
+            )
+            check(
+                bool(fleet.public_key or fleet.public_key_file),
+                "fleet.public_key or fleet.public_key_file is required when "
+                "fleet.enabled=true",
             )
 
         if errors:
