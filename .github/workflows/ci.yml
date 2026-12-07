@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -26,6 +31,9 @@ jobs:
       - run: python tests/corpus/evaluate.py --split test --json /tmp/wyrm-tier1-scorecard.json --fail-on-failures
 
   platform:
+    # Expensive OS matrix: only on PRs, release tags, or manual runs —
+    # not on every main push (Actions minutes are a finite resource).
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -54,6 +62,8 @@ jobs:
       - run: bandit -q -r src/wyrm -c .bandit
 
   docker:
+    # Build + deb validation: PRs, release tags, or manual runs only.
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
