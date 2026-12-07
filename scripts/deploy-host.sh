@@ -11,7 +11,7 @@
 #
 # Usage (as root):
 #   sudo bash scripts/deploy-host.sh [--with-vpn-suricata] [GIT-REF]
-#   sudo bash scripts/deploy-host.sh --release dist/wyrmwood-X.tar.gz --verify <minisign.pub> [--with-vpn-suricata]
+#   sudo bash scripts/deploy-host.sh --release dist/wyrmwood-X.tar.gz --verify <minisign.pub> [--verify-openssl <ed25519.pub>] [--with-vpn-suricata]
 #
 # --with-vpn-suricata also installs and starts the second Suricata instance
 # that watches the VPN concentrator tunnel (wg0) for full L7 of VPN peers.
@@ -22,11 +22,20 @@
 # deploys a signed release tarball instead (scripts/release.sh builds and
 # signs them on the offline signing host); when the trusted key exists at
 # /etc/wyrm/deploy-minisign.pub, unsigned deploys warn loudly.
+#
+# --verify-openssl adds the OpenSSL Ed25519 check: after the minisign check,
+# SHA256SUMS.sig is verified against SHA256SUMS with the given .pub PEM. The
+# manifest is taken from next to the tarball when present (the dist/ layout),
+# otherwise from the extracted release root. A mismatch aborts the deploy; a
+# missing signature file warns. The optional SHA256SUMS.mldsa.sig (ML-DSA-65)
+# is verified manually, not by this script.
 set -euo pipefail
 
 REF=""
 RELEASE=""
+RELEASE_DIR=""
 VERIFY_KEY="${WYRM_DEPLOY_PUBKEY:-/etc/wyrm/deploy-minisign.pub}"
+OPENSSL_VERIFY_KEY=""
 WITH_VPN_SURICATA=0
 
 while [ "$#" -gt 0 ]; do
@@ -34,12 +43,17 @@ while [ "$#" -gt 0 ]; do
     --with-vpn-suricata) WITH_VPN_SURICATA=1; shift ;;
     --release) RELEASE="${2:?missing tarball}"; shift 2 ;;
     --verify) VERIFY_KEY="${2:?missing public key}"; shift 2 ;;
+    --verify-openssl) OPENSSL_VERIFY_KEY="${2:?missing public key PEM}"; shift 2 ;;
     -*) echo "unknown argument: $1" >&2; exit 2 ;;
     *) REF="$1"; shift ;;
   esac
 done
 if [ -z "$REF" ]; then
   REF="HEAD"
+fi
+if [ -n "$OPENSSL_VERIFY_KEY" ] && [ -z "$RELEASE" ]; then
+  echo "wyrm: --verify-openssl requires --release <tarball>" >&2
+  exit 2
 fi
 SRC_REPO="${WYRM_SRC_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 STAGE="$(mktemp -d /tmp/wyrm-deploy.XXXXXX)"
@@ -55,6 +69,7 @@ if [ -n "$RELEASE" ]; then
     echo "wyrm: release tarball not found: $RELEASE" >&2
     exit 2
   fi
+  RELEASE_DIR="$(cd "$(dirname "$RELEASE")" && pwd)"
   if [ ! -f "$VERIFY_KEY" ]; then
     echo "wyrm: --release requires --verify <minisign public key> (got: $VERIFY_KEY)" >&2
     exit 2
@@ -62,6 +77,16 @@ if [ -n "$RELEASE" ]; then
   if ! command -v minisign >/dev/null 2>&1; then
     echo "wyrm: minisign is required for release verification" >&2
     exit 2
+  fi
+  if [ -n "$OPENSSL_VERIFY_KEY" ]; then
+    if [ ! -f "$OPENSSL_VERIFY_KEY" ]; then
+      echo "wyrm: OpenSSL public key not found: $OPENSSL_VERIFY_KEY" >&2
+      exit 2
+    fi
+    if ! command -v openssl >/dev/null 2>&1; then
+      echo "wyrm: openssl is required for --verify-openssl" >&2
+      exit 2
+    fi
   fi
 else
   if ! git -C "$SRC_REPO" rev-parse --verify "$REF" >/dev/null 2>&1; then
@@ -85,6 +110,25 @@ if [ -n "$RELEASE" ]; then
   minisign -V -x "$RELEASE.minisig" -m "$RELEASE" -p "$VERIFY_KEY"
   mkdir -p "$STAGE"
   tar -xzf "$RELEASE" --strip-components=1 -C "$STAGE"
+  if [ -n "$OPENSSL_VERIFY_KEY" ]; then
+    SUMS_DIR=""
+    if [ -f "$RELEASE_DIR/SHA256SUMS" ]; then
+      SUMS_DIR="$RELEASE_DIR"
+    elif [ -f "$STAGE/SHA256SUMS" ]; then
+      SUMS_DIR="$STAGE"
+    fi
+    if [ -z "$SUMS_DIR" ]; then
+      echo "  warning: SHA256SUMS not found next to the tarball or in the extracted release; OpenSSL signature not checked" >&2
+    elif [ ! -f "$SUMS_DIR/SHA256SUMS.sig" ]; then
+      echo "  warning: SHA256SUMS.sig not found in $SUMS_DIR; OpenSSL signature not checked" >&2
+    else
+      echo "  verifying SHA256SUMS.sig (Ed25519) with $OPENSSL_VERIFY_KEY"
+      if ! openssl pkeyutl -verify -rawin -pubin -inkey "$OPENSSL_VERIFY_KEY" -in "$SUMS_DIR/SHA256SUMS" -sigfile "$SUMS_DIR/SHA256SUMS.sig"; then
+        echo "wyrm: OpenSSL signature verification failed for $SUMS_DIR/SHA256SUMS" >&2
+        exit 1
+      fi
+    fi
+  fi
 else
   echo "[1/6] exporting ref $REF (uncommitted work is excluded)"
   git -C "$SRC_REPO" archive --format=tar "$REF" | tar -x -C "$STAGE"

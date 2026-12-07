@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from wyrm.cli import cmd_config, cmd_replay
 from wyrm.config import Config
 
@@ -232,6 +234,91 @@ def test_vpn_enable_ikev2_one_shot(tmp_path, monkeypatch):
     assert cfg.vpn.strongswan.eap_username == "phone"
     assert cfg.vpn.strongswan.eap_password_file == str(passfile)
     assert cfg.vpn.strongswan.certificate_file == str(cert)
+
+
+def _ikev2_args(tmp_path, **overrides):
+    cert = tmp_path / "server.pem"
+    cert.write_text("CERT")
+    passfile = tmp_path / "eap-pass"
+    passfile.write_text("pw\n")
+    import os as _os
+
+    _os.chmod(passfile, 0o600)
+    values = {
+        "action": "enable-ikev2",
+        "config": str(tmp_path / "config.json"),
+        "username": "phone",
+        "cert": str(cert),
+        "password_file": str(passfile),
+        "psk": False,
+        "l7": False,
+        "no_start": True,
+        "qr": False,
+        "rotate": False,
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+def _ikev2_seed_config(tmp_path):
+    keyfile = tmp_path / "server.key"
+    keyfile.write_text("KEY")
+    import os as _os
+
+    _os.chmod(keyfile, 0o600)
+    cfg = Config()
+    cfg.vpn.strongswan.private_key_file = str(keyfile)
+    path = tmp_path / "config.json"
+    cfg.save(path)
+    return path
+
+
+def test_vpn_enable_ikev2_pq_proposal_is_opt_in(tmp_path, monkeypatch, capsys):
+    from wyrm import cli as cli_module
+    from wyrm.cli import cmd_vpn
+
+    _ikev2_seed_config(tmp_path)
+    monkeypatch.setattr(cli_module, "is_root", lambda: True)
+    monkeypatch.setattr(cli_module, "which", lambda name: None)
+
+    rc = cmd_vpn(_ikev2_args(tmp_path, pq=True))
+    assert rc == 0
+    cfg = Config.load(tmp_path / "config.json")
+    assert cfg.vpn.strongswan.ike_proposal == "aes256-sha256-x25519-ke1_mlkem768"
+    assert cfg.vpn.strongswan.esp_proposal == "aes256-sha256-x25519-ke1_mlkem768"
+    output = capsys.readouterr().out
+    assert "strongSwan >= 6.0.2" in output
+    assert "RFC 9370" in output
+
+
+def test_vpn_enable_ikev2_without_pq_keeps_default_proposals(tmp_path, monkeypatch):
+    from wyrm import cli as cli_module
+    from wyrm.cli import cmd_vpn
+
+    _ikev2_seed_config(tmp_path)
+    monkeypatch.setattr(cli_module, "is_root", lambda: True)
+    monkeypatch.setattr(cli_module, "which", lambda name: None)
+
+    assert cmd_vpn(_ikev2_args(tmp_path, pq=False)) == 0
+    cfg = Config.load(tmp_path / "config.json")
+    assert cfg.vpn.strongswan.ike_proposal == "aes256-sha256-modp2048"
+    assert cfg.vpn.strongswan.esp_proposal == "aes256-sha256-modp2048"
+
+
+def test_vpn_enable_ikev2_pq_help_and_flag(capsys):
+    from wyrm.cli import build_parser
+
+    parser = build_parser()
+    with pytest.raises(SystemExit):
+        parser.parse_args(["vpn", "enable-ikev2", "--help"])
+    help_text = capsys.readouterr().out
+    assert "--pq" in help_text
+    assert "ML-KEM" in help_text or "mlkem" in help_text.lower()
+
+    args = parser.parse_args(["vpn", "enable-ikev2", "--pq"])
+    assert args.pq is True
+    args = parser.parse_args(["vpn", "enable-ikev2"])
+    assert args.pq is False
 
 
 def test_vpn_apply_prints_strongswan_result(monkeypatch, tmp_path, capsys):

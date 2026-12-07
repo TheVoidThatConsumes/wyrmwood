@@ -165,6 +165,9 @@ def test_release_script_signs_and_checks_tree():
     assert "':(exclude)packaging/deb' src" in release
     assert "sign_file" in release
     assert "SHA256SUMS" in release
+    assert "openssl pkeyutl -sign -rawin" in release
+    assert "SHA256SUMS.sig" in release
+    assert "SHA256SUMS.mldsa.sig" in release
     assert "must be mode 0600" in release
     assert "must not live inside the repository" in release
     assert "WYRM_SIGN_CRED" in release
@@ -201,8 +204,11 @@ def test_deploy_script_supports_signed_releases():
     deploy = (PACKAGING / ".." / "scripts" / "deploy-host.sh").read_text(encoding="utf-8")
     assert "--release" in deploy
     assert "--verify" in deploy
+    assert "--verify-openssl" in deploy
     assert "minisign -V" in deploy
     assert "deploy-minisign.pub" in deploy
+    assert "SHA256SUMS.sig" in deploy
+    assert "pkeyutl -verify -rawin" in deploy
 
 
 def test_installer_supports_ikev2_flag():

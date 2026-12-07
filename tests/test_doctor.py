@@ -7,7 +7,13 @@ from datetime import datetime, timezone
 
 import wyrm.vpn as vpn_mod
 from wyrm.config import Config
-from wyrm.doctor import _check_dirs, _check_honeypot, _check_ocelli_ca, _check_vpn
+from wyrm.doctor import (
+    _check_dirs,
+    _check_honeypot,
+    _check_ocelli_ca,
+    _check_ocelli_transport,
+    _check_vpn,
+)
 
 
 def test_ocelli_ca_pin_passes(tmp_path):
@@ -51,6 +57,93 @@ def test_ocelli_ca_missing_pin_warns(tmp_path):
     cfg.outputs.ocelli_url = "https://127.0.0.1:8443"
     cfg.outputs.ocelli_ca = str(ca)
     assert _check_ocelli_ca(cfg).status == "WARN"
+
+
+def test_ocelli_transport_passes_on_hybrid_pq(monkeypatch):
+    import subprocess
+
+    from wyrm import doctor as doctor_module
+
+    cfg = Config()
+    cfg.outputs.ocelli_url = "https://ocelli.example:8443"
+    calls = []
+    monkeypatch.setattr(
+        doctor_module,
+        "which",
+        lambda name: "/usr/bin/openssl" if name == "openssl" else None,
+    )
+
+    def fake_run(cmd, **kwargs):
+        calls.append((cmd, kwargs))
+        return subprocess.CompletedProcess(
+            cmd,
+            0,
+            "Protocol version: TLSv1.3\n"
+            "Server Temp Key: X25519MLKEM768, 1216 bits\n",
+            "",
+        )
+
+    monkeypatch.setattr(doctor_module, "run", fake_run)
+    check = _check_ocelli_transport(cfg)
+    assert check.name == "ocelli transport"
+    assert check.status == "PASS"
+    assert "ocelli.example:8443" in check.detail
+    cmd, kwargs = calls[0]
+    assert "-tls1_3" in cmd
+    assert cmd[cmd.index("-groups") + 1] == "X25519MLKEM768:X25519"
+    assert kwargs["timeout"] == 10
+
+
+def test_ocelli_transport_warns_when_classical(monkeypatch):
+    import subprocess
+
+    from wyrm import doctor as doctor_module
+
+    cfg = Config()
+    cfg.outputs.ocelli_url = "https://ocelli.example"
+    monkeypatch.setattr(doctor_module, "which", lambda name: "/usr/bin/openssl")
+    monkeypatch.setattr(
+        doctor_module,
+        "run",
+        lambda cmd, **kwargs: subprocess.CompletedProcess(
+            cmd, 0, "Server Temp Key: X25519, 253 bits\n", ""
+        ),
+    )
+    check = _check_ocelli_transport(cfg)
+    assert check.status == "WARN"
+    assert "classical" in check.detail
+    assert "ocelli.example:443" in check.detail
+
+
+def test_ocelli_transport_warns_without_openssl(monkeypatch):
+    from wyrm import doctor as doctor_module
+
+    cfg = Config()
+    cfg.outputs.ocelli_url = "https://ocelli.example:8443"
+    monkeypatch.setattr(doctor_module, "which", lambda name: None)
+    monkeypatch.setattr(
+        doctor_module,
+        "run",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not probe")),
+    )
+    check = _check_ocelli_transport(cfg)
+    assert check.status == "WARN"
+    assert "openssl" in check.detail
+
+
+def test_ocelli_transport_skips_without_url(monkeypatch):
+    from wyrm import doctor as doctor_module
+
+    cfg = Config()
+    assert cfg.outputs.ocelli_url is None
+    monkeypatch.setattr(
+        doctor_module,
+        "which",
+        lambda name: (_ for _ in ()).throw(AssertionError("must not probe")),
+    )
+    check = _check_ocelli_transport(cfg)
+    assert check.status == "PASS"
+    assert "disabled" in check.detail
 
 
 def test_vpn_disabled_passes(tmp_path, monkeypatch):

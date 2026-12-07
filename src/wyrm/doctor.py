@@ -9,6 +9,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 
 from .config import Config
 from .outbox import Outbox
@@ -511,6 +512,81 @@ def _check_ocelli_ca(config: Config) -> Check:
             "verify Ocelli CA rotation and update the pin",
         )
     return Check("ocelli CA", "PASS", f"sha256={digest[:16]}... mode={mode:04o}")
+
+
+def _check_ocelli_transport(config: Config) -> Check:
+    """Probe the Ocelli TLS endpoint for hybrid post-quantum key exchange.
+
+    Uses OpenSSL's TLS 1.3 client restricted to X25519MLKEM768. This check
+    never fails the doctor run: a missing openssl binary, an unreachable
+    server, or a classical-only endpoint is a warning. Only host:port is
+    reported; the Ocelli URL may contain credentials, so it is never echoed.
+    """
+    if not config.outputs.ocelli_url:
+        return Check("ocelli transport", "PASS", "disabled (no Ocelli URL)")
+    try:
+        parsed = urlparse(config.outputs.ocelli_url)
+        host = parsed.hostname
+        port = parsed.port or 443
+    except ValueError:
+        return Check(
+            "ocelli transport",
+            "WARN",
+            "invalid outputs.ocelli_url",
+            "fix outputs.ocelli_url",
+        )
+    if not host:
+        return Check(
+            "ocelli transport",
+            "WARN",
+            "invalid host in outputs.ocelli_url",
+            "fix outputs.ocelli_url",
+        )
+    target = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+    openssl = which("openssl")
+    if not openssl:
+        return Check(
+            "ocelli transport",
+            "WARN",
+            f"{target}: openssl not installed; PQ key exchange not verified",
+            "install OpenSSL 3.5+ to verify X25519MLKEM768",
+        )
+    try:
+        proc = run(
+            [
+                openssl,
+                "s_client",
+                "-connect",
+                target,
+                "-servername",
+                host,
+                "-tls1_3",
+                "-groups",
+                "X25519MLKEM768:X25519",
+                "-brief",
+            ],
+            timeout=10,
+        )
+    except Exception as exc:
+        return Check(
+            "ocelli transport",
+            "WARN",
+            f"{target}: TLS probe failed ({type(exc).__name__})",
+            "check that Ocelli is reachable from this host",
+        )
+    output = (proc.stdout or "") + (proc.stderr or "")
+    if "X25519MLKEM768" in output:
+        return Check(
+            "ocelli transport",
+            "PASS",
+            f"{target}: negotiated X25519MLKEM768 (hybrid PQ TLS 1.3)",
+        )
+    return Check(
+        "ocelli transport",
+        "WARN",
+        f"{target}: server did not negotiate X25519MLKEM768; TLS is classical",
+        "upgrade the Ocelli TLS stack to OpenSSL 3.5+ for hybrid PQ key exchange",
+    )
 
 
 def _check_strongswan(config: Config) -> list[Check]:
@@ -1300,6 +1376,7 @@ def run_doctor(config: Config, config_path: str) -> list[Check]:
     checks.extend(_check_services(config))
     checks.append(_check_health_timer(config))
     checks.append(_check_ocelli_ca(config))
+    checks.append(_check_ocelli_transport(config))
     checks.extend(_check_vpn(config))
     checks.append(_check_vpn_suricata(config))
     checks.append(_check_vpn_exposure(config))

@@ -1,28 +1,40 @@
 #!/usr/bin/env bash
-# Build and sign a Wyrmwood release tarball (minisign).
+# Build and sign a Wyrmwood release tarball (minisign + OpenSSL).
 #
-# The secret key never touches a networked machine in an airtight build: run
-# this on the offline signing host and copy the artifacts + .minisig files to
-# the deployment point. Deploy hosts verify with scripts/deploy-host.sh
-# --release <tarball> --verify <minisign.pub>.
+# The secret keys never touch a networked machine in an airtight build: run
+# this on the offline signing host and copy the artifacts + signatures to the
+# deployment point. Deploy hosts verify with scripts/deploy-host.sh
+# --release <tarball> --verify <minisign.pub>
+# --verify-openssl <wyrm-release-ed25519.pub>.
+#
+# Signature chain (minisign remains the compatibility trust anchor):
+#   - wyrmwood-<version>.tar.gz.minisig + SHA256SUMS.minisig: minisign
+#   - SHA256SUMS.sig: Ed25519 via OpenSSL (required when the key is present)
+#   - SHA256SUMS.mldsa.sig: optional ML-DSA-65 via OpenSSL (post-quantum)
 #
 # Key custody (offline model):
-#   - the secret key lives on the offline Lexar drive (wyrm-secrets/, 0700);
-#     it must be mode 0600, inside a 0700 directory, outside the repository
-#   - the public key next to the secret key must match
+#   - the minisign secret key lives on the offline Lexar drive
+#     (wyrm-secrets/, 0700); it must be mode 0600, inside a 0700 directory,
+#     outside the repository
+#   - the OpenSSL private keys sit next to it in the same 0700 directory:
+#     wyrm-release-ed25519.pem (required) and wyrm-release-mldsa.pem
+#     (optional), each with a matching .pub alongside. The encrypted PEM keys
+#     use the same passphrase as the minisign key.
+#   - the public minisign key next to the secret key must match
 #     packaging/deploy-minisign.pub
 #   - the passphrase is read from WYRM_SIGN_PASS_FILE (the offline copy on the
 #     drive), or a sealed systemd-creds --user credential (WYRM_SIGN_CRED,
 #     default file ~/.config/wyrm-signing/passphrase.cred), or entered
-#     interactively; it is never exported or left plaintext on this host.
+#     interactively for minisign. OpenSSL signing requires one of the
+#     non-interactive sources (WYRM_SIGN_PASS_FILE or WYRM_SIGN_CRED); the
+#     passphrase is never exported or left plaintext on this host.
 #
 # Usage:
 #   WYRM_SIGN_PASS_FILE=/mnt/lexar-offline/wyrm-secrets/passphrase \
 #     scripts/release.sh /mnt/lexar-offline/wyrm-secrets/wyrm-release.key
 # Outputs:
-#   dist/wyrmwood-<version>.tar.gz
-#   dist/wyrmwood-<version>.tar.gz.minisig
-#   dist/SHA256SUMS + .minisig
+#   dist/wyrmwood-<version>.tar.gz (+ .minisig)
+#   dist/SHA256SUMS + .minisig (minisign), .sig (Ed25519), optional .mldsa.sig
 # The tarball is product-only: no research/, tests/, docs/, or scripts/.
 set -euo pipefail
 
@@ -41,13 +53,14 @@ fi
 
 # --- key custody preflight --------------------------------------------------
 KEY_ABS="$(cd "$(dirname "$SECRET_KEY")" && pwd)/$(basename "$SECRET_KEY")"
+KEY_DIR="$(dirname "$KEY_ABS")"
 [ -f "$KEY_ABS" ] || { echo "release: secret key not found: $KEY_ABS" >&2; exit 1; }
 [ "$(stat -c %a "$KEY_ABS" 2>/dev/null || echo 0)" = "600" ] || {
   echo "release: secret key must be mode 0600: $KEY_ABS" >&2
   exit 1
 }
-[ "$(stat -c %a "$(dirname "$KEY_ABS")" 2>/dev/null || echo 0)" = "700" ] || {
-  echo "release: key directory must be mode 0700: $(dirname "$KEY_ABS")" >&2
+[ "$(stat -c %a "$KEY_DIR" 2>/dev/null || echo 0)" = "700" ] || {
+  echo "release: key directory must be mode 0700: $KEY_DIR" >&2
   exit 1
 }
 case "$KEY_ABS" in
@@ -56,7 +69,7 @@ case "$KEY_ABS" in
     exit 1
     ;;
 esac
-for pub in "$KEY_ABS.pub" "$(dirname "$KEY_ABS")/wyrm-release.pub"; do
+for pub in "$KEY_ABS.pub" "$KEY_DIR/wyrm-release.pub"; do
   [ -f "$pub" ] || continue
   cmp -s "$pub" "$SRC_REPO/packaging/deploy-minisign.pub" || {
     echo "release: public key does not match packaging/deploy-minisign.pub: $pub" >&2
@@ -140,7 +153,8 @@ sign_file "$OUT"
 
 # A signed manifest covers the convenience .deb/wheel/sdist too. Build those
 # artifacts before this script if you want them included.
-rm -f "$DIST/SHA256SUMS" "$DIST/SHA256SUMS.minisig"
+rm -f "$DIST/SHA256SUMS" "$DIST/SHA256SUMS.minisig" \
+  "$DIST/SHA256SUMS.sig" "$DIST/SHA256SUMS.mldsa.sig"
 (
   cd "$DIST"
   files=()
@@ -157,6 +171,60 @@ rm -f "$DIST/SHA256SUMS" "$DIST/SHA256SUMS.minisig"
   fi
 )
 
+# --- OpenSSL dual signatures (Ed25519 required, ML-DSA-65 optional) --------
+# The PEM private keys live beside the minisign key on the offline drive and
+# use the same passphrase. Missing OpenSSL keys only downgrade to minisign-only
+# with a warning; a signing or local verification failure aborts the release.
+ED25519_KEY="$KEY_DIR/wyrm-release-ed25519.pem"
+ED25519_PUB="$KEY_DIR/wyrm-release-ed25519.pub"
+MLDSA_KEY="$KEY_DIR/wyrm-release-mldsa.pem"
+MLDSA_PUB="$KEY_DIR/wyrm-release-mldsa.pub"
+OPENSSL_KEY_FOUND=0
+
+if [ -f "$ED25519_KEY" ] || [ -f "$MLDSA_KEY" ]; then
+  OPENSSL_KEY_FOUND=1
+  if ! command -v openssl >/dev/null 2>&1; then
+    echo "release: OpenSSL signing keys found but openssl is not installed" >&2
+    exit 1
+  fi
+  if [ -z "$PASS_FILE" ]; then
+    echo "release: OpenSSL signing requires WYRM_SIGN_PASS_FILE or WYRM_SIGN_CRED" >&2
+    exit 1
+  fi
+  if [ ! -f "$DIST/SHA256SUMS" ]; then
+    echo "release: SHA256SUMS not found; cannot OpenSSL-sign the release" >&2
+    exit 1
+  fi
+fi
+
+if [ -f "$ED25519_KEY" ]; then
+  echo "release: signing SHA256SUMS with Ed25519 (OpenSSL)"
+  openssl pkeyutl -sign -rawin -in "$DIST/SHA256SUMS" -inkey "$ED25519_KEY" -passin "file:$PASS_FILE" -out "$DIST/SHA256SUMS.sig"
+  if [ -f "$ED25519_PUB" ]; then
+    openssl pkeyutl -verify -rawin -pubin -inkey "$ED25519_PUB" -in "$DIST/SHA256SUMS" -sigfile "$DIST/SHA256SUMS.sig"
+  else
+    echo "release: warning: $ED25519_PUB not found; Ed25519 signature not verified locally" >&2
+  fi
+fi
+
+if [ -f "$MLDSA_KEY" ]; then
+  if openssl pkeyutl -help 2>&1 | grep -q -- '-rawin'; then
+    echo "release: signing SHA256SUMS with ML-DSA-65 (OpenSSL)"
+    openssl pkeyutl -sign -rawin -in "$DIST/SHA256SUMS" -inkey "$MLDSA_KEY" -passin "file:$PASS_FILE" -out "$DIST/SHA256SUMS.mldsa.sig"
+    if [ -f "$MLDSA_PUB" ]; then
+      openssl pkeyutl -verify -rawin -pubin -inkey "$MLDSA_PUB" -in "$DIST/SHA256SUMS" -sigfile "$DIST/SHA256SUMS.mldsa.sig"
+    else
+      echo "release: warning: $MLDSA_PUB not found; ML-DSA signature not verified locally" >&2
+    fi
+  else
+    echo "release: warning: openssl pkeyutl -rawin is unavailable; skipping optional ML-DSA-65 signature" >&2
+  fi
+fi
+
+if [ "$OPENSSL_KEY_FOUND" = 0 ]; then
+  echo "release: openssl signing keys not found; minisign only" >&2
+fi
+
 cat <<EOF
 release:
   version:  $VERSION
@@ -165,5 +233,11 @@ release:
   signature: $OUT.minisig
   checksums: $DIST/SHA256SUMS
   checksum signature: $DIST/SHA256SUMS.minisig
-  deploy:   sudo bash scripts/deploy-host.sh --release $OUT --verify <public-key-file>
+  deploy:   sudo bash scripts/deploy-host.sh --release $OUT --verify <minisign-public-key> --verify-openssl <ed25519-public-key>
 EOF
+if [ -f "$DIST/SHA256SUMS.sig" ]; then
+  echo "  ed25519 signature: $DIST/SHA256SUMS.sig"
+fi
+if [ -f "$DIST/SHA256SUMS.mldsa.sig" ]; then
+  echo "  mldsa signature:   $DIST/SHA256SUMS.mldsa.sig"
+fi

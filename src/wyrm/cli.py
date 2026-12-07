@@ -197,6 +197,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="client-generated WireGuard public key (no private key is "
         "created or stored on this host)",
     )
+    vadd.add_argument(
+        "--no-psk",
+        action="store_true",
+        help="do not generate a post-quantum hardening pre-shared key "
+        "(default: generate a 256-bit PSK and embed it in the peer config/QR)",
+    )
     vadd.add_argument("--json", action="store_true")
     vlist = vsub.add_parser("list")
     _add_config(vlist)
@@ -279,6 +285,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-start",
         action="store_true",
         help="configure only; do not enable/start wyrm-vpn.service",
+    )
+    veap.add_argument(
+        "--pq",
+        action="store_true",
+        help="use the post-quantum proposal aes256-sha256-x25519-ke1_mlkem768 "
+        "(requires strongSwan >= 6.0.2 with OpenSSL 3.5+ and RFC 9370 clients; "
+        "phones' native IKEv2 clients do not support it yet)",
     )
     veap.add_argument(
         "--rotate",
@@ -978,6 +991,18 @@ def cmd_vpn(args) -> int:
             return 2
         config = _load(args)
         strong = config.vpn.strongswan
+        if getattr(args, "pq", False):
+            # RFC 9370 multiple key exchange: X25519 + ML-KEM-768 hybrid.
+            # Opt-in only; built-in phone clients cannot negotiate it yet.
+            strong.ike_proposal = "aes256-sha256-x25519-ke1_mlkem768"
+            strong.esp_proposal = "aes256-sha256-x25519-ke1_mlkem768"
+            print(
+                "wyrm: post-quantum IKEv2 proposal enabled "
+                "(aes256-sha256-x25519-ke1_mlkem768); requires strongSwan "
+                ">= 6.0.2 built with OpenSSL 3.5+ and clients supporting "
+                "RFC 9370 multiple key exchanges. Phones' native IKEv2 "
+                "clients do NOT support it yet; use capable clients only."
+            )
         if strong.xfrm_if_id is None:
             strong.xfrm_if_id = 42
         if args.l7:
@@ -1367,6 +1392,8 @@ def cmd_vpn(args) -> int:
             if peer is not None:
                 print(f"peer {peer.name}: public key {peer.public_key}")
                 print(f"  allowed ips: {', '.join(peer.allowed_ips)}")
+                if peer.preshared_key:
+                    print("  PSK: embedded in the peer config/QR")
                 if args.public_key:
                     print("  client-supplied key: no private key stored on this host")
                 else:
@@ -1454,7 +1481,12 @@ def cmd_vpn(args) -> int:
             if not allowed:
                 print("wyrm: --allowed-ips is empty", file=sys.stderr)
                 return 2
-        peer, created = provider.add_peer(args.name, allowed, public_key=args.public_key)
+        peer, created = provider.add_peer(
+            args.name,
+            allowed,
+            public_key=args.public_key,
+            generate_psk=not getattr(args, "no_psk", False),
+        )
         event = None
         if created:
             try:
@@ -1470,7 +1502,12 @@ def cmd_vpn(args) -> int:
         if args.json:
             print(
                 json.dumps(
-                    {"created": created, "event": event, **peer.to_dict()},
+                    {
+                        "created": created,
+                        "psk": peer.preshared_key is not None,
+                        "event": event,
+                        **peer.to_dict(),
+                    },
                     indent=2,
                     sort_keys=True,
                 )
@@ -1480,6 +1517,8 @@ def cmd_vpn(args) -> int:
             print(f"peer {peer.name} {action}")
             print(f"public key: {peer.public_key}")
             print(f"allowed ips: {', '.join(peer.allowed_ips)}")
+            if peer.preshared_key:
+                print("PSK: embedded in the peer config/QR")
             if args.public_key:
                 print("private key: client-supplied; none stored on this host")
             else:

@@ -9,6 +9,11 @@ Private keys are generated locally and written once to ``0600`` files inside a
 ``0700`` peer directory. They are never returned by the public API, printed,
 placed in metadata, passed on a command line, or sent to Ocelli. The WireGuard
 config is fed to ``wg setconf`` over stdin, not argv.
+
+Each peer also gets a 256-bit pre-shared key (``wg genpsk`` format), mixed into
+the ChaCha20 key schedule as a post-quantum hedge until WireGuard v2. The PSK
+lives only in the 0600 peer metadata and the rendered server/client configs;
+it is excluded from ``Peer.to_dict()``, ``repr``, and CLI output.
 """
 from __future__ import annotations
 
@@ -22,7 +27,7 @@ import stat
 import subprocess
 import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
@@ -67,6 +72,11 @@ def generate_keypair() -> tuple[str, str]:
         format=serialization.PublicFormat.Raw,
     )
     return _b64(private_raw), _b64(public_raw)
+
+
+def generate_preshared_key() -> str:
+    """Return a WireGuard pre-shared key (44-char base64, 32 random bytes)."""
+    return _b64(os.urandom(32))
 
 
 def _validate_name(name: str) -> str:
@@ -159,13 +169,14 @@ def read_wg_peers(interface: str) -> dict[str, dict]:
 
 @dataclass(frozen=True)
 class Peer:
-    """Public peer record. It intentionally has no private-key field."""
+    """Public peer record. Secret material is kept out of the public shape."""
 
     name: str
     public_key: str
     allowed_ips: tuple[str, ...]
     created_at: str
     revoked_at: str | None = None
+    preshared_key: str | None = field(default=None, repr=False)
 
     @property
     def active(self) -> bool:
@@ -250,6 +261,11 @@ class WireGuardPeerStore:
 
     def _write_meta(self, peer: Peer) -> None:
         path = self._meta_path(peer.name)
+        # Peer.to_dict() is the public/API shape and excludes secrets; the
+        # on-disk record needs the PSK to render server and client configs.
+        record = peer.to_dict()
+        if peer.preshared_key is not None:
+            record["preshared_key"] = peer.preshared_key
         fd, tmp_name = tempfile.mkstemp(
             dir=str(self.peer_dir),
             prefix=f".{peer.name}.",
@@ -259,7 +275,7 @@ class WireGuardPeerStore:
         try:
             os.fchmod(fd, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(peer.to_dict(), fh, indent=2, sort_keys=True)
+                json.dump(record, fh, indent=2, sort_keys=True)
                 fh.write("\n")
                 fh.flush()
                 os.fsync(fh.fileno())
@@ -295,12 +311,16 @@ class WireGuardPeerStore:
         revoked = data.get("revoked_at")
         if revoked is not None and not isinstance(revoked, str):
             raise VpnError(f"invalid peer metadata: {path}")
+        preshared_key = data.get("preshared_key")
+        if preshared_key is not None and not isinstance(preshared_key, str):
+            raise VpnError(f"invalid peer metadata: {path}")
         return Peer(
             name=name,
             public_key=public_key,
             allowed_ips=tuple(allowed),
             created_at=created,
             revoked_at=revoked,
+            preshared_key=preshared_key,
         )
 
     def _iter_peers(self) -> tuple[list[Peer], int]:
@@ -379,16 +399,22 @@ class WireGuardPeerStore:
         name: str,
         allowed_ips: Iterable[str] | None = None,
         public_key: str | None = None,
+        preshared_key: str | None = None,
+        generate_psk: bool = True,
     ) -> tuple[Peer, bool]:
         """Create a peer once. Returns (peer, created).
 
-        Re-adding an active peer is idempotent and never regenerates its key.
+        Re-adding an active peer is idempotent and never regenerates its keys.
         A revoked name is not silently reactivated; choose a new name.
 
         When ``public_key`` is supplied (client-generated key, 32-byte
         base64), no private key is created or stored on this host — the
         recommended posture: the client generates its own keypair and only
         the public key crosses to the concentrator.
+
+        A 256-bit WireGuard pre-shared key is generated unless ``generate_psk``
+        is false or an explicit ``preshared_key`` is supplied. It is mixed into
+        the tunnel's ChaCha20 key schedule as a post-quantum hedge.
         """
         _validate_name(name)
         if public_key is not None:
@@ -405,6 +431,15 @@ class WireGuardPeerStore:
                 raise VpnError(f"peer {name} is revoked; choose a new peer name")
             return existing, False
 
+        if preshared_key is not None:
+            if not isinstance(preshared_key, str) or not _valid_key(preshared_key):
+                raise VpnError(
+                    "preshared_key must be a valid WireGuard key "
+                    "(44-char base64, 32 bytes)"
+                )
+        elif generate_psk:
+            preshared_key = generate_preshared_key()
+
         allocated = (
             self._normalize_allowed(allowed_ips)
             if allowed_ips is not None
@@ -416,6 +451,7 @@ class WireGuardPeerStore:
                 public_key=public_key,
                 allowed_ips=tuple(allocated),
                 created_at=_now_iso(),
+                preshared_key=preshared_key,
             )
             self._write_meta(peer)
             return peer, True
@@ -425,6 +461,7 @@ class WireGuardPeerStore:
             public_key=generated_public,
             allowed_ips=tuple(allocated),
             created_at=_now_iso(),
+            preshared_key=preshared_key,
         )
         key_path = self._write_private_key(name, private_key)
         try:
@@ -456,6 +493,7 @@ class WireGuardPeerStore:
             allowed_ips=peer.allowed_ips,
             created_at=peer.created_at,
             revoked_at=_now_iso(),
+            preshared_key=peer.preshared_key,
         )
         self._write_meta(revoked)
         key_path = self._key_path(name)
@@ -481,7 +519,12 @@ class VpnProvider:
         raise NotImplementedError
 
     def add_peer(
-        self, name: str, allowed_ips: Iterable[str] | None = None, public_key: str | None = None
+        self,
+        name: str,
+        allowed_ips: Iterable[str] | None = None,
+        public_key: str | None = None,
+        preshared_key: str | None = None,
+        generate_psk: bool = True,
     ) -> tuple[Peer, bool]:
         raise NotImplementedError
 
@@ -608,6 +651,8 @@ class WireGuardProvider(VpnProvider):
                 continue
             lines.append("[Peer]")
             lines.append(f"PublicKey = {peer.public_key}")
+            if peer.preshared_key:
+                lines.append(f"PresharedKey = {peer.preshared_key}")
             if peer.allowed_ips:
                 lines.append("AllowedIPs = " + ", ".join(peer.allowed_ips))
             lines.append("")
@@ -698,8 +743,16 @@ class WireGuardProvider(VpnProvider):
         name: str,
         allowed_ips: Iterable[str] | None = None,
         public_key: str | None = None,
+        preshared_key: str | None = None,
+        generate_psk: bool = True,
     ) -> tuple[Peer, bool]:
-        return self.store.add_peer(name, allowed_ips, public_key)
+        return self.store.add_peer(
+            name,
+            allowed_ips,
+            public_key,
+            preshared_key=preshared_key,
+            generate_psk=generate_psk,
+        )
 
     def list_peers(self, include_revoked: bool = False) -> list[Peer]:
         return self.store.list_peers(include_revoked=include_revoked)
@@ -736,13 +789,22 @@ class StrongSwanPeerStore(WireGuardPeerStore):
         name: str,
         allowed_ips: Iterable[str] | None = None,
         public_key: str | None = None,
+        preshared_key: str | None = None,
+        generate_psk: bool = True,
     ) -> tuple[Peer, bool]:
         if public_key is None:
             raise VpnError(
                 "strongSwan peers require --public-key (the client's key "
                 "reference); Wyrmwood never generates IPsec private keys"
             )
-        return super().add_peer(name, allowed_ips, public_key=public_key)
+        # A WireGuard PSK is meaningless for IPsec; never mint one here.
+        return super().add_peer(
+            name,
+            allowed_ips,
+            public_key=public_key,
+            preshared_key=None,
+            generate_psk=False,
+        )
 
 
 class StrongSwanProvider(VpnProvider):
@@ -1430,9 +1492,20 @@ class StrongSwanProvider(VpnProvider):
         }
 
     def add_peer(
-        self, name: str, allowed_ips: Iterable[str] | None = None, public_key: str | None = None
+        self,
+        name: str,
+        allowed_ips: Iterable[str] | None = None,
+        public_key: str | None = None,
+        preshared_key: str | None = None,
+        generate_psk: bool = True,
     ) -> tuple[Peer, bool]:
-        return self.store.add_peer(name, allowed_ips, public_key=public_key)
+        return self.store.add_peer(
+            name,
+            allowed_ips,
+            public_key=public_key,
+            preshared_key=preshared_key,
+            generate_psk=generate_psk,
+        )
 
     def list_peers(self, include_revoked: bool = False) -> list[Peer]:
         return self.store.list_peers(include_revoked=include_revoked)
@@ -1601,8 +1674,10 @@ def build_peer_conf(
 ) -> str | None:
     """WireGuard client config for one peer (for QR/manual setup).
 
-    Returns None when the peer's private key was never stored on this host
-    (client-supplied key): the app must generate the key itself.
+    Includes the peer's pre-shared key when present so QR/setup-file
+    enrollment carries the post-quantum hedge. Returns None when the peer's
+    private key was never stored on this host (client-supplied key): the app
+    must generate the key itself.
     """
     key_path = Path(config.vpn.peer_dir) / f"{peer.name}.key"
     try:
@@ -1622,10 +1697,16 @@ def build_peer_conf(
         "",
         "[Peer]",
         f"PublicKey = {server_public_key}",
-        f"Endpoint = {endpoint}",
-        f"AllowedIPs = {allowed}",
-        "",
     ]
+    if peer.preshared_key:
+        lines.append(f"PresharedKey = {peer.preshared_key}")
+    lines.extend(
+        [
+            f"Endpoint = {endpoint}",
+            f"AllowedIPs = {allowed}",
+            "",
+        ]
+    )
     return "\n".join(lines)
 
 

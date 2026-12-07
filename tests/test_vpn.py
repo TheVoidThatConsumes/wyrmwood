@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import os
 import socket
@@ -112,6 +113,148 @@ def test_add_peer_permissions_and_redaction(tmp_path):
     assert private_key not in meta_path.read_text(encoding="utf-8")
     assert "private" not in json.dumps(peer.to_dict()).lower()
     assert "private" not in repr(peer).lower()
+
+
+def test_peer_psk_generated_persisted_and_redacted(tmp_path):
+    cfg = make_config(tmp_path)
+    provider = WireGuardProvider(cfg)
+
+    peer, created = provider.add_peer("laptop")
+    assert created is True
+    psk = peer.preshared_key
+    assert psk is not None
+    assert len(psk) == 44
+    assert len(base64.b64decode(psk, validate=True)) == 32
+
+    # Public shape and repr must not leak the key.
+    assert psk not in json.dumps(peer.to_dict())
+    assert psk not in repr(peer)
+    assert "preshared" not in json.dumps(peer.to_dict()).lower()
+
+    meta_path = tmp_path / "peers" / "laptop.json"
+    assert mode(meta_path) == 0o600
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    assert meta["preshared_key"] == psk
+
+    reloaded = provider.store.get("laptop")
+    assert reloaded is not None
+    assert reloaded.preshared_key == psk
+
+    # Idempotent re-add keeps the original PSK (never rotates silently).
+    again, created = provider.add_peer("laptop")
+    assert created is False
+    assert again.preshared_key == psk
+
+
+def test_peer_psk_supplied_and_disabled(tmp_path):
+    cfg = make_config(tmp_path)
+    provider = WireGuardProvider(cfg)
+
+    explicit = base64.b64encode(b"x" * 32).decode("ascii")
+    peer, _ = provider.add_peer("explicit", preshared_key=explicit)
+    assert peer.preshared_key == explicit
+
+    no_psk, _ = provider.add_peer("classic", generate_psk=False)
+    assert no_psk.preshared_key is None
+    assert "preshared_key" not in json.loads(
+        (tmp_path / "peers" / "classic.json").read_text(encoding="utf-8")
+    )
+
+    with pytest.raises(VpnError, match="preshared_key"):
+        provider.add_peer("broken", preshared_key="not-a-key")
+
+
+def test_psk_rendered_in_server_and_client_configs(tmp_path):
+    from wyrm.vpn import build_peer_conf
+
+    cfg = make_config(tmp_path)
+    provider = WireGuardProvider(cfg)
+    peer, _ = provider.add_peer("laptop")
+    psk = peer.preshared_key
+    assert psk is not None
+
+    rendered = provider._render_config("SERVERKEY", [peer])
+    assert f"PresharedKey = {psk}" in rendered
+
+    conf = build_peer_conf(
+        cfg, peer, "SERVERKEY", endpoint="192.0.2.77:51820", full_tunnel=False
+    )
+    assert conf is not None
+    assert f"PresharedKey = {psk}" in conf
+
+
+def test_client_supplied_key_peer_gets_psk(tmp_path):
+    store = WireGuardPeerStore(str(tmp_path / "peers"), "10.8.0.1/24")
+    peer, _ = store.add_peer(
+        "phone", public_key="nRzcXE5HQbgTQgLId5+vmTopr0S/ETwhdbJjwpffVnY="
+    )
+    assert peer.preshared_key is not None
+    assert len(peer.preshared_key) == 44
+    meta = json.loads((tmp_path / "peers" / "phone.json").read_text(encoding="utf-8"))
+    assert meta["preshared_key"] == peer.preshared_key
+
+
+def test_cli_add_peer_never_prints_psk(tmp_path, capsys):
+    cfg = make_config(tmp_path)
+    cfg.vpn.enabled = False
+    path = cfg.save(tmp_path / "config.json")
+    store = WireGuardPeerStore(cfg.vpn.peer_dir, cfg.vpn.address)
+
+    assert main(["--config", str(path), "vpn", "add-peer", "--name", "laptop"]) == 0
+    out = capsys.readouterr().out
+    peer = store.get("laptop")
+    assert peer is not None and peer.preshared_key
+    assert peer.preshared_key not in out
+    assert "PSK: embedded in the peer config/QR" in out
+
+    assert (
+        main(["--config", str(path), "vpn", "add-peer", "--name", "tablet", "--json"])
+        == 0
+    )
+    payload = capsys.readouterr().out
+    tablet = store.get("tablet")
+    assert tablet is not None and tablet.preshared_key
+    assert tablet.preshared_key not in payload
+    assert json.loads(payload)["psk"] is True
+
+
+def test_cli_add_peer_no_psk_omits_it(tmp_path, capsys):
+    from wyrm.vpn import build_peer_conf
+
+    cfg = make_config(tmp_path)
+    cfg.vpn.enabled = False
+    path = cfg.save(tmp_path / "config.json")
+
+    assert (
+        main(
+            [
+                "--config",
+                str(path),
+                "vpn",
+                "add-peer",
+                "--name",
+                "router",
+                "--no-psk",
+            ]
+        )
+        == 0
+    )
+    out = capsys.readouterr().out
+    assert "PSK" not in out
+
+    store = WireGuardPeerStore(cfg.vpn.peer_dir, cfg.vpn.address)
+    peer = store.get("router")
+    assert peer is not None
+    assert peer.preshared_key is None
+    assert "preshared_key" not in json.loads(
+        (tmp_path / "peers" / "router.json").read_text(encoding="utf-8")
+    )
+
+    conf = build_peer_conf(
+        cfg, peer, "SERVERKEY", endpoint="192.0.2.77:51820", full_tunnel=False
+    )
+    assert conf is not None
+    assert "PresharedKey" not in conf
 
 
 def test_add_list_revoke_idempotent(tmp_path):
