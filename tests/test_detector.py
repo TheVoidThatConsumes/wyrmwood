@@ -752,3 +752,17 @@ def test_kick_loop_inactive_by_default():
         packets[-1].time = ts + i + 0.2
     alerts = detect_packets(packets, cfg)
     assert not any(a.type == "CLIENT_KICK_LOOP" for a in alerts)
+
+
+def test_device_summary_enriches_client_only_vendor(tmp_path):
+    from wyrm.detector import Detector
+    from wyrm.config import DetectionConfig
+
+    oui = tmp_path / "oui.txt"
+    oui.write_text("00-0C-E7   (hex)\t\tMediaTek Inc\n")
+    detector = Detector(DetectionConfig(oui_file=str(oui)))
+    mac = "00:0c:e7:72:17:e5"
+    detector._dev_counters[mac]["frames"] = 1
+    entry = detector.device_summary()[mac]
+    assert entry["kind"] == "device"
+    assert entry["vendor"] == "MediaTek Inc"
