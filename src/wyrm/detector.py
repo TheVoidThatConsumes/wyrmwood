@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+import json
+import logging
+import os
 from collections import Counter, defaultdict, deque
 from dataclasses import asdict, dataclass
 from typing import Iterable, Iterator
 
 from scapy.all import Dot11, Dot11Elt, PcapReader, RadioTap
 
-from .config import DetectionConfig
+from .config import Config, DetectionConfig
 from .contracts import SCHEMA_VERSION, SOURCE_IDS, alert_identity, stable_id
 from .util import freq_to_channel, mac_norm, ts_to_iso
+
+LOG = logging.getLogger("wyrm.detector")
 
 
 @dataclass
@@ -313,6 +318,10 @@ class Detector:
             }
         )
         self._kick_events: dict[str, deque] = defaultdict(deque)
+        # Per-BSSID activity summary for statistical behavioral baselines.
+        # Counts every management frame once, independent of per-source
+        # windows, and tracks which client MACs were visible this pass.
+        self._bssid_activity: dict[str, dict] = {}
         for mac, entry in (known_devices or {}).items():
             if not isinstance(mac, str) or not isinstance(entry, dict):
                 continue
@@ -373,7 +382,77 @@ class Detector:
                 events.popleft()
             if not events:
                 del self._kick_events[client]
+        for bssid, activity in list(self._bssid_activity.items()):
+            if activity["last_seen"] < cutoff:
+                del self._bssid_activity[bssid]
         self._last_prune = ts
+
+    def _track_bssid_activity(
+        self,
+        *,
+        subtype: int,
+        ts: float,
+        bssid: str | None,
+        src: str | None,
+        dst: str | None,
+    ) -> None:
+        """Count one management frame under its BSSID for baseline sampling.
+
+        Probe requests are included only when they carry a concrete BSSID;
+        the usual broadcast probe would otherwise register the client's own
+        MAC as a BSSID.
+        """
+        if bssid is None or subtype not in (0, 2, 4, 8, 10, 11, 12):
+            return
+        if subtype == 4 and bssid == src:
+            return
+        activity = self._bssid_activity.get(bssid)
+        if activity is None:
+            activity = {
+                "beacons": 0,
+                "deauth_disassoc": 0,
+                "probes": 0,
+                "assoc_auth": 0,
+                "clients": set(),
+                "last_seen": ts,
+            }
+            self._bssid_activity[bssid] = activity
+        activity["last_seen"] = ts
+        if subtype == 8:
+            activity["beacons"] += 1
+        elif subtype in (10, 12):
+            activity["deauth_disassoc"] += 1
+        elif subtype == 4:
+            activity["probes"] += 1
+        elif subtype in (0, 2, 11):
+            activity["assoc_auth"] += 1
+        for candidate in (src, dst):
+            if (
+                candidate
+                and candidate != bssid
+                and candidate not in {"ff:ff:ff:ff:ff:ff", "00:00:00:00:00:00"}
+            ):
+                activity["clients"].add(candidate)
+
+    def bssid_activity(self) -> dict[str, dict]:
+        """Per-BSSID management-frame activity for this pass.
+
+        This is the statistical-baseline observation source: frame counts are
+        derived before any threshold logic, so normal (sub-threshold) traffic
+        still contributes samples. Client identities never leave this method;
+        only the distinct count is exported.
+        """
+        return {
+            bssid: {
+                "beacons": int(activity["beacons"]),
+                "deauth_disassoc": int(activity["deauth_disassoc"]),
+                "probes": int(activity["probes"]),
+                "assoc_auth": int(activity["assoc_auth"]),
+                "unique_clients": len(activity["clients"]),
+                "last_seen": activity["last_seen"],
+            }
+            for bssid, activity in sorted(self._bssid_activity.items())
+        }
 
     def _make_alert(
         self,
@@ -1072,6 +1151,14 @@ class Detector:
         if bssid in {"ff:ff:ff:ff:ff:ff", "00:00:00:00:00:00"}:
             bssid = src
 
+        self._track_bssid_activity(
+            subtype=subtype,
+            ts=ts,
+            bssid=bssid,
+            src=src,
+            dst=dst,
+        )
+
         # Per-MAC activity counters feed the persistent device timelines.
         counters = self._dev_counters[src] if src else None
         if counters is not None:
@@ -1473,40 +1560,107 @@ def detect_packets(
     return alerts
 
 
+def _baseline_alert(
+    anomaly: dict,
+    *,
+    window_seconds: int,
+    pcap: str,
+) -> Alert:
+    """Convert one baseline anomaly into the standard alert shape."""
+    details = {
+        "pcap": pcap,
+        "key": anomaly.get("key"),
+        "kind": anomaly.get("kind"),
+        "bssid": anomaly.get("bssid"),
+        "src_mac": anomaly.get("src_mac"),
+        "metric": anomaly.get("metric"),
+        "count": anomaly.get("count"),
+        "bucket": anomaly.get("bucket"),
+        "mean": anomaly.get("mean"),
+        "variance": anomaly.get("variance"),
+        "z": anomaly.get("z"),
+        "samples": anomaly.get("samples"),
+        "threshold_z": anomaly.get("threshold_z"),
+        "min_count": anomaly.get("min_count"),
+    }
+    return Alert(
+        timestamp=anomaly["last_seen"],
+        type=anomaly["type"],
+        severity=anomaly.get("severity", "medium"),
+        src_mac=anomaly.get("src_mac"),
+        dst_mac=None,
+        bssid=anomaly.get("bssid"),
+        ssid=None,
+        channel=None,
+        count=int(anomaly.get("count", 0)),
+        window_seconds=window_seconds,
+        first_seen=anomaly["first_seen"],
+        last_seen=anomaly["last_seen"],
+        evidence=json.dumps(details, sort_keys=True),
+    )
+
+
 def process_pcap(
     path: str,
-    config: DetectionConfig,
+    config: DetectionConfig | Config,
     *,
     default_channel: int | None = None,
+    state_dir: str | os.PathLike[str] | None = None,
+    now: float | None = None,
 ) -> list[Alert]:
-    result = process_pcap_full(path, config, default_channel=default_channel)
+    result = process_pcap_full(
+        path,
+        config,
+        default_channel=default_channel,
+        state_dir=state_dir,
+        now=now,
+    )
     return result["alerts"]
 
 
 def process_pcap_counting(
     path: str,
-    config: DetectionConfig,
+    config: DetectionConfig | Config,
     *,
     default_channel: int | None = None,
+    state_dir: str | os.PathLike[str] | None = None,
+    now: float | None = None,
 ) -> tuple[list[Alert], int]:
     """Like process_pcap but also returns the number of frames parsed."""
-    result = process_pcap_full(path, config, default_channel=default_channel)
+    result = process_pcap_full(
+        path,
+        config,
+        default_channel=default_channel,
+        state_dir=state_dir,
+        now=now,
+    )
     return result["alerts"], result["frames"]
 
 
 def process_pcap_full(
     path: str,
-    config: DetectionConfig,
+    config: DetectionConfig | Config,
     *,
     default_channel: int | None = None,
     known_devices: dict | None = None,
+    state_dir: str | os.PathLike[str] | None = None,
+    now: float | None = None,
 ) -> dict:
-    """Parse one pcap and return alerts, frame count, and device observations.
+    """Parse one pcap and return alerts, frame count, device observations,
+    and per-BSSID activity for behavioral baselines.
 
     ``known_devices`` seeds the layer-4 state (fingerprints, RSN digests,
     signal baselines) from the persistent device store so detections work
-    across pcaps.
+    across pcaps. ``state_dir`` enables behavioral baselines when the
+    detection config asks for them; a full Config may be passed instead of a
+    DetectionConfig, in which case its ``state_dir`` is used.
     """
+    state_directory = state_dir
+    if state_directory is None:
+        state_directory = getattr(config, "state_dir", None)
+    detection = getattr(config, "detection", None)
+    if isinstance(detection, DetectionConfig):
+        config = detection
     reader = PcapReader(str(path))
     try:
         alerts: list[Alert] = []
@@ -1521,11 +1675,31 @@ def process_pcap_full(
             alerts.extend(detector.feed(pkt, frame_no))
             frames = frame_no
         alerts.extend(detector.finish())
-        return {
+        result = {
             "alerts": alerts,
             "frames": frames,
             "devices": detector.device_summary(),
+            "bssid_activity": detector.bssid_activity(),
         }
+        if config.detect_behavioral_baselines and state_directory is not None:
+            try:
+                from .baselines import Baselines
+
+                baselines = Baselines(config, state_dir=state_directory)
+                anomalies = baselines.observe_pcap(result, now=now)
+                result["alerts"].extend(
+                    _baseline_alert(
+                        anomaly,
+                        window_seconds=config.window_seconds,
+                        pcap=str(path),
+                    )
+                    for anomaly in anomalies
+                )
+                baselines.save()
+            except Exception:
+                # Baseline state must never suppress the core IDS alerts.
+                LOG.exception("behavioral baseline update failed for %s", path)
+        return result
     finally:
         reader.close()
 

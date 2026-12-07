@@ -45,6 +45,10 @@ a pile of hand-edited systemd units.
 | `MAC_ROTATION` | Many MACs share one multi-SSID probe fingerprint | optional (`detect_mac_rotation`, `mac_rotation_threshold`) |
 | `FINGERPRINT_CHANGE` | BSSID's beacon IE fingerprint changed | optional (`detect_fingerprint_change`) |
 | `SIGNAL_DEVIATION` | Beacon power deviates sharply from the BSSID baseline | optional (`detect_signal_deviation`, `signal_deviation_db`) |
+| `BEACON_RATE_ANOMALY` | Beacon rate far above the BSSID's own time-of-day baseline | optional (`detect_behavioral_baselines`) |
+| `DEAUTH_RATE_ANOMALY` | Deauth/disassoc rate far above the BSSID's baseline | optional (`detect_behavioral_baselines`) |
+| `PROBE_BEHAVIOR_ANOMALY` | Probe volume far above the source's baseline | optional (`detect_behavioral_baselines`) |
+| `CLIENT_CHURN_ANOMALY` | Client churn far above the BSSID's baseline | optional (`detect_behavioral_baselines`) |
 | `SECURITY_DOWNGRADE` | BSSID dropped its RSN element (WPA→open) | optional (`detect_security_downgrade`) |
 | `VENDOR_MISMATCH` | Allowlisted SSID from a BSSID whose OUI vendor is not allowlisted | optional (`detect_vendor_mismatch`, `allowed_vendors`) |
 | `CLIENT_KICK_LOOP` | Client repeatedly associates and is deauthed/disassociated | optional (`detect_kick_loop`, `kick_loop_threshold`) |
@@ -342,7 +346,12 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "allowed_vendors": [],
     "oui_file": null,
     "detect_kick_loop": false,
-    "kick_loop_threshold": 3
+    "kick_loop_threshold": 3,
+    "detect_behavioral_baselines": false,
+    "baseline_threshold_z": 4.0,
+    "baseline_min_observations": 30,
+    "baseline_buckets": 6,
+    "baseline_max_entries": 50000
   },
   "rf": {
     "enabled": false,
@@ -353,6 +362,14 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "noise_delta_db": 15,
     "congestion_frames": 2000,
     "rate_limit_seconds": 60
+  },
+  "nids": {
+    "enabled": false,
+    "suricata_eve_paths": [],
+    "zeek_log_dir": "",
+    "include_flows": false,
+    "max_events_per_pass": 200,
+    "offset_file": null
   },
   "retention": {
     "pcap_days": 7,

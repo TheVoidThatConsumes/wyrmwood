@@ -73,6 +73,7 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
                 config.detection,
                 default_channel=config.channel,
                 known_devices=known_devices,
+                state_dir=config.state_dir,
             )
             alerts = result["alerts"]
             frames = result["frames"]

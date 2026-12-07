@@ -174,6 +174,14 @@ class DetectionConfig:
     # deauthenticated/disassociated within the window (classic deauth-kick).
     detect_kick_loop: bool = False
     kick_loop_threshold: int = 3
+    # Statistical behavioral baselines: learn per-pass management-frame rates
+    # per BSSID/source MAC and time-of-day bucket, then alert when a bucket
+    # deviates far from its learned mean. Off by default; state is bounded.
+    detect_behavioral_baselines: bool = False
+    baseline_threshold_z: float = 4.0
+    baseline_min_observations: int = 30
+    baseline_buckets: int = 6
+    baseline_max_entries: int = 50000
 
 
 @dataclass
@@ -645,6 +653,7 @@ class Config:
             "detect_fingerprint_change",
             "detect_signal_deviation",
             "detect_security_downgrade",
+            "detect_behavioral_baselines",
         ):
             check(
                 isinstance(getattr(det, name), bool),
@@ -682,6 +691,24 @@ class Config:
             _is_int(det.mac_rotation_threshold)
             and 2 <= det.mac_rotation_threshold <= 1_000_000,
             "detection.mac_rotation_threshold must be 2..1000000",
+        )
+        check(
+            _is_number(det.baseline_threshold_z)
+            and 1.0 <= det.baseline_threshold_z <= 20.0,
+            "detection.baseline_threshold_z must be 1..20",
+        )
+        check(
+            _is_int(det.baseline_min_observations)
+            and det.baseline_min_observations >= 5,
+            "detection.baseline_min_observations must be >= 5",
+        )
+        check(
+            _is_int(det.baseline_buckets) and 1 <= det.baseline_buckets <= 48,
+            "detection.baseline_buckets must be 1..48",
+        )
+        check(
+            _is_int(det.baseline_max_entries) and det.baseline_max_entries >= 1,
+            "detection.baseline_max_entries must be a positive integer",
         )
 
         rf = self.rf

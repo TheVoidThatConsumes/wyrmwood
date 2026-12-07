@@ -57,6 +57,10 @@ SIGNATURE_IDS = {
     "SECURITY_DOWNGRADE": 910022,
     "VENDOR_MISMATCH": 910023,
     "CLIENT_KICK_LOOP": 910024,
+    "BEACON_RATE_ANOMALY": 910025,
+    "DEAUTH_RATE_ANOMALY": 910026,
+    "PROBE_BEHAVIOR_ANOMALY": 910027,
+    "CLIENT_CHURN_ANOMALY": 910028,
 }
 
 SEVERITY_LABEL = {
@@ -203,9 +207,23 @@ def stable_id(source: str, event_type: str, fields: dict[str, Any]) -> str:
     return f"{source}:{digest}"
 
 
+def _baseline_metric(alert) -> str | None:
+    if not str(getattr(alert, "type", "")).endswith("_ANOMALY"):
+        return None
+    evidence = getattr(alert, "evidence", None)
+    if not isinstance(evidence, str) or not evidence:
+        return None
+    try:
+        payload = json.loads(evidence)
+    except (TypeError, ValueError):
+        return None
+    metric = payload.get("metric") if isinstance(payload, dict) else None
+    return metric if isinstance(metric, str) and metric else None
+
+
 def alert_identity(alert) -> dict[str, Any]:
     """Fields that define one alert occurrence. Evidence paths are excluded."""
-    return {
+    identity = {
         "type": alert.type,
         "first_seen": alert.first_seen,
         "last_seen": alert.last_seen,
@@ -218,6 +236,13 @@ def alert_identity(alert) -> dict[str, Any]:
         "window_seconds": alert.window_seconds,
         "protected": alert.protected,
     }
+    # Baseline anomalies of one alert type can be raised for different
+    # metrics in the same pass. The metric is carried in the evidence JSON;
+    # fold it into the identity so callers never dedupe two distinct rules.
+    metric = _baseline_metric(alert)
+    if metric is not None:
+        identity["metric"] = metric
+    return identity
 
 
 def alert_event_id(alert, source: str | None = None) -> str:

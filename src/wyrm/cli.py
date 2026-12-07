@@ -660,6 +660,7 @@ def cmd_detect(args) -> int:
         args.pcap,
         config.detection,
         default_channel=config.channel,
+        state_dir=config.state_dir,
     )
     _print_alerts(alerts, as_json=args.json)
     return 0 if alerts else 1
@@ -776,6 +777,7 @@ def cmd_replay(args) -> int:
         args.pcap,
         config.detection,
         default_channel=config.channel,
+        state_dir=config.state_dir,
     )
     if alerts and not args.no_local:
         append_alerts(alerts, config.alert_file)
@@ -2295,6 +2297,7 @@ def cmd_test(args) -> int:
             args.pcap,
             config.detection,
             default_channel=config.channel,
+            state_dir=config.state_dir,
         )
         _print_alerts(alerts)
         if not alerts:
@@ -2365,6 +2368,7 @@ def cmd_test(args) -> int:
         str(pcap),
         replace(config.detection, emit_single=True),
         default_channel=config.channel,
+        state_dir=config.state_dir,
     )
     _print_alerts(alerts)
     deauth = [a for a in alerts if a.type in {"DEAUTH", "DEAUTH_FLOOD"}]
