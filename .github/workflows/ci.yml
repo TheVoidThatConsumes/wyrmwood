@@ -22,16 +22,16 @@ jobs:
         python-version: ["3.10", "3.12"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-          cache: pip
-      - run: python -m pip install --upgrade pip
-      - run: pip install -e ".[test]"
-      - run: python scripts/sigma-lint.py packaging/sigma
-      - run: pytest -q
-      - run: python scripts/attack-suite.py --json /tmp/wyrm-attack-scorecard.json
-      - run: python tests/corpus/evaluate.py --split test --json /tmp/wyrm-tier1-scorecard.json --fail-on-failures
+      # actions/setup-python has no builds for Kali (the wyrm-pc host); uv
+      # provisions real CPython 3.10/3.12 on any glibc Linux.
+      - uses: astral-sh/setup-uv@v5
+      - run: uv python install ${{ matrix.python-version }}
+      - run: uv venv --python ${{ matrix.python-version }}
+      - run: uv pip install -e ".[test]"
+      - run: uv run python scripts/sigma-lint.py packaging/sigma
+      - run: uv run pytest -q
+      - run: uv run python scripts/attack-suite.py --json /tmp/wyrm-attack-scorecard.json
+      - run: uv run python tests/corpus/evaluate.py --split test --json /tmp/wyrm-tier1-scorecard.json --fail-on-failures
 
   platform:
     # Expensive OS matrix: only on PRs, release tags, or manual runs —
@@ -58,11 +58,8 @@ jobs:
     runs-on: [self-hosted, wyrm-pc]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install bandit
-      - run: bandit -q -r src/wyrm -c .bandit
+      - uses: astral-sh/setup-uv@v5
+      - run: uvx --python 3.12 bandit -q -r src/wyrm -c .bandit
 
   docker:
     # Build + deb validation: PRs, release tags, or manual runs only.
