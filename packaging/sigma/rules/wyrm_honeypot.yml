@@ -1,0 +1,26 @@
+title: Honeypot Probe Rate Limited
+name: wyrm_honeypot_rate_limited
+id: ced41702-402f-4a5d-b0e0-a8c6e128f4af
+status: test
+description: >-
+    A Wyrm honeypot listener rate limited a source after it exceeded the
+    connection threshold, indicating automated probing or scan activity.
+references:
+    - https://attack.mitre.org/techniques/T1595/
+author: Wyrm contributors
+date: 2026-12-07
+tags:
+    - attack.reconnaissance
+    - attack.t1595
+logsource:
+    product: wyrm
+    service: wyrm-honeypot
+detection:
+    selection:
+        event_type: alert
+        data.honeypot.outcome: rate_limited
+    condition: selection
+falsepositives:
+    - Internet-wide background scanning.
+    - Authorized vulnerability scanners with change approval.
+level: medium

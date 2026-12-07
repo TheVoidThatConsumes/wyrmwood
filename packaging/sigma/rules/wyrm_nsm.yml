@@ -1,0 +1,30 @@
+title: Zeek NSM DNS over TCP
+name: wyrm_nsm_dns_over_tcp
+id: 266c404b-de86-4bdc-9a5c-5212170cc2db
+status: test
+description: >-
+    Zeek reported a DNS session carried over TCP. DNS over TCP is uncommon on
+    client networks and can indicate fallback after blocked UDP or a tunneling
+    attempt.
+references:
+    - https://docs.zeek.org/en/current/scripts/base/protocols/dns/
+    - https://attack.mitre.org/techniques/T1071/004/
+author: Wyrm contributors
+date: 2026-12-07
+tags:
+    - attack.command_and_control
+    - attack.t1071.004
+logsource:
+    product: wyrm
+    service: wyrm-nsm
+detection:
+    selection:
+        event_type: dns
+        data.nids.engine: zeek
+        data.flow.proto: tcp
+        data.flow.dst_port: 53
+    condition: selection
+falsepositives:
+    - Large DNSSEC responses that exceed the UDP size limit.
+    - Authorized zone transfers or resolver health checks.
+level: low

@@ -15,7 +15,7 @@ keywords = ["wifi", "ids", "802.11", "deauth", "security", "monitor-mode"]
 dependencies = ["scapy>=2.5.0", "cryptography>=41.0.0", "qrcode>=7.4"]
 
 [project.optional-dependencies]
-test = ["pytest>=8"]
+test = ["pytest>=8", "PyYAML>=6.0"]
 
 [project.scripts]
 wyrm = "wyrm.cli:main"

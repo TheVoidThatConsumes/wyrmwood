@@ -1,0 +1,32 @@
+title: NIDS Scan Followed by Exploit
+name: wyrm_corr_nids_scan_then_exploit
+id: 60dfc948-8323-4fa1-a7e8-bc552b613f56
+status: test
+description: >-
+    A Suricata scan signature for a destination was followed by an exploit,
+    privilege escalation, web attack or malware classification for the same
+    destination within ten minutes.
+references:
+    - https://sigmahq.io/sigma-specification/specification/sigma-correlation-rules-specification.html
+    - https://attack.mitre.org/techniques/T1190/
+author: Wyrm contributors
+date: 2026-12-07
+tags:
+    - attack.discovery
+    - attack.initial_access
+    - attack.t1046
+    - attack.t1190
+correlation:
+    type: temporal_ordered
+    rules:
+        - wyrm_nids_scan
+        - wyrm_nids_exploit
+    group-by:
+        - entities.dst_ip
+    timespan: 10m
+    condition:
+        gte: 2
+falsepositives:
+    - Authorized vulnerability scanning followed by exploit validation.
+    - Security research traffic that exercises both scan and exploit signatures.
+level: critical

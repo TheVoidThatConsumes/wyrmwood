@@ -1,0 +1,60 @@
+title: Repeated Wireless Disruption and Client Churn
+name: wyrm_corr_wireless_disruption
+id: 1bc47e95-b48b-4648-8651-e53b20b1d091
+status: test
+description: >-
+    Three or more deauthentication-flood or client-churn alerts occurred on the
+    same BSSID within ten minutes.
+references:
+    - https://sigmahq.io/sigma-specification/specification/sigma-correlation-rules-specification.html
+    - https://attack.mitre.org/techniques/T1498/
+author: Wyrm contributors
+date: 2026-12-07
+tags:
+    - attack.impact
+    - attack.t1498
+correlation:
+    type: event_count
+    rules:
+        - wyrm_deauth_flood
+        - wyrm_client_churn
+    group-by:
+        - entities.bssid
+    timespan: 10m
+    condition:
+        gte: 3
+falsepositives:
+    - Managed wireless controllers performing coordinated channel changes.
+    - Dense client roaming during a scheduled network change.
+level: high
+---
+title: Evil Twin With Concurrent Deauthentication Flood
+name: wyrm_corr_evil_twin_deauth
+id: 04399e63-2104-4adb-8663-3bd5907b23f6
+status: test
+description: >-
+    An evil-twin or rogue access point alert and a deauthentication flood were
+    reported for the same BSSID within five minutes.
+references:
+    - https://sigmahq.io/sigma-specification/specification/sigma-correlation-rules-specification.html
+    - https://attack.mitre.org/techniques/T1557/
+author: Wyrm contributors
+date: 2026-12-07
+tags:
+    - attack.credential_access
+    - attack.impact
+    - attack.t1557
+correlation:
+    type: temporal
+    rules:
+        - wyrm_evil_twin
+        - wyrm_deauth_flood
+    group-by:
+        - entities.bssid
+    timespan: 5m
+    condition:
+        gte: 2
+falsepositives:
+    - Coordinated access point replacement with client disconnects.
+    - Wireless assessments performed with change approval.
+level: critical

@@ -1,0 +1,116 @@
+title: Evil Twin or Rogue Access Point Detected
+name: wyrm_evil_twin
+id: 44f6d2c2-d800-4ad7-9698-f9bc4eab533d
+status: test
+description: >-
+    Wyrm wireless IDS reported an evil-twin BSSID impersonating a known SSID
+    or a rogue access point advertising a managed network name.
+references:
+    - https://attack.mitre.org/techniques/T1557/
+    - https://www.wi-fi.org/discover-wi-fi/security
+author: Wyrm contributors
+date: 2026-12-07
+tags:
+    - attack.collection
+    - attack.credential_access
+    - attack.t1557
+logsource:
+    product: wyrm
+    service: wyrm-ids
+detection:
+    selection:
+        event_type: alert
+        data.alert.signature_id:
+            - 910004
+            - 910012
+    condition: selection
+falsepositives:
+    - Authorized additional access points sharing a managed SSID.
+    - Wireless assessments performed with change approval.
+level: high
+---
+title: 802.11 Deauthentication Flood
+name: wyrm_deauth_flood
+id: 4d25da47-bd3d-440d-92e4-bee37e6bc6f6
+status: test
+description: >-
+    Wyrm observed a deauthentication flood above the configured rate threshold,
+    indicating a wireless denial-of-service attempt against nearby clients.
+references:
+    - https://attack.mitre.org/techniques/T1498/
+    - https://www.wi-fi.org/discover-wi-fi/security
+author: Wyrm contributors
+date: 2026-12-07
+tags:
+    - attack.impact
+    - attack.t1498
+logsource:
+    product: wyrm
+    service: wyrm-ids
+detection:
+    selection:
+        event_type: alert
+        data.alert.signature_id: 910001
+    condition: selection
+falsepositives:
+    - Coordinated access point channel changes or roaming tests.
+    - Faulty client drivers retrying deauthentication frames.
+level: high
+---
+title: Wi-Fi PMF or Security Capability Downgrade
+name: wyrm_pmf_downgrade
+id: a4614682-42a1-451c-9690-c60e2edea3bf
+status: test
+description: >-
+    Wyrm detected a protected management frame or RSN security capability
+    downgrade for a BSSID, which can enable deauthentication and interception
+    attacks against associated clients.
+references:
+    - https://attack.mitre.org/techniques/T1557/
+    - https://www.wi-fi.org/discover-wi-fi/security
+author: Wyrm contributors
+date: 2026-12-07
+tags:
+    - attack.credential_access
+    - attack.t1557
+logsource:
+    product: wyrm
+    service: wyrm-ids
+detection:
+    selection:
+        event_type: alert
+        data.alert.signature_id:
+            - 910014
+            - 910022
+    condition: selection
+falsepositives:
+    - Access points operating in WPA2 and WPA3 transition mode.
+    - Legacy clients that do not advertise protected management frames.
+level: high
+---
+title: Wireless Client Churn Anomaly
+name: wyrm_client_churn
+id: 2c3d04db-ed87-4690-8511-971022398469
+status: test
+description: >-
+    Wyrm baseline analytics observed an abnormal rate of client association
+    churn for a BSSID, which often follows sustained deauthentication activity.
+references:
+    - https://attack.mitre.org/techniques/T1498/
+author: Wyrm contributors
+date: 2026-12-07
+tags:
+    - attack.impact
+    - attack.t1498
+logsource:
+    product: wyrm
+    service: wyrm-ids
+detection:
+    selection:
+        event_type: alert
+        data.alert.signature_id: 910028
+    condition: selection
+falsepositives:
+    - Employee shift changes or large meeting room arrivals.
+    - Managed roaming between access points.
+level: medium

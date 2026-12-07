@@ -1,0 +1,66 @@
+title: Suricata Network Scan Signature
+name: wyrm_nids_scan
+id: dab78a7d-afe9-478b-a64d-5bea91af3a9a
+status: test
+description: >-
+    A Suricata alert whose signature identifies network scanning was forwarded
+    by the Wyrm NIDS producer.
+references:
+    - https://docs.suricata.io/en/latest/output/eve/eve-json-format.html
+    - https://attack.mitre.org/techniques/T1046/
+author: Wyrm contributors
+date: 2026-12-07
+tags:
+    - attack.discovery
+    - attack.t1046
+    - attack.t1595
+logsource:
+    product: wyrm
+    service: wyrm-nids
+detection:
+    selection:
+        event_type: alert
+        data.nids.engine: suricata
+        data.alert.signature|contains: SCAN
+    condition: selection
+falsepositives:
+    - Authorized vulnerability scanners with change approval.
+    - Network inventory and monitoring systems.
+level: medium
+---
+title: Suricata Exploit or Malware Alert
+name: wyrm_nids_exploit
+id: d4b98b6f-4de1-4c74-acc4-8c6f13d45066
+status: test
+description: >-
+    A Suricata alert uses an exploit, privilege escalation, web attack or
+    malware classification, indicating a high-confidence network threat.
+references:
+    - https://docs.suricata.io/en/latest/output/eve/eve-json-format.html
+    - https://attack.mitre.org/techniques/T1190/
+author: Wyrm contributors
+date: 2026-12-07
+tags:
+    - attack.initial_access
+    - attack.execution
+    - attack.t1190
+    - attack.t1203
+logsource:
+    product: wyrm
+    service: wyrm-nids
+detection:
+    selection:
+        event_type: alert
+        data.nids.engine: suricata
+        data.alert.category:
+            - Attempted Administrator Privilege Gain
+            - Attempted User Privilege Gain
+            - Successful Administrator Privilege Gain
+            - Successful User Privilege Gain
+            - Web Application Attack
+            - A Network Trojan was detected
+    condition: selection
+falsepositives:
+    - Exploit signatures matching proof-of-concept traffic during an approved assessment.
+    - Traffic already blocked by an inline prevention deployment.
+level: high

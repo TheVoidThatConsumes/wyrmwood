@@ -1,0 +1,55 @@
+title: VPN Authentication Failure
+name: wyrm_vpn_auth_failure
+id: 35b10ed7-c434-49c0-897d-ce7c5350ab1a
+status: test
+description: >-
+    A Wyrm VPN watcher reported a failed peer authentication for a WireGuard
+    or strongSwan connection. Repeated failures can indicate credential
+    guessing or a misconfigured peer.
+references:
+    - https://attack.mitre.org/techniques/T1110/
+    - https://www.wireguard.com/protocol/
+author: Wyrm contributors
+date: 2026-12-07
+tags:
+    - attack.credential_access
+    - attack.t1110
+logsource:
+    product: wyrm
+    service: wyrm-vpn
+detection:
+    selection:
+        event_type: alert
+        data.vpn.event: auth_failure
+    condition: selection
+falsepositives:
+    - Mistyped credentials or an expired client configuration.
+    - Peers using rotated keys before configuration convergence.
+level: high
+---
+title: VPN Peer Disconnected
+name: wyrm_vpn_peer_disconnect
+id: 19e1630e-0b31-4b61-a129-b1e1c25e39ab
+status: test
+description: >-
+    A Wyrm VPN watcher reported a peer disconnect. This rule is a correlation
+    building block for peer churn and multi-gateway identity activity.
+references:
+    - https://www.wireguard.com/protocol/
+    - https://docs.strongswan.org/docs/latest/howtos/ikev2.html
+author: Wyrm contributors
+date: 2026-12-07
+tags:
+    - wyrm.vpn
+logsource:
+    product: wyrm
+    service: wyrm-vpn
+detection:
+    selection:
+        event_type: alert
+        data.vpn.event: peer_disconnected
+    condition: selection
+falsepositives:
+    - Normal client shutdown, sleep or network roaming.
+    - Planned gateway maintenance.
+level: low

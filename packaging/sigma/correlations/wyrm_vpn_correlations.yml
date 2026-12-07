@@ -1,0 +1,30 @@
+title: VPN Peer Identity Across Multiple Gateways
+name: wyrm_corr_vpn_peer_multi_host
+id: 04b5d8f8-003b-4c71-ae8b-8613f1d0e29b
+status: test
+description: >-
+    One VPN peer identity produced authentication failures or disconnects on
+    three or more distinct Wyrm sensor hosts within fifteen minutes.
+references:
+    - https://sigmahq.io/sigma-specification/specification/sigma-correlation-rules-specification.html
+    - https://attack.mitre.org/techniques/T1110/
+author: Wyrm contributors
+date: 2026-12-07
+tags:
+    - attack.credential_access
+    - attack.t1110
+correlation:
+    type: value_count
+    rules:
+        - wyrm_vpn_auth_failure
+        - wyrm_vpn_peer_disconnect
+    group-by:
+        - entities.peer
+    timespan: 15m
+    condition:
+        field: host
+        gte: 3
+falsepositives:
+    - Mobile clients that switch between gateways during normal roaming.
+    - Shared service identities deployed to multiple hosts.
+level: high

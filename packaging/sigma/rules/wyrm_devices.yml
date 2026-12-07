@@ -1,0 +1,29 @@
+title: Access Point Without Protected Management Frames
+name: wyrm_device_no_pmf
+id: 79983728-3cba-4973-bf1f-f5e71d30e897
+status: test
+description: >-
+    The Wyrm device inventory observed an access point that does not advertise
+    protected management frames. Clients of this BSSID are exposed to
+    deauthentication and evil-twin attacks.
+references:
+    - https://attack.mitre.org/techniques/T1557/
+    - https://www.wi-fi.org/discover-wi-fi/security
+author: Wyrm contributors
+date: 2026-12-07
+tags:
+    - attack.credential_access
+    - attack.t1557
+logsource:
+    product: wyrm
+    service: wyrm-devices
+detection:
+    selection:
+        event_type: inventory
+        data.device.kind: ap
+        data.device.pmf: false
+    condition: selection
+falsepositives:
+    - Legacy access points that do not support 802.11w.
+    - Guest or IoT access points with reduced security features.
+level: low

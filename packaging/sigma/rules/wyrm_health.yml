@@ -1,0 +1,28 @@
+title: Wyrm Sensor Health Degraded
+name: wyrm_health_degraded
+id: d8f88a8e-6e30-4730-9656-b20f711a23f8
+status: test
+description: >-
+    A Wyrm heartbeat reported degraded or critical sensor health, which can
+    blind wireless, mirror or VPN monitoring until the capture role recovers.
+references:
+    - https://github.com/TheVoidThatConsumes/wyrmwood
+    - https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html
+author: Wyrm contributors
+date: 2026-12-07
+tags:
+    - wyrm.health
+logsource:
+    product: wyrm
+    service: wyrm-health
+detection:
+    selection:
+        event_type: health
+        data.status:
+            - degraded
+            - critical
+    condition: selection
+falsepositives:
+    - Planned service restarts and maintenance windows.
+    - Transient capture backlogs during interface reconfiguration.
+level: medium
