@@ -273,6 +273,15 @@ def build_parser() -> argparse.ArgumentParser:
     pr = psub.add_parser("revoke")
     _add_config(pr)
     pr.add_argument("--id", required=True)
+    prot = psub.add_parser("rotate")
+    _add_config(prot)
+    prot.add_argument("--id", required=True)
+    prot.add_argument(
+        "--ttl",
+        type=int,
+        default=86400,
+        help="seconds before the new one-time artifact expires (default 86400)",
+    )
     veap = vsub.add_parser(
         "enable-ikev2",
         help="one-shot: built-in phone VPN (IKEv2/EAP) — no app on the phone",
@@ -981,15 +990,7 @@ def _write_vpn_setup(content: str, qr: bool) -> Path | None:
 def cmd_vpn_profile(args) -> int:
     from pathlib import Path
 
-    from .profiles import ProfileError, ProfileStore, ikev2_psk_mobileconfig
-    from .vpn import (
-        StrongSwanProvider,
-        VpnError,
-        WireGuardPeerStore,
-        build_peer_conf,
-        endpoint_for_client,
-        server_public_key,
-    )
+    from .profiles import ProfileError, ProfileStore, build_configured_profile
 
     if not is_root():
         print("wyrm: vpn profile requires root", file=sys.stderr)
@@ -1007,57 +1008,39 @@ def cmd_vpn_profile(args) -> int:
             return 2
         print(f"profile {args.id} revoked")
         return 0
-
-    kind = args.kind
-    endpoint = endpoint_for_client(config, with_port=(kind == "wireguard"))
-    if not endpoint:
-        print(
-            "wyrm: no stable VPN endpoint; set vpn.endpoint_name to a LAN "
-            "DNS/mDNS name first. Refusing to issue an IP-pinned profile.",
-            file=sys.stderr,
+    if args.profile_action == "rotate":
+        old = next(
+            (entry for entry in store.list() if entry.get("id") == args.id),
+            None,
         )
-        return 2
-    if kind == "ikev2-psk":
-        if config.vpn.provider != "strongswan":
-            print("wyrm: ikev2-psk profile requires vpn.provider=strongswan", file=sys.stderr)
+        if old is None:
+            print(f"wyrm: unknown profile {args.id}", file=sys.stderr)
             return 2
         try:
-            psk = StrongSwanProvider(config)._resolve_psk_secret()
-        except VpnError as exc:
-            print(f"wyrm: cannot resolve PSK: {exc}", file=sys.stderr)
-            return 2
-        payload = ikev2_psk_mobileconfig(
-            endpoint=endpoint, psk=psk, name=args.name
-        )
-    else:
-        peer_store = WireGuardPeerStore(config.vpn.peer_dir, config.vpn.address)
-        peer = peer_store.get(args.name)
-        if peer is None:
-            print(f"wyrm: no WireGuard peer {args.name}", file=sys.stderr)
-            return 2
-        if not peer.active:
-            print(f"wyrm: peer {args.name} is revoked", file=sys.stderr)
-            return 2
-        public_key = server_public_key(config)
-        if not public_key:
-            print("wyrm: cannot read the WireGuard server key", file=sys.stderr)
-            return 2
-        conf = build_peer_conf(
-            config, peer, public_key, endpoint=endpoint, full_tunnel=False
-        )
-        if conf is None:
-            print(
-                "wyrm: peer has a client-generated key; no private key exists "
-                "to embed in a profile",
-                file=sys.stderr,
+            payload, _endpoint = build_configured_profile(
+                config, str(old["name"]), str(old["kind"])
             )
+            profile = store.rotate(
+                args.id, payload, ttl_seconds=args.ttl
+            )
+        except ProfileError as exc:
+            print(f"wyrm: {exc}", file=sys.stderr)
             return 2
-        payload = conf.encode("utf-8")
+        print(f"profile:  {profile.id} (rotated from {args.id})")
+        print(f"kind:     {profile.kind}")
+        print(f"endpoint: {profile.endpoint}")
+        print(f"revision: {profile.revision[:16]}…")
+        print(f"expires:  {profile.expires_at}")
+        print(f"artifact: {store.artifact_path(profile.id)} (0600, one-time)")
+        return 0
 
     try:
+        payload, endpoint = build_configured_profile(
+            config, args.name, args.kind
+        )
         profile = store.issue(
             name=args.name,
-            kind=kind,
+            kind=args.kind,
             endpoint=endpoint,
             payload=payload,
             ttl_seconds=args.ttl,

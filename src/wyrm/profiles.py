@@ -154,6 +154,34 @@ class ProfileStore:
         data["profiles"][profile_id] = raw
         self._save(data)
 
+    def rotate(
+        self,
+        profile_id: str,
+        payload: bytes,
+        *,
+        ttl_seconds: int = DEFAULT_TTL_SECONDS,
+    ) -> Profile:
+        """Reissue an existing profile with a fresh artifact and revoke the old."""
+        data = self._load()
+        raw = self._profile(data, profile_id)
+        if raw.get("revoked"):
+            raise ProfileError("profile is revoked")
+        new = self.issue(
+            name=str(raw.get("name") or ""),
+            kind=str(raw.get("kind") or ""),
+            endpoint=str(raw.get("endpoint") or ""),
+            payload=payload,
+            ttl_seconds=ttl_seconds,
+        )
+        data = self._load()
+        raw = self._profile(data, profile_id)
+        raw["revoked"] = True
+        raw["rotated_to"] = new.id
+        data["profiles"][profile_id] = raw
+        self._save(data)
+        self._artifact(profile_id).unlink(missing_ok=True)
+        return new
+
     def list(self) -> list[dict]:
         data = self._load()
         return [
@@ -181,6 +209,55 @@ class ProfileStore:
         if removed:
             self._save(data)
         return removed
+
+
+def build_configured_profile(config, name: str, kind: str) -> tuple[bytes, str]:
+    """Build a profile payload from the live VPN config (no printing)."""
+    from .vpn import (
+        StrongSwanProvider,
+        VpnError,
+        WireGuardPeerStore,
+        build_peer_conf,
+        endpoint_for_client,
+        server_public_key,
+    )
+
+    if kind not in PROFILE_KINDS:
+        raise ProfileError(f"unknown profile kind: {kind}")
+    endpoint = endpoint_for_client(config, with_port=(kind == "wireguard"))
+    if not endpoint:
+        raise ProfileError(
+            "no stable VPN endpoint; set vpn.endpoint_name to a LAN DNS/mDNS "
+            "name first"
+        )
+    if kind == "ikev2-psk":
+        if config.vpn.provider != "strongswan":
+            raise ProfileError("ikev2-psk profile requires vpn.provider=strongswan")
+        try:
+            psk = StrongSwanProvider(config)._resolve_psk_secret()
+        except VpnError as exc:
+            raise ProfileError(f"cannot resolve PSK: {exc}") from exc
+        return (
+            ikev2_psk_mobileconfig(endpoint=endpoint, psk=psk, name=name),
+            endpoint,
+        )
+    peer_store = WireGuardPeerStore(config.vpn.peer_dir, config.vpn.address)
+    peer = peer_store.get(name)
+    if peer is None:
+        raise ProfileError(f"no WireGuard peer {name}")
+    if not peer.active:
+        raise ProfileError(f"WireGuard peer {name} is revoked")
+    public_key = server_public_key(config)
+    if not public_key:
+        raise ProfileError("cannot read the WireGuard server key")
+    conf = build_peer_conf(
+        config, peer, public_key, endpoint=endpoint, full_tunnel=False
+    )
+    if conf is None:
+        raise ProfileError(
+            "peer has a client-generated key; no private key exists to embed"
+        )
+    return conf.encode("utf-8"), endpoint
 
 
 def ikev2_psk_mobileconfig(

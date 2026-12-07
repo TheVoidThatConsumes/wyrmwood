@@ -148,3 +148,22 @@ def test_cli_profile_issue_refuses_ip_pinned_endpoint(tmp_path, monkeypatch, cap
     )
     assert rc == 2
     assert "vpn.endpoint_name" in capsys.readouterr().err
+
+
+def test_rotate_revokes_old_and_issues_new_artifact(tmp_path):
+    store = ProfileStore(tmp_path / "profiles")
+    old = store.issue(
+        name="tablet",
+        kind="ikev2-psk",
+        endpoint="sensor.lan",
+        payload=b"old",
+    )
+    new = store.rotate(old.id, b"new")
+    assert new.id != old.id
+    old_meta = next(p for p in store.list() if p["id"] == old.id)
+    assert old_meta["revoked"] is True
+    assert old_meta["rotated_to"] == new.id
+    assert not store.artifact_path(old.id).exists()
+    with pytest.raises(ProfileError):
+        store.consume(old.id)
+    assert store.consume(new.id) == b"new"
