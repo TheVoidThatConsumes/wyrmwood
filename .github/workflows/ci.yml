@@ -12,7 +12,10 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Linux test jobs run on the self-hosted wyrm-pc runner (zero Actions
+    # minutes). Never point fork PRs at this runner: self-hosted runners must
+    # not execute untrusted code.
+    runs-on: [self-hosted, wyrm-pc]
     strategy:
       fail-fast: false
       matrix:
@@ -52,7 +55,7 @@ jobs:
       - run: python -m wyrm.cli capabilities --json
 
   lint:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, wyrm-pc]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
