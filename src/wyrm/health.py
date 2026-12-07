@@ -22,6 +22,7 @@ from .contracts import (
 )
 from .honeypot import collect_honeypot_health
 from .fleet import fleet_status
+from .mdns import status as mdns_status
 from .outbox import Outbox
 from .system import capture_interfaces, hop_plan_for, mirror_status
 from .util import run, which
@@ -414,6 +415,7 @@ def collect_health(config: Config) -> dict:
             net_state.get("lan_cidr") == current_cidr if net_state else None
         ),
         "profile": profile_state(config),
+        "mdns": mdns_status(config),
     }
     health = {
         "capture": {

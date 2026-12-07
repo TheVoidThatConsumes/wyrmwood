@@ -988,11 +988,11 @@ class Config:
                 _is_host_port(vpn.public_endpoint),
                 "vpn.public_endpoint must be host:port",
             )
-        if vpn.endpoint_name is not None:
+        if vpn.endpoint_name is not None and vpn.endpoint_name != "auto":
             check(
                 isinstance(vpn.endpoint_name, str)
                 and bool(_HOSTNAME_RE.fullmatch(vpn.endpoint_name)),
-                "vpn.endpoint_name must be a DNS hostname "
+                "vpn.endpoint_name must be 'auto' or a DNS hostname "
                 "(no scheme, path or port)",
             )
         check(

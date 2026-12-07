@@ -125,7 +125,7 @@ def test_cli_profile_issue_does_not_print_secret(tmp_path, monkeypatch, capsys):
     assert list(store.glob("*.profile"))
 
 
-def test_cli_profile_issue_refuses_ip_pinned_endpoint(tmp_path, monkeypatch, capsys):
+def test_cli_profile_issue_uses_auto_mdns_endpoint(tmp_path, monkeypatch, capsys):
     from types import SimpleNamespace
 
     from wyrm import cli as cli_module
@@ -136,6 +136,10 @@ def test_cli_profile_issue_refuses_ip_pinned_endpoint(tmp_path, monkeypatch, cap
     cfg.vpn.provider = "strongswan"
     cfg.save(path)
     monkeypatch.setattr(cli_module, "is_root", lambda: True)
+    monkeypatch.setattr(
+        "wyrm.vpn.StrongSwanProvider._resolve_psk_secret",
+        lambda self: "TOP-SECRET-PSK",
+    )
     rc = cli_module.cmd_vpn(
         SimpleNamespace(
             action="profile",
@@ -146,8 +150,10 @@ def test_cli_profile_issue_refuses_ip_pinned_endpoint(tmp_path, monkeypatch, cap
             ttl=3600,
         )
     )
-    assert rc == 2
-    assert "vpn.endpoint_name" in capsys.readouterr().err
+    assert rc == 0
+    output = capsys.readouterr().out
+    assert ".local" in output
+    assert "TOP-SECRET-PSK" not in output
 
 
 def test_rotate_revokes_old_and_issues_new_artifact(tmp_path):

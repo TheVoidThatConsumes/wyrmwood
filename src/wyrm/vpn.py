@@ -1702,8 +1702,12 @@ def lan_interface() -> str | None:
 
 
 def endpoint_host(config: Config, override: str | None = None) -> str | None:
-    """Stable endpoint clients dial: override, public endpoint, then name."""
+    """Stable endpoint clients dial: override, public endpoint, then mDNS/name."""
     value = override or config.vpn.public_endpoint or config.vpn.endpoint_name
+    if not value or (isinstance(value, str) and value.strip() == "auto"):
+        from .mdns import local_name
+
+        return local_name(config)
     if not isinstance(value, str):
         return None
     value = value.strip()

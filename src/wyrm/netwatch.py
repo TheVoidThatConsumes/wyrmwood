@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 
 from .config import Config
+from .mdns import ensure as ensure_mdns
 from .vpn import (
     _apply_vpn_firewall,
     _apply_wireguard_firewall,
@@ -55,10 +56,16 @@ class NetworkReconciler:
             firewall = _apply_wireguard_firewall(self.config)
         else:
             firewall = None
+        mdns = None
+        try:
+            mdns = ensure_mdns(self.config)
+        except Exception:
+            LOG.exception("mDNS ensure failed; continuing")
         payload = {
             **current,
             "provider": provider,
             "firewall": firewall,
+            "mdns": mdns,
             "reconciled_at": _now_iso(),
         }
         record_network_state(self.config, payload)

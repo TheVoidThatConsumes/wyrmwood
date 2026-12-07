@@ -822,9 +822,12 @@ def test_apply_vpn_firewall_public_endpoint_opens_and_cleans(monkeypatch, tmp_pa
     assert deleted
 
 
-def test_endpoint_for_client_requires_stable_name(tmp_path):
+def test_endpoint_for_client_defaults_to_mdns(tmp_path):
     cfg = Config(state_dir=str(tmp_path / "state"))
-    assert vpn_mod.endpoint_for_client(cfg) is None
+    auto = vpn_mod.endpoint_for_client(cfg)
+    assert auto and auto.endswith(".local")
+    cfg.vpn.endpoint_name = "auto"
+    assert vpn_mod.endpoint_for_client(cfg) == auto
     cfg.vpn.endpoint_name = "sensor-01.lan.example"
     assert vpn_mod.endpoint_for_client(cfg) == "sensor-01.lan.example"
     assert (
@@ -867,6 +870,11 @@ def test_network_reconciler_reapplies_on_change(monkeypatch, tmp_path):
         "_apply_vpn_firewall",
         lambda config: calls.append("apply") or "ok",
     )
+    monkeypatch.setattr(
+        netwatch,
+        "ensure_mdns",
+        lambda config: {"avahi_active": True, "name": "test.local"},
+    )
     reconciler = netwatch.NetworkReconciler(cfg)
     assert reconciler.reconcile()["status"] == "reconciled"
     assert calls == ["apply"]
@@ -885,3 +893,6 @@ def test_vpn_endpoint_validation(tmp_path):
     cfg.vpn.endpoint_mode = "bogus"
     with pytest.raises(ValueError):
         cfg.validate()
+    cfg.vpn.endpoint_name = "auto"
+    cfg.vpn.endpoint_mode = "lan"
+    cfg.validate()

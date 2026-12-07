@@ -777,27 +777,41 @@ sudo wyrm vpn status
 ### Stable endpoints and network changes
 
 Client profiles use a **stable endpoint name**, not the sensor's current LAN IP.
-Set `vpn.endpoint_name` to a DNS/mDNS name that resolves on the client network
-(or `vpn.public_endpoint` for a public address). `wyrm vpn qr` and
-`wyrm vpn enable-ikev2` **refuse to generate an IP-pinned profile**; `--endpoint`
-is an explicit override for a fixed-address deployment.
+The default is automatic mDNS: `wyrm.local` for a single sensor, or
+`<sensor_id>.local` for a fleet. It is served by the built-in responder; no
+router DNS record, Avahi installation, or per-network user step is required.
+Set `vpn.endpoint_name` only for an explicit LAN DNS name (or
+`vpn.public_endpoint` for a public address). `wyrm vpn qr` and
+`wyrm vpn enable-ikev2` **refuse to generate an IP-pinned profile**;
+`--endpoint` is an explicit override for a fixed-address deployment.
 
-`wyrmd` reconciles the IKE/WireGuard firewall when the uplink changes (15 s
-poll, first tick forced), and the firewall accepts RFC1918 ranges so a DHCP or
-AP change does not strand the VPN. `wyrm doctor` reports `vpn network`,
-`vpn endpoint`, and `vpn profile` drift. The default deployment is
-**same-LAN and offline-first**: there is no bundled public relay, no cloud
-dependency, and no paid ingress. `vpn.public_endpoint` remains an optional
-operator-provided deployment, not a product default; the `relay` mode is
-reserved and not implemented.
+`wyrmd` reconciles the IKE/WireGuard firewall **and** ensures the mDNS name on
+every uplink change (15 s poll, first tick forced). The responder follows the
+current address, so a DHCP or AP change does not strand the VPN or require a
+profile reissue. The firewall accepts RFC1918 ranges. `wyrm doctor` reports
+`vpn network`, `vpn endpoint`, and `vpn profile` drift, including the mDNS
+backend/state.
+
+The earlier manual `nmcli` switch between Anukh'ite and Inceptus is **not a
+sensor-side operating step anymore**: the reconciler handles the firewall and
+the stable name. The client still must be on the same LAN; mDNS does not
+bridge networks. The default deployment is **same-LAN and offline-first**:
+there is no bundled public relay, no cloud dependency, and no paid ingress.
+`vpn.public_endpoint` remains an optional operator-provided deployment, not a
+product default; the `relay` mode is reserved and not implemented.
 
 ```json
 "vpn": {
   "enabled": true,
-  "endpoint_name": "sensor-01.lan.example",
+  "endpoint_name": "wyrm.local",
   "endpoint_mode": "lan"
 }
 ```
+
+The built-in responder needs no extra system package. Avahi or
+systemd-resolved are used only if already active; an explicit
+`vpn.endpoint_name` (for example `wyrm.lan` with a local DNS zone) bypasses
+mDNS.
 
 Rollback:
 
@@ -825,8 +839,10 @@ secrets from the terminal. Delete the setup file once the phone connects.
 Re-provisioning with a new PSK requires `--rotate` so you never silently
 break enrolled devices.
 
-**The profile needs a stable LAN endpoint.** Set `vpn.endpoint_name`
-(DNS/mDNS) or `vpn.public_endpoint` first; `enable-ikev2` refuses to emit a
+**The profile uses the automatic LAN name by default.** `wyrm.local`
+(or `<sensor_id>.local` for a fleet) is served by the built-in responder;
+set `vpn.endpoint_name` only for an explicit DNS name (or
+`vpn.public_endpoint` for a public address). `enable-ikev2` refuses to emit a
 profile that pins the sensor's current LAN IP. For a fixed-address lab, pass
 `--endpoint` as an explicit override. A client profile is only valid while its
 endpoint name resolves to the sensor and the client can route to it. The
@@ -846,9 +862,11 @@ sudo wyrm vpn profile revoke --id <id>
 (iOS/iPadOS/macOS); `--kind wireguard` writes a WireGuard config for an
 existing peer. The artifact contains the secret and is mode `0600`; it is
 never printed, and the metadata carries only the endpoint, revision and
-expiry. The stable `vpn.endpoint_name` is required — the command refuses to
-issue an IP-pinned profile. Local API/Ocelli delivery is the next gate item;
-this is the local issuance path.
+expiry. The default endpoint is automatic mDNS (`wyrm.local` or
+`<sensor_id>.local`) or an explicit `vpn.endpoint_name`; the command refuses
+to issue an IP-pinned profile.
+Ocelli proxies issue/list/rotate/revoke and one-time artifact delivery for
+local profiles.
 
 `--username <name>` switches to EAP with a
 self-signed server certificate instead of a PSK. `--pq` opts into the

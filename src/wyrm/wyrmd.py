@@ -413,6 +413,12 @@ class Supervisor:
             except Exception:
                 LOG.exception("fleet config-agent failed to stop cleanly")
             self._fleet_agent = None
+        try:
+            from .mdns import stop as mdns_stop
+
+            mdns_stop(self.config)
+        except Exception:
+            LOG.exception("mDNS responder failed to stop cleanly")
         if self._control_server is not None:
             try:
                 self._control_server.stop()

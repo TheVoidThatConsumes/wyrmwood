@@ -746,17 +746,42 @@ def _check_vpn_network(config: Config) -> list[Check]:
             )
         )
     endpoint = config.vpn.endpoint_name or config.vpn.public_endpoint
-    if endpoint:
+    if config.vpn.public_endpoint:
+        checks.append(Check("vpn endpoint", "PASS", str(config.vpn.public_endpoint)))
+    elif endpoint and endpoint != "auto":
         checks.append(Check("vpn endpoint", "PASS", str(endpoint)))
     else:
-        checks.append(
-            Check(
-                "vpn endpoint",
-                "FAIL",
-                "no stable endpoint name; client profiles would pin a LAN IP",
-                "set vpn.endpoint_name to a DNS name and regenerate profiles",
+        from .mdns import status as mdns_status
+
+        mdns = mdns_status(config)
+        backend = mdns.get("backend")
+        if backend:
+            detail = f"auto mDNS {mdns['name']} via {backend}"
+            if mdns["resolves_on_host"]:
+                checks.append(
+                    Check("vpn endpoint", "PASS", detail + " (host resolves)")
+                )
+            else:
+                checks.append(
+                    Check(
+                        "vpn endpoint",
+                        "WARN",
+                        detail
+                        + " advertised; host resolver does not resolve .local "
+                        "(client may still resolve it)",
+                        "ensure libnss-mdns is installed for host-side resolution",
+                    )
+                )
+        else:
+            checks.append(
+                Check(
+                    "vpn endpoint",
+                    "FAIL",
+                    f"auto mDNS {mdns['name']} but no mDNS responder is active",
+                    "restart wyrmd (starts the built-in responder) or set an "
+                    "explicit vpn.endpoint_name",
+                )
             )
-        )
     profile = profile_state(config)
     if profile:
         digest = str(profile.get("sha256") or "")[:12]
