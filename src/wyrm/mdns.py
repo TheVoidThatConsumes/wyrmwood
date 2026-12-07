@@ -41,7 +41,7 @@ def local_name(config: Config) -> str:
     if value and value != "auto":
         return value.rstrip(".")
     sensor = (config.outputs.sensor_id or "").strip()
-    if sensor:
+    if sensor and config.fleet.enabled:
         return f"{_sanitize(sensor)}.local"
     return auto_name()
 

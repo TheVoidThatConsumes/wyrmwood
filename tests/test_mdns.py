@@ -19,7 +19,10 @@ def _query(name: str, qtype: int = 1) -> bytes:
 def test_local_name_defaults_and_explicit():
     cfg = Config()
     assert mdns.local_name(cfg) == "wyrm.local"
+    # A sensor id alone does not imply a fleet: one sensor keeps wyrm.local.
     cfg.outputs.sensor_id = "sensor-wifi-01"
+    assert mdns.local_name(cfg) == "wyrm.local"
+    cfg.fleet.enabled = True
     assert mdns.local_name(cfg) == "sensor-wifi-01.local"
     cfg.vpn.endpoint_name = "auto"
     assert mdns.local_name(cfg) == "sensor-wifi-01.local"
