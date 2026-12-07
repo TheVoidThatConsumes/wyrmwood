@@ -145,6 +145,8 @@ class DetectionConfig:
     # gate, which is inert while the list is empty.
     rogue_ssid_allowlist: list[str] = field(default_factory=list)
     detect_evil_twin: bool = True
+    # Maximum Levenshtein distance for lookalike-SSID matching (0 = exact only).
+    evil_twin_lookalike_distance: int = 1
     detect_karma: bool = False
     detect_multichannel: bool = False
     detect_pmf_downgrade: bool = False
@@ -668,6 +670,11 @@ class Config:
         check(
             _is_int(det.signal_deviation_db) and 1 <= det.signal_deviation_db <= 80,
             "detection.signal_deviation_db must be 1..80",
+        )
+        check(
+            _is_int(det.evil_twin_lookalike_distance)
+            and 0 <= det.evil_twin_lookalike_distance <= 3,
+            "detection.evil_twin_lookalike_distance must be 0..3",
         )
         check(isinstance(det.detect_vendor_mismatch, bool), "detection.detect_vendor_mismatch must be boolean")
         check(

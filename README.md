@@ -35,7 +35,7 @@ a pile of hand-edited systemd units.
 | `PROBE_FLOOD` | Many probe requests | 50 in 10s |
 | `BEACON_FLOOD` | Many unique SSIDs from one source | 50 in 10s |
 | `ROGUE_AP` | Beacon from a BSSID outside the allowlist | on when `rogue_ap_allowlist` is populated |
-| `EVIL_TWIN` | Your SSID from a BSSID outside the allowlist | on when `rogue_ssid_allowlist` is populated |
+| `EVIL_TWIN` | Your SSID from a BSSID outside the allowlist | on when `rogue_ssid_allowlist` is populated; lookalike SSIDs matched within `evil_twin_lookalike_distance` (default 1) |
 | `KARMA_ACTIVITY` | Probe response for an SSID the BSSID never beaconed | optional (`detect_karma`) |
 | `PMF_DOWNGRADE` | BSSID beaconed MFPC and later dropped it | optional (`detect_pmf_downgrade`) |
 | `MULTICHANNEL_BSSID` | Same BSSID on multiple channels in one window | optional (`detect_multichannel`) |
@@ -322,6 +322,7 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "detect_rogue_ap": true,
     "rogue_ssid_allowlist": [],
     "detect_evil_twin": true,
+    "evil_twin_lookalike_distance": 1,
     "detect_karma": false,
     "detect_multichannel": false,
     "detect_pmf_downgrade": false,

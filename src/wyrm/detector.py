@@ -13,6 +13,41 @@ from .config import Config, DetectionConfig
 from .contracts import SCHEMA_VERSION, SOURCE_IDS, alert_identity, stable_id
 from .util import freq_to_channel, mac_norm, ts_to_iso
 
+
+def _normalize_ssid(value: str) -> str:
+    """Case/whitespace-insensitive SSID comparison for lookalike clones.
+
+    802.11 SSIDs are byte strings; attackers clone an allowlisted SSID with
+    leading/trailing whitespace or case changes. NFKC + strip + casefold
+    catches those without attempting full homoglyph resolution.
+    """
+    import unicodedata
+
+    return unicodedata.normalize("NFKC", str(value or "")).strip().casefold()
+
+
+def _levenshtein(left: str, right: str) -> int:
+    """Bounded-friendly Levenshtein distance for short SSID strings."""
+    if left == right:
+        return 0
+    if not left:
+        return len(right)
+    if not right:
+        return len(left)
+    previous = list(range(len(right) + 1))
+    for i, lch in enumerate(left, 1):
+        current = [i]
+        for j, rch in enumerate(right, 1):
+            current.append(
+                min(
+                    previous[j] + 1,
+                    current[j - 1] + 1,
+                    previous[j - 1] + (lch != rch),
+                )
+            )
+        previous = current
+    return previous[-1]
+
 LOG = logging.getLogger("wyrm.detector")
 
 
@@ -290,7 +325,12 @@ class Detector:
         self._bssid_windows: dict[tuple, deque] = defaultdict(deque)
         self._bssid_sources: dict[tuple, Counter] = defaultdict(Counter)
         # M8 state layers for the opt-in detections.
-        self._ssid_allowlist = set(config.rogue_ssid_allowlist)
+        self._ssid_allowlist = {
+            _normalize_ssid(value) for value in config.rogue_ssid_allowlist if value
+        }
+        self._ssid_lookalike_distance = int(
+            getattr(config, "evil_twin_lookalike_distance", 0) or 0
+        )
         self._pmf_state: dict[tuple, dict] = {}
         self._channels: dict[str, dict[int, float]] = defaultdict(dict)
         self._probe_fingerprints: dict[tuple, dict[str, float]] = defaultdict(dict)
@@ -471,6 +511,7 @@ class Detector:
         frame_end: int | None,
         protected: bool | None = None,
         vendor: str | None = None,
+        evidence: str | None = None,
     ) -> Alert:
         return Alert(
             timestamp=ts_to_iso(last_ts),
@@ -486,7 +527,7 @@ class Detector:
             first_seen=ts_to_iso(first_ts),
             last_seen=ts_to_iso(last_ts),
             protected=protected,
-            evidence=self.evidence,
+            evidence=evidence if evidence is not None else self.evidence,
             frame_start=frame_start,
             frame_end=frame_end,
             vendor=vendor,
@@ -656,13 +697,30 @@ class Detector:
             frame_end=frame_no,
         )
 
+    def _match_ssid(self, ssid: str) -> tuple[bool, int | None]:
+        """Match an observed SSID against the allowlist, including lookalikes."""
+        normalized = _normalize_ssid(ssid)
+        if normalized in self._ssid_allowlist:
+            return True, 0
+        limit = self._ssid_lookalike_distance
+        if limit <= 0:
+            return False, None
+        for allowed in self._ssid_allowlist:
+            if abs(len(normalized) - len(allowed)) > limit:
+                continue
+            distance = _levenshtein(normalized, allowed)
+            if distance <= limit:
+                return True, distance
+        return False, None
+
     def _evil_twin_alert(
         self, *, bssid: str, ssid: str, ts: float, frame_no: int, channel: int | None
     ) -> Alert | None:
         """Alert when an allowlisted SSID is advertised by a foreign BSSID."""
         if not self.config.detect_evil_twin:
             return None
-        if not self._ssid_allowlist or ssid not in self._ssid_allowlist:
+        matched, distance = self._match_ssid(ssid)
+        if not self._ssid_allowlist or not matched:
             return None
         if bssid in self._allowlist:
             return None
@@ -682,6 +740,9 @@ class Detector:
             count=1,
             first_ts=ts,
             last_ts=ts,
+            evidence=(
+                f"lookalike SSID (edit distance {distance})" if distance else None
+            ),
             frame_start=frame_no,
             frame_end=frame_no,
         )
@@ -930,7 +991,8 @@ class Detector:
     ) -> Alert | None:
         """OUI rule: an allowlisted SSID beaconed by hardware whose vendor is
         not in allowed_vendors is an evil twin on foreign equipment."""
-        if not self._ssid_allowlist or ssid not in self._ssid_allowlist:
+        matched, _ = self._match_ssid(ssid)
+        if not self._ssid_allowlist or not matched:
             return None
         if bssid in self._allowlist:
             return None

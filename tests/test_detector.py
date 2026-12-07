@@ -297,6 +297,48 @@ def test_evil_twin_detected():
     assert evil[0].severity == "high"
 
 
+def test_evil_twin_detects_lookalike_ssid():
+    cfg = DetectionConfig(
+        rogue_ap_allowlist=[AP], rogue_ssid_allowlist=["HomeNet"]
+    )
+    alerts = detect_packets(
+        [beacon_ext("  hOMENET ", src=EVIL, ts=1000)], cfg
+    )
+    evil = [a for a in alerts if a.type == "EVIL_TWIN"]
+    assert len(evil) == 1
+    assert evil[0].ssid == "  hOMENET "
+    assert evil[0].bssid == EVIL
+
+
+def test_evil_twin_detects_near_clone_ssid():
+    cfg = DetectionConfig(
+        rogue_ap_allowlist=[AP], rogue_ssid_allowlist=["Karim"]
+    )
+    alerts = detect_packets([beacon_ext(" KARIMM", src=EVIL, ts=1000)], cfg)
+    evil = [a for a in alerts if a.type == "EVIL_TWIN"]
+    assert len(evil) == 1
+    assert evil[0].ssid == " KARIMM"
+    assert "lookalike" in (evil[0].evidence or "")
+
+
+def test_evil_twin_lookalike_can_be_disabled():
+    cfg = DetectionConfig(
+        rogue_ap_allowlist=[AP],
+        rogue_ssid_allowlist=["Karim"],
+        evil_twin_lookalike_distance=0,
+    )
+    alerts = detect_packets([beacon_ext(" KARIMM", src=EVIL, ts=1000)], cfg)
+    assert not any(a.type == "EVIL_TWIN" for a in alerts)
+
+
+def test_evil_twin_quiet_for_unrelated_ssid():
+    cfg = DetectionConfig(
+        rogue_ap_allowlist=[AP], rogue_ssid_allowlist=["Karim"]
+    )
+    alerts = detect_packets([beacon_ext("OfficeNet", src=EVIL, ts=1000)], cfg)
+    assert not any(a.type == "EVIL_TWIN" for a in alerts)
+
+
 def test_evil_twin_quiet_for_allowed_bssid():
     cfg = DetectionConfig(
         rogue_ap_allowlist=[AP], rogue_ssid_allowlist=["HomeNet"]
