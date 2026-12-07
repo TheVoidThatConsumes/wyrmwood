@@ -139,19 +139,27 @@ def test_content_pack_link_and_pack_hash():
     assert computed == manifest["pack_sha256"] == compatibility["pack_sha256"]
 
 
-def test_deprecation_policy_marks_undecided_fields():
+def test_deprecation_policy_is_ratified():
     deprecation = load(COMPATIBILITY)["deprecation"]
     assert deprecation["policy_version"] == 1
-    assert deprecation["status"] == "draft"
+    assert deprecation["status"] == "ratified"
     support = deprecation["support_window"]
-    assert support["status"] == "undecided"
-    assert support["decided"] is False
-    assert support["placeholder"] == "current minor + previous minor"
-    assert support["notes"]
+    assert support["status"] == "ratified"
+    assert support["decided"] is True
+    assert support["decided_on"] == "2026-12-07"
+    assert support["current_minor"] == "0.3"
+    assert support["previous_minor"] == "0.2"
+    assert support["previous_minor_security_until"] == "2027-06-07"
+    assert support["minimum_security_window_months"] == 6
     assert support["lts"]["offered"] is False
     assert support["lts"]["dates"] is None
-    assert deprecation["notice_period"]["decided"] is False
-    assert deprecation["removal"]["decided"] is False
+    notice = deprecation["notice_period"]
+    assert notice["decided"] is True
+    assert notice["days"] == 90
+    assert notice["minimum_releases"] == 1
+    assert "event_schema" in notice["applies_to"]
+    assert deprecation["removal"]["decided"] is True
+    assert deprecation["removal"]["status"] == "none_scheduled"
     assert deprecation["deprecated"] == []
     assert deprecation["announcement"]
 

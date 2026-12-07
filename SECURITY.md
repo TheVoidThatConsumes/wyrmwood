@@ -49,13 +49,24 @@ advisories.
 
 ### Supported versions
 
-Security fixes are issued for the versions listed in
-`packaging/compatibility.json`. The support window is explicitly marked there
-as undecided: the placeholder is "current minor + previous minor". No LTS
-program or LTS dates have been announced, and none should be inferred. Until
-the support window is ratified, treat the latest patch release of the current
-minor as the supported target. Older releases may receive a mitigation note,
-but backports are not guaranteed.
+The support window is ratified in `packaging/compatibility.json` and applies
+to the Wyrm sensor, the event envelope, the content-pack contract and the
+configuration schema:
+
+| Version | Support | Security fixes until |
+|---|---|---|
+| 0.3.x (current minor) | Full: security, critical and regression fixes | Superseded minor + 6 months |
+| 0.2.x (previous minor) | Security fixes only | 2027-06-07 |
+| ≤ 0.1.x | End of life | None guaranteed; advisories and mitigations only |
+
+The latest minor receives full support. When a new minor ships, the previous
+minor moves to security-only support for six months, then to end of life.
+Patch releases within a minor do not restart that clock. A compatibility
+surface (event schema, Sigma/content-pack contract, configuration schema or
+public control API) is deprecated with at least **90 days** notice and one
+minor release, whichever is longer; security removals follow the advisory
+exception. No LTS program or LTS dates are offered. This policy is reviewed
+at 0.4.0 and is not an LTS commitment.
 
 ### Fix and advisory log
 

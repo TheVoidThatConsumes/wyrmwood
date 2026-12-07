@@ -50,29 +50,44 @@
   },
   "deprecation": {
     "policy_version": 1,
-    "status": "draft",
+    "status": "ratified",
     "summary": "Compatibility surfaces are deprecated in release notes and in this file before removal. No silent break of the event schema, Sigma version or content-pack contract.",
     "support_window": {
-      "status": "undecided",
-      "decided": false,
-      "placeholder": "current minor + previous minor",
+      "status": "ratified",
+      "decided": true,
+      "decided_on": "2026-12-07",
+      "policy": "current_minor_full_plus_previous_minor_security",
+      "current_minor": "0.3",
+      "previous_minor": "0.2",
+      "previous_minor_security_until": "2027-06-07",
+      "minimum_security_window_months": 6,
+      "details": "The latest minor receives full support. When a new minor ships, the previous minor moves to security-only support for six months, then to end of life. Patch releases within a minor do not restart the clock.",
       "lts": {
         "offered": false,
         "dates": null,
         "notes": "No LTS program or LTS dates have been announced; do not infer an LTS commitment from this file."
       },
-      "notes": "The support window has not been ratified. The placeholder above is a policy proposal, not a commitment."
+      "review": "0.4.0"
     },
     "notice_period": {
-      "status": "undecided",
-      "decided": false,
-      "placeholder": "one minor release",
-      "notes": "The exact notice period has not been ratified."
+      "status": "ratified",
+      "decided": true,
+      "days": 90,
+      "minimum_releases": 1,
+      "longer_of": true,
+      "applies_to": [
+        "event_schema",
+        "sigma",
+        "content_pack",
+        "configuration_schema",
+        "public_control_api"
+      ],
+      "notes": "A compatibility surface is deprecated with at least 90 days notice and one minor release, whichever is longer. Security removals follow the advisory exception."
     },
     "removal": {
-      "status": "undecided",
-      "decided": false,
-      "notes": "No interface or content-pack version has been scheduled for removal."
+      "status": "none_scheduled",
+      "decided": true,
+      "notes": "No interface or content-pack version is scheduled for removal in 0.3.0."
     },
     "emergency_exception": "A security fix may remove a vulnerable interface before the notice period. The advisory records the exception and the fixed version.",
     "announcement": [
