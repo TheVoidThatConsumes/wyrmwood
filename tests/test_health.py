@@ -335,3 +335,119 @@ def test_capture_coverage_uses_followed_uplink_channel(tmp_path):
     coverage = health._capture_coverage(cfg, 1)
     by_iface = {r["interface"]: r for r in coverage["radios"]}
     assert by_iface["wlan1"]["channels"] == [1]
+
+
+def test_capture_stats_expose_per_radio_sla(tmp_path):
+    from wyrm import health
+
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "capture-stats.json").write_text(
+        json.dumps(
+            {
+                "wlan1": {
+                    "received_total": 100,
+                    "drops_kernel_total": 2,
+                    "drops_interface_total": 1,
+                    "restarts": 3,
+                    "last_channel": 6,
+                    "hops_total": 12,
+                    "last_exit_code": 0,
+                    "last_exit_at": "2026-12-07T12:00:00Z",
+                },
+                "wlan2": {
+                    "received_total": 50,
+                    "drops_kernel_total": 0,
+                    "drops_interface_total": 4,
+                    "restarts": 1,
+                    "last_channel": 36,
+                    "hops_total": 0,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    cfg = Config(state_dir=str(state), spool_dir=str(tmp_path / "spool"))
+    cfg.capture.interfaces = ["wlan1", "wlan2"]
+
+    stats = health._capture_stats(cfg)
+
+    # Aggregate fields keep their previous meaning.
+    assert stats["received_total"] == 150
+    assert stats["drops_kernel_total"] == 2
+    assert stats["drops_interface_total"] == 5
+    assert stats["restarts"] == 4
+    assert stats["last_exit_code"] == 0
+
+    radios = {radio["interface"]: radio for radio in stats["radios"]}
+    assert radios["wlan1"] == {
+        "interface": "wlan1",
+        "last_channel": 6,
+        "hops_total": 12,
+        "drops_kernel_total": 2,
+        "drops_interface_total": 1,
+        "received_total": 100,
+        "restarts": 3,
+    }
+    assert radios["wlan2"]["last_channel"] == 36
+    assert radios["wlan2"]["drops_interface_total"] == 4
+    assert radios["wlan2"]["received_total"] == 50
+    assert radios["wlan2"]["restarts"] == 1
+    json.dumps(stats)
+
+
+def test_collect_health_capture_payload_includes_radios(monkeypatch, tmp_path):
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "capture-stats.json").write_text(
+        json.dumps(
+            {
+                "wlan1": {
+                    "received_total": 10,
+                    "drops_kernel_total": 1,
+                    "drops_interface_total": 0,
+                    "restarts": 0,
+                    "last_channel": 1,
+                    "hops_total": 5,
+                },
+                "wlan2": {
+                    "received_total": 20,
+                    "drops_kernel_total": 0,
+                    "drops_interface_total": 2,
+                    "restarts": 1,
+                    "last_channel": 11,
+                    "hops_total": 7,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    cfg = Config(state_dir=str(state), spool_dir=str(spool))
+    cfg.capture.interfaces = ["wlan1", "wlan2"]
+    cfg.channel = 6
+
+    monkeypatch.setattr(health, "_service_state", lambda unit: "active")
+    monkeypatch.setattr(health, "_monitor_state", lambda config: (True, 6))
+    monkeypatch.setattr(
+        health,
+        "_spool_state",
+        lambda config: {
+            "pcap_age_s": 0,
+            "backlog_pcaps": 0,
+            "last_processed_age_s": 0,
+            "spool_bytes": 0,
+        },
+    )
+
+    result = health.collect_health(cfg)
+    capture = result["health"]["capture"]
+    assert capture["received_total"] == 30
+    assert capture["drops_total"] == 3
+    radios = {radio["interface"]: radio for radio in capture["radios"]}
+    assert radios["wlan1"]["hops_total"] == 5
+    assert radios["wlan1"]["last_channel"] == 1
+    assert radios["wlan2"]["restarts"] == 1
+    assert radios["wlan2"]["drops_interface_total"] == 2
+    json.dumps(result)

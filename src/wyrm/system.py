@@ -166,6 +166,13 @@ def _hop_loop(config: Config, interface: str, stop: threading.Event, channels: l
             proc = run(["iw", "dev", interface, "set", "channel", str(channel)])
             if proc.returncode != 0:
                 print(f"wyrm: channel hop {interface} -> {channel} failed: {proc.stderr.strip()}")
+            else:
+                try:
+                    _record_capture_channel(config, interface, channel, hop=True)
+                except OSError as exc:
+                    print(
+                        f"wyrm: could not record hop stats for {interface}: {exc}"
+                    )
             stop.wait(interval)
 
 
@@ -204,37 +211,22 @@ def _capture_stats_path(config: Config) -> Path:
     return Path(config.state_dir) / "capture-stats.json"
 
 
-def _record_capture_stats(
-    config: Config,
-    interface: str,
-    exit_code: int | None,
-    parsed: dict,
-    *,
-    restarted: bool,
-) -> None:
-    """Append one capture run's libpcap counters to capture-stats.json."""
-    path = _capture_stats_path(config)
-    data: dict = {}
+# Capture threads and their per-radio hop threads share one stats file. The
+# hop loop updates it in place, so serialize read-modify-write in-process.
+_STATS_LOCK = threading.Lock()
+
+
+def _read_capture_stats(path: Path) -> dict:
+    if not path.exists():
+        return {}
     try:
-        if path.exists():
-            loaded = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                data = loaded
+        loaded = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        data = {}
-    entry = data.get(interface)
-    if not isinstance(entry, dict):
-        entry = {}
-    if restarted:
-        entry["restarts"] = int(entry.get("restarts", 0)) + 1
-    entry["last_exit_code"] = exit_code
-    entry["last_exit_at"] = now_iso()
-    for key in ("received", "drops_kernel", "drops_interface"):
-        value = parsed.get(key)
-        if value is not None:
-            entry[f"last_{key}"] = int(value)
-            entry[f"{key}_total"] = int(entry.get(f"{key}_total", 0)) + int(value)
-    data[interface] = entry
+        return {}
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def _write_capture_stats(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(
         dir=str(path.parent), prefix=".capture-stats.", suffix=".tmp"
@@ -257,6 +249,53 @@ def _record_capture_stats(
         raise
 
 
+def _record_capture_stats(
+    config: Config,
+    interface: str,
+    exit_code: int | None,
+    parsed: dict,
+    *,
+    restarted: bool,
+) -> None:
+    """Append one capture run's libpcap counters to capture-stats.json."""
+    path = _capture_stats_path(config)
+    with _STATS_LOCK:
+        data = _read_capture_stats(path)
+        entry = data.get(interface)
+        if not isinstance(entry, dict):
+            entry = {}
+        if restarted:
+            entry["restarts"] = int(entry.get("restarts", 0)) + 1
+        entry["last_exit_code"] = exit_code
+        entry["last_exit_at"] = now_iso()
+        for key in ("received", "drops_kernel", "drops_interface"):
+            value = parsed.get(key)
+            if value is not None:
+                entry[f"last_{key}"] = int(value)
+                entry[f"{key}_total"] = int(entry.get(f"{key}_total", 0)) + int(value)
+        data[interface] = entry
+        _write_capture_stats(path, data)
+
+
+def _record_capture_channel(
+    config: Config, interface: str, channel: int, *, hop: bool = False
+) -> None:
+    """Record a radio's last tuned channel, counting successful retunes."""
+    value = int(channel)
+    path = _capture_stats_path(config)
+    with _STATS_LOCK:
+        data = _read_capture_stats(path)
+        entry = data.get(interface)
+        if not isinstance(entry, dict):
+            entry = {}
+        entry["last_channel"] = value
+        if hop:
+            entry["hops_total"] = int(entry.get("hops_total", 0) or 0) + 1
+            entry["last_hop_at"] = now_iso()
+        data[interface] = entry
+        _write_capture_stats(path, data)
+
+
 def _tail(path: Path, limit: int = 65536) -> str:
     try:
         with path.open("r", encoding="utf-8", errors="replace") as fh:
@@ -274,6 +313,12 @@ def _capture_loop(config: Config, interface: str, stop: threading.Event) -> None
         if ensure_monitor(iface_config) != 0:
             stop.wait(5)
             continue
+        current_channel = _channel_from_iw_info(_iw_info(interface))
+        if current_channel is not None:
+            try:
+                _record_capture_channel(config, interface, current_channel)
+            except OSError as exc:
+                print(f"wyrm: could not record channel for {interface}: {exc}")
         cmd = capture_cmd(config, interface)
         print(f"wyrm: capture on {interface}: {' '.join(cmd)}", flush=True)
         stderr_path = Path(config.state_dir) / f"capture-{interface}.stderr"

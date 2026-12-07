@@ -145,6 +145,26 @@ def test_record_capture_stats_accumulates_and_is_private(tmp_path):
     assert mode & 0o077 == 0
 
 
+def test_record_capture_channel_counts_successful_hops(tmp_path):
+    cfg = Config(state_dir=str(tmp_path))
+    _record_capture_stats(
+        cfg, "wlan1", 0, {"received": 10, "drops_kernel": 0, "drops_interface": 0},
+        restarted=False,
+    )
+    system._record_capture_channel(cfg, "wlan1", 6)
+    system._record_capture_channel(cfg, "wlan1", 11, hop=True)
+    system._record_capture_channel(cfg, "wlan1", 1, hop=True)
+
+    import json
+
+    data = json.loads((tmp_path / "capture-stats.json").read_text())
+    wlan1 = data["wlan1"]
+    assert wlan1["last_channel"] == 1
+    assert wlan1["hops_total"] == 2
+    assert wlan1["last_hop_at"]
+    assert wlan1["received_total"] == 10
+
+
 def test_mirror_capture_cmd():
     cfg = Config(interface="wlan1")
     cfg.mirror.enabled = True

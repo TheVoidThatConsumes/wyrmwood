@@ -182,6 +182,12 @@ class DetectionConfig:
     baseline_min_observations: int = 30
     baseline_buckets: int = 6
     baseline_max_entries: int = 50000
+    # A frame heard by two monitor radios yields one alert per radio. The
+    # watchdog suppresses the duplicate when the same alert arrives from a
+    # different interface within this many seconds of the alert's event time.
+    # Zero disables the cross-radio layer; same-interface repeats are owned by
+    # the detector and are never suppressed here.
+    cross_radio_dedupe_seconds: float = 2.0
 
 
 @dataclass
@@ -709,6 +715,11 @@ class Config:
         check(
             _is_int(det.baseline_max_entries) and det.baseline_max_entries >= 1,
             "detection.baseline_max_entries must be a positive integer",
+        )
+        check(
+            _is_number(det.cross_radio_dedupe_seconds)
+            and 0 <= det.cross_radio_dedupe_seconds <= 60,
+            "detection.cross_radio_dedupe_seconds must be 0..60",
         )
 
         rf = self.rf

@@ -3,24 +3,162 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 import time
+from collections import OrderedDict
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable, Iterable
 
 from .alerts import append_alerts
 from .config import Config
-from .detector import process_pcap_full
+from .detector import Alert, process_pcap_full
 from .devices import DeviceStore, build_device_events, device_store_path
 from .outbox import Outbox
 from .rf import process_pcap as process_rf_pcap
 from .sinks import emit
+from .system import capture_interfaces
 from .throttle import TypeThrottle
-from .util import now_iso
+from .util import mac_norm, now_iso
 
 LOG = logging.getLogger("wyrm.watchdog")
 
 _QUARANTINE_AFTER = 3
 # Corrupt-pcap failure counters, keyed by filename. Reset on success.
 _failures: dict[str, int] = {}
+
+# Recent alerts are kept for wall-clock minutes even though cross-radio
+# suppression only looks a couple of seconds back: a slow host may process a
+# backlog of pcaps long after their event timestamps.
+_RECENT_ALERT_RETENTION_SECONDS = 300.0
+_RECENT_ALERT_MAX_ENTRIES = 10000
+
+
+def _alert_epoch(alert: Alert) -> float | None:
+    """Parse an alert's own event timestamp to epoch seconds."""
+    for value in (alert.timestamp, alert.last_seen, alert.first_seen):
+        if not value:
+            continue
+        try:
+            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        try:
+            return parsed.timestamp()
+        except (OverflowError, OSError, ValueError):
+            continue
+    return None
+
+
+def _dedupe_key(alert: Alert) -> tuple:
+    return (
+        str(alert.type or "").upper(),
+        mac_norm(alert.src_mac) or "",
+        mac_norm(alert.bssid) or "",
+        alert.ssid or "",
+    )
+
+
+class CrossRadioDeduper:
+    """Process-wide recent-alert index for multi-radio capture.
+
+    The detector already suppresses repeats within one interface, so this
+    layer only drops an alert when the same key was admitted from a different
+    interface within the window. Every admitted alert refreshes the key, so
+    the newest event time is always the comparison point. Suppressed alerts
+    do not refresh it: the emitted copy stays canonical.
+    """
+
+    def __init__(self, clock: Callable[[], float] = time.time) -> None:
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._entries: OrderedDict[tuple, tuple[float, str, float]] = OrderedDict()
+        self.suppressed = 0
+
+    def reset(self) -> None:
+        with self._lock:
+            self._entries.clear()
+            self.suppressed = 0
+
+    def _prune(self, now: float) -> None:
+        cutoff = now - _RECENT_ALERT_RETENTION_SECONDS
+        while self._entries:
+            _, (_, _, stored_at) = next(iter(self._entries.items()))
+            if stored_at >= cutoff:
+                break
+            self._entries.popitem(last=False)
+        while len(self._entries) > _RECENT_ALERT_MAX_ENTRIES:
+            self._entries.popitem(last=False)
+
+    def filter(
+        self,
+        alerts: Iterable[Alert],
+        interface: str,
+        window_seconds: float,
+    ) -> tuple[list[Alert], int]:
+        """Return admitted alerts and the number suppressed by this call."""
+        items = list(alerts)
+        try:
+            window = float(window_seconds)
+        except (TypeError, ValueError):
+            window = 0.0
+        if window <= 0 or not items:
+            return items, 0
+
+        kept: list[Alert] = []
+        dropped = 0
+        for alert in items:
+            key = _dedupe_key(alert)
+            now = self._clock()
+            event_ts = _alert_epoch(alert)
+            if event_ts is None:
+                event_ts = now
+            with self._lock:
+                self._prune(now)
+                previous = self._entries.get(key)
+                if previous is not None:
+                    previous_ts, previous_interface, _ = previous
+                    if (
+                        previous_interface != interface
+                        and abs(event_ts - previous_ts) <= window
+                    ):
+                        self.suppressed += 1
+                        dropped += 1
+                        continue
+                    self._entries[key] = (event_ts, interface, now)
+                    self._entries.move_to_end(key)
+                else:
+                    self._entries[key] = (event_ts, interface, now)
+            kept.append(alert)
+        return kept, dropped
+
+
+_cross_radio_deduper = CrossRadioDeduper()
+
+
+def reset_cross_radio_dedupe() -> None:
+    """Clear the process-wide cross-radio alert index."""
+    _cross_radio_deduper.reset()
+
+
+def pcap_interface(config: Config, pcap: Path) -> str:
+    """Capture interface for a spool pcap.
+
+    The capture supervisor names files ``<interface>-live-<stamp>.pcap``.
+    Configured interfaces are matched first; otherwise the prefix before the
+    ``-live-`` marker is used. Captures from another producer fall back to the
+    primary interface.
+    """
+    name = pcap.name
+    for interface in capture_interfaces(config):
+        if name.startswith(f"{interface}-live-"):
+            return interface
+    head, marker, _ = name.partition("-live-")
+    if marker and head:
+        return head
+    return config.interface
 
 
 def _safe_mtime(path: Path) -> float:
@@ -75,7 +213,6 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
                 known_devices=known_devices,
                 state_dir=config.state_dir,
             )
-            alerts = result["alerts"]
             frames = result["frames"]
         except Exception as exc:  # corrupt/partial pcap: retry, then quarantine
             count = _failures.get(pcap.name, 0) + 1
@@ -98,6 +235,16 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
                 _failures.pop(pcap.name, None)
             continue
         _failures.pop(pcap.name, None)
+
+        interface = pcap_interface(config, pcap)
+        # Two radios hear the same frame; keep one copy of the resulting alert.
+        # This runs before the per-type throttle so a duplicate never consumes
+        # a token that belongs to a genuine alert on its own interface.
+        alerts, cross_radio_deduped = _cross_radio_deduper.filter(
+            result["alerts"],
+            interface,
+            config.detection.cross_radio_dedupe_seconds,
+        )
 
         # Per-type rate/burst buckets keep any detection loop from flooding
         # the local JSONL and sinks (audit §2.2 component 6).
@@ -169,6 +316,8 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
                     "rf_queued": rf_queued,
                     "sinks": sink_results,
                     "pcap": pcap.name,
+                    "interface": interface,
+                    "cross_radio_deduped": cross_radio_deduped,
                 },
                 sort_keys=True,
             )
@@ -180,9 +329,11 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
         processed += 1
         total_alerts += written
         LOG.info(
-            "%s: %d alert(s) outbox=%d devices=%d rf=%d/%d sinks=%s",
+            "%s [%s]: %d alert(s) deduped=%d outbox=%d devices=%d rf=%d/%d sinks=%s",
             pcap.name,
+            interface,
             written,
+            cross_radio_deduped,
             queued,
             device_queued,
             len(rf_events),

@@ -78,15 +78,22 @@ def _spool_state(config: Config) -> dict:
     }
 
 
+def _stat_int(entry: dict, key: str) -> int:
+    try:
+        return int(entry.get(key, 0) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def _capture_stats(config: Config) -> dict:
-    """Aggregated libpcap counters recorded by the capture supervisor."""
+    """Aggregate libpcap counters and build the per-radio SLA list."""
     path = Path(config.state_dir) / "capture-stats.json"
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {}
+        data = {}
     if not isinstance(data, dict):
-        return {}
+        data = {}
     totals = {
         "drops_kernel_total": 0,
         "drops_interface_total": 0,
@@ -104,16 +111,36 @@ def _capture_stats(config: Config) -> dict:
             "received_total",
             "restarts",
         ):
-            try:
-                totals[key] += int(entry.get(key, 0) or 0)
-            except (TypeError, ValueError):
-                continue
+            totals[key] += _stat_int(entry, key)
         if entry.get("last_exit_at"):
             if totals["last_exit_at"] is None or str(entry["last_exit_at"]) > str(
                 totals["last_exit_at"]
             ):
                 totals["last_exit_at"] = entry.get("last_exit_at")
                 totals["last_exit_code"] = entry.get("last_exit_code")
+
+    radios = []
+    for iface in capture_interfaces(config):
+        entry = data.get(iface)
+        if not isinstance(entry, dict):
+            entry = {}
+        raw_channel = entry.get("last_channel")
+        try:
+            last_channel = int(raw_channel) if raw_channel is not None else None
+        except (TypeError, ValueError):
+            last_channel = None
+        radios.append(
+            {
+                "interface": iface,
+                "last_channel": last_channel,
+                "hops_total": _stat_int(entry, "hops_total"),
+                "drops_kernel_total": _stat_int(entry, "drops_kernel_total"),
+                "drops_interface_total": _stat_int(entry, "drops_interface_total"),
+                "received_total": _stat_int(entry, "received_total"),
+                "restarts": _stat_int(entry, "restarts"),
+            }
+        )
+    totals["radios"] = radios
     return totals
 
 
@@ -379,6 +406,7 @@ def collect_health(config: Config) -> dict:
             "seen_total": loss["seen_total"],
             "drop_pct": loss["drop_pct"],
             "coverage": coverage,
+            "radios": capture_stats.get("radios", []),
             "restarts": capture_stats.get("restarts", 0),
             "last_exit_code": capture_stats.get("last_exit_code"),
             "last_exit_at": capture_stats.get("last_exit_at"),

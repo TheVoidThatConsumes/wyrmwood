@@ -3,14 +3,20 @@ from __future__ import annotations
 import json
 import os
 import time
+from pathlib import Path
 
 from scapy.all import Dot11, Dot11Deauth, RadioTap, wrpcap
 
 from wyrm.config import Config
-from wyrm.watchdog import process_once
+from wyrm.watchdog import (
+    pcap_interface,
+    process_once,
+    reset_cross_radio_dedupe,
+)
 
 AP = "bb:bb:bb:bb:bb:bb"
 STA = "aa:aa:aa:aa:aa:aa"
+OTHER_STA = "dd:dd:dd:dd:dd:dd"
 
 
 def make_pcap(path):
@@ -24,6 +30,44 @@ def make_pcap(path):
         pkt.time = 1000 + i
         packets.append(pkt)
     wrpcap(str(path), packets)
+
+
+def make_pcap_at(path, times, *, src=STA, ap=AP):
+    packets = []
+    for packet_time in times:
+        pkt = (
+            RadioTap()
+            / Dot11(type=0, subtype=12, addr1="cc:cc:cc:cc:cc:cc", addr2=src, addr3=ap)
+            / Dot11Deauth(reason=7)
+        )
+        pkt.time = packet_time
+        packets.append(pkt)
+    wrpcap(str(path), packets)
+
+
+def _stamp(path, age_seconds):
+    stamp = time.time() - age_seconds
+    os.utime(path, (stamp, stamp))
+
+
+def radio_config(tmp_path, interfaces):
+    cfg = Config(
+        spool_dir=str(tmp_path / "spool"),
+        alert_file=str(tmp_path / "alerts.jsonl"),
+        state_dir=str(tmp_path / "state"),
+    )
+    cfg.capture.interfaces = interfaces
+    cfg.detection.deauth_threshold = 3
+    cfg.detection.window_seconds = 10
+    return cfg
+
+
+def read_alerts(path):
+    return [
+        json.loads(line)
+        for line in Path(path).read_text().splitlines()
+        if line.strip()
+    ]
 
 
 def test_process_once_writes_alerts_and_marker(tmp_path):
@@ -108,3 +152,134 @@ def test_corrupt_pcap_is_quarantined_after_retries(tmp_path):
     # A subsequent pass must not keep hammering the quarantined file.
     processed, alerts = process_once(cfg, force=True)
     assert processed == 0
+
+
+def test_pcap_interface_follows_capture_naming(tmp_path):
+    cfg = Config(interface="wlan9")
+    cfg.capture.interfaces = ["wlan1", "wlan2"]
+
+    assert pcap_interface(cfg, Path("wlan2-live-20261207-120000.pcap")) == "wlan2"
+    assert pcap_interface(cfg, Path("wlan7-live-20261207-120000.pcap")) == "wlan7"
+    assert pcap_interface(cfg, Path("live-1.pcap")) == "wlan9"
+    assert pcap_interface(cfg, Path("manual.cap")) == "wlan9"
+
+
+def test_cross_radio_duplicate_suppressed_within_window(tmp_path):
+    reset_cross_radio_dedupe()
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    first = spool / "wlan1-live-20261207-120000.pcap"
+    second = spool / "wlan2-live-20261207-120000.pcap"
+    make_pcap_at(first, [1000, 1001, 1002])
+    make_pcap_at(second, [1001, 1002, 1003])
+    _stamp(first, 20)
+    _stamp(second, 10)
+
+    cfg = radio_config(tmp_path, ["wlan1", "wlan2"])
+    processed, alerts = process_once(cfg, force=True)
+
+    assert (processed, alerts) == (2, 1)
+    first_done = json.loads((first.with_name(first.name + ".done")).read_text())
+    second_done = json.loads((second.with_name(second.name + ".done")).read_text())
+    assert first_done["interface"] == "wlan1"
+    assert first_done["cross_radio_deduped"] == 0
+    assert second_done["interface"] == "wlan2"
+    assert second_done["cross_radio_deduped"] == 1
+
+
+def test_cross_radio_dedupe_survives_sequential_passes(tmp_path):
+    reset_cross_radio_dedupe()
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    first = spool / "wlan1-live-20261207-120000.pcap"
+    make_pcap_at(first, [1000, 1001, 1002])
+    cfg = radio_config(tmp_path, ["wlan1", "wlan2"])
+
+    assert process_once(cfg, force=True) == (1, 1)
+
+    second = spool / "wlan2-live-20261207-120100.pcap"
+    make_pcap_at(second, [1002, 1003, 1004])
+    processed, alerts = process_once(cfg, force=True)
+
+    assert (processed, alerts) == (1, 0)
+    second_done = json.loads((second.with_name(second.name + ".done")).read_text())
+    assert second_done["cross_radio_deduped"] == 1
+
+
+def test_cross_radio_duplicate_outside_window_is_emitted(tmp_path):
+    reset_cross_radio_dedupe()
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    first = spool / "wlan1-live-20261207-120000.pcap"
+    second = spool / "wlan2-live-20261207-120000.pcap"
+    make_pcap_at(first, [1000, 1001, 1002])
+    make_pcap_at(second, [1006, 1007, 1008])
+    _stamp(first, 20)
+    _stamp(second, 10)
+
+    cfg = radio_config(tmp_path, ["wlan1", "wlan2"])
+    processed, alerts = process_once(cfg, force=True)
+
+    assert (processed, alerts) == (2, 2)
+    second_done = json.loads((second.with_name(second.name + ".done")).read_text())
+    assert second_done["cross_radio_deduped"] == 0
+    assert len(read_alerts(cfg.alert_file)) == 2
+
+
+def test_same_interface_repeats_are_not_cross_radio_deduped(tmp_path):
+    reset_cross_radio_dedupe()
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    first = spool / "wlan1-live-20261207-120000.pcap"
+    second = spool / "wlan1-live-20261207-120100.pcap"
+    make_pcap_at(first, [1000, 1001, 1002])
+    make_pcap_at(second, [1001, 1002, 1003])
+    _stamp(first, 20)
+    _stamp(second, 10)
+
+    cfg = radio_config(tmp_path, ["wlan1", "wlan2"])
+    processed, alerts = process_once(cfg, force=True)
+
+    assert (processed, alerts) == (2, 2)
+    second_done = json.loads((second.with_name(second.name + ".done")).read_text())
+    assert second_done["interface"] == "wlan1"
+    assert second_done["cross_radio_deduped"] == 0
+
+
+def test_cross_radio_distinct_alerts_are_not_deduped(tmp_path):
+    reset_cross_radio_dedupe()
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    first = spool / "wlan1-live-20261207-120000.pcap"
+    second = spool / "wlan2-live-20261207-120000.pcap"
+    make_pcap_at(first, [1000, 1001, 1002])
+    make_pcap_at(second, [1001, 1002, 1003], src=OTHER_STA)
+    _stamp(first, 20)
+    _stamp(second, 10)
+
+    cfg = radio_config(tmp_path, ["wlan1", "wlan2"])
+    processed, alerts = process_once(cfg, force=True)
+
+    assert (processed, alerts) == (2, 2)
+    second_done = json.loads((second.with_name(second.name + ".done")).read_text())
+    assert second_done["cross_radio_deduped"] == 0
+
+
+def test_cross_radio_dedupe_disabled_emits_every_copy(tmp_path):
+    reset_cross_radio_dedupe()
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    first = spool / "wlan1-live-20261207-120000.pcap"
+    second = spool / "wlan2-live-20261207-120000.pcap"
+    make_pcap_at(first, [1000, 1001, 1002])
+    make_pcap_at(second, [1001, 1002, 1003])
+    _stamp(first, 20)
+    _stamp(second, 10)
+
+    cfg = radio_config(tmp_path, ["wlan1", "wlan2"])
+    cfg.detection.cross_radio_dedupe_seconds = 0.0
+    processed, alerts = process_once(cfg, force=True)
+
+    assert (processed, alerts) == (2, 2)
+    second_done = json.loads((second.with_name(second.name + ".done")).read_text())
+    assert second_done["cross_radio_deduped"] == 0

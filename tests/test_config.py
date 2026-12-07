@@ -62,7 +62,23 @@ def test_defaults_are_sane():
     cfg = Config()
     assert isinstance(cfg.detection, DetectionConfig)
     assert cfg.detection.window_seconds == 10
+    assert cfg.detection.cross_radio_dedupe_seconds == 2.0
     assert cfg.capture.rotate_seconds == 300
+
+
+def test_cross_radio_dedupe_seconds_roundtrip_and_validation(tmp_path):
+    path = tmp_path / "config.json"
+    cfg = Config()
+    cfg.detection.cross_radio_dedupe_seconds = 0.0
+    cfg.save(path)
+    assert Config.load(path).detection.cross_radio_dedupe_seconds == 0.0
+
+    cfg.detection.cross_radio_dedupe_seconds = 61
+    with pytest.raises(ValueError, match="cross_radio_dedupe_seconds"):
+        cfg.validate()
+    cfg.detection.cross_radio_dedupe_seconds = -1
+    with pytest.raises(ValueError, match="cross_radio_dedupe_seconds"):
+        cfg.validate()
 
 
 def test_outputs_and_capture_options_parse():

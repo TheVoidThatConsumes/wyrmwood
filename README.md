@@ -351,7 +351,8 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "baseline_threshold_z": 4.0,
     "baseline_min_observations": 30,
     "baseline_buckets": 6,
-    "baseline_max_entries": 50000
+    "baseline_max_entries": 50000,
+    "cross_radio_dedupe_seconds": 2.0
   },
   "rf": {
     "enabled": false,
@@ -472,7 +473,11 @@ Capture-loss telemetry: every capture run's libpcap counters (packets
 captured, dropped by kernel, dropped by interface, restarts) are appended to
 `/var/lib/wyrm/state/capture-stats.json` (0600) and surfaced in
 `wyrm health status` under `data.health.capture`. The watchdog sidecars also
-record per-pcap frame counts, exposed as `frames_processed_1h`.
+record per-pcap frame counts, exposed as `frames_processed_1h`. Per-radio
+entries (`data.health.capture.radios`: interface, last channel, hop count,
+drops, restarts) make multi-adapter coverage measurable, and alerts for frames
+heard by more than one radio are deduped across interfaces
+(`detection.cross_radio_dedupe_seconds`, default 2 s; 0 disables).
 
 After editing, restart:
 
