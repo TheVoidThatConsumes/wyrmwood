@@ -17,6 +17,9 @@ from pathlib import Path
 from .config import Config
 
 DEVICES_SCHEMA_VERSION = 1
+# Identified devices refresh their SIEM enrichment snapshot at most this
+# often; material changes (including vendor) still ship immediately.
+DEVICE_REFRESH_HOURS = 6.0
 
 
 def device_store_path(config: Config) -> Path:
@@ -53,6 +56,7 @@ class DeviceStore:
                 "kind": entry.get("kind") or "ap",
                 "first_seen": entry.get("first_seen"),
                 "last_seen": entry.get("last_seen"),
+                "last_emitted_at": entry.get("last_emitted_at"),
                 "beacon_fingerprint": entry.get("beacon_fingerprint"),
                 "rsn_digest": entry.get("rsn_digest"),
                 "signal_mean_dbm": entry.get("signal_mean_dbm"),
@@ -129,6 +133,38 @@ class DeviceStore:
         volatile telemetry that does not count as an inventory change)."""
         return self._dirty
 
+    def refresh_due(
+        self,
+        observed: set[str],
+        now: str,
+        *,
+        hours: float = DEVICE_REFRESH_HOURS,
+    ) -> set[str]:
+        """Observed, identified devices whose enrichment snapshot is stale."""
+        parsed = datetime.fromisoformat(now.replace("Z", "+00:00"))
+        cutoff = (parsed - timedelta(hours=hours)).isoformat().replace(
+            "+00:00", "Z"
+        )
+        due: set[str] = set()
+        for mac in observed:
+            if _is_locally_administered(mac):
+                continue
+            entry = self.devices.get(mac)
+            if entry is None:
+                continue
+            last = entry.get("last_emitted_at")
+            if not last or str(last) < cutoff:
+                due.add(mac)
+        return due
+
+    def mark_emitted(self, macs: set[str], now: str) -> None:
+        """Record that these devices' snapshots were handed to the outbox."""
+        for mac in macs:
+            entry = self.devices.get(mac)
+            if entry is not None:
+                entry["last_emitted_at"] = now
+        self._dirty = True
+
     def prune(self, max_age_days: int, max_devices: int) -> int:
         """Drop devices unseen for max_age_days, then cap the store size."""
         cutoff = (
@@ -164,6 +200,7 @@ class DeviceStore:
                     "kind": entry["kind"],
                     "first_seen": entry["first_seen"],
                     "last_seen": entry["last_seen"],
+                    "last_emitted_at": entry.get("last_emitted_at"),
                     "beacon_fingerprint": entry.get("beacon_fingerprint"),
                     "rsn_digest": entry.get("rsn_digest"),
                     "signal_mean_dbm": entry.get("signal_mean_dbm"),
@@ -196,7 +233,15 @@ class DeviceStore:
             raise
 
     def stats(self) -> dict:
-        return {"devices": len(self.devices), "path": str(self.path)}
+        randomized = sum(
+            1 for mac in self.devices if _is_locally_administered(mac)
+        )
+        return {
+            "devices": len(self.devices),
+            "identified": len(self.devices) - randomized,
+            "randomized": randomized,
+            "path": str(self.path),
+        }
 
 
 def prune_device_store(

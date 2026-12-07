@@ -321,3 +321,45 @@ def test_device_store_treats_vendor_enrichment_as_material(tmp_path):
     )
     assert changed == {"aa:aa:aa:aa:aa:aa"}
     assert store.devices["aa:aa:aa:aa:aa:aa"]["vendor"] == "Example Networks"
+
+
+def test_refresh_due_and_mark_emitted(tmp_path):
+    path = tmp_path / "state" / "devices.json"
+    store = DeviceStore(path)
+    now = "2026-12-07T12:00:00Z"
+    store.merge(
+        {
+            "00:11:22:33:44:55": {"ssids": {"A"}, "channels": {1}, "pmf": None, "kind": "ap"},
+            "fe:aa:bb:cc:dd:ee": {"ssids": {"B"}, "channels": {6}, "pmf": None, "kind": "device"},
+        },
+        now,
+    )
+    # Never emitted -> due, but randomized MACs are never due.
+    due = store.refresh_due({"00:11:22:33:44:55", "fe:aa:bb:cc:dd:ee"}, now)
+    assert due == {"00:11:22:33:44:55"}
+    store.mark_emitted({"00:11:22:33:44:55"}, now)
+    assert store.refresh_due({"00:11:22:33:44:55"}, now) == set()
+    assert store.refresh_due({"00:11:22:33:44:55"}, "2026-12-07T18:00:01Z") == {
+        "00:11:22:33:44:55"
+    }
+    store.save()
+    reloaded = DeviceStore(path)
+    assert reloaded.devices["00:11:22:33:44:55"]["last_emitted_at"] == now
+
+
+def test_stats_split_identified_and_randomized(tmp_path):
+    path = tmp_path / "state" / "devices.json"
+    store = DeviceStore(path)
+    now = "2026-12-07T12:00:00Z"
+    store.merge(
+        {
+            "00:11:22:33:44:55": {"ssids": {"A"}, "channels": {1}, "pmf": None, "kind": "ap"},
+            "fe:aa:bb:cc:dd:ee": {"ssids": set(), "channels": {1}, "pmf": None, "kind": "device"},
+            "02:00:00:00:00:01": {"ssids": set(), "channels": {1}, "pmf": None, "kind": "device"},
+        },
+        now,
+    )
+    stats = store.stats()
+    assert stats["devices"] == 3
+    assert stats["identified"] == 1
+    assert stats["randomized"] == 2

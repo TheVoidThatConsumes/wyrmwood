@@ -200,6 +200,25 @@ def _device_stats(config: Config) -> int:
         return 0
 
 
+def _device_counts(config: Config) -> dict:
+    """Aggregate device counts for the health heartbeat.
+
+    Randomized (locally administered) MACs stay local and are exposed only
+    as counts here, never as per-MAC SIEM entities.
+    """
+    from .devices import DeviceStore, device_store_path
+
+    try:
+        stats = DeviceStore(device_store_path(config)).stats()
+    except (OSError, ValueError):
+        return {"tracked": 0, "identified": 0, "randomized": 0}
+    return {
+        "tracked": stats["devices"],
+        "identified": stats["identified"],
+        "randomized": stats["randomized"],
+    }
+
+
 def _vpn_suricata_state(config: Config) -> dict:
     """VPN-concentrator L7 attachment: the tunnel interface Suricata watches."""
     iface = config.vpn.suricata_interface
@@ -371,6 +390,7 @@ def collect_health(config: Config) -> dict:
             "frames_processed_1h": done_stats["frames_processed_1h"],
             "pcap_files_processed_1h": done_stats["pcap_files_processed_1h"],
             "devices_tracked": _device_stats(config),
+            "devices": _device_counts(config),
         },
         "vpn": vpn_state,
         "vpn_suricata": vpn_suricata,

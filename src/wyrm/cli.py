@@ -2003,6 +2003,12 @@ def cmd_devices(args) -> int:
             queued = outbox.enqueue_events(events, config)
         finally:
             outbox.close()
+        if events:
+            store = DeviceStore(device_store_path(config))
+            store.mark_emitted(
+                {event["entities"]["mac"] for event in events}, now_iso()
+            )
+            store.save()
         print(json.dumps({"devices": len(events), "queued": queued},
                          sort_keys=True))
         return 0

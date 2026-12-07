@@ -106,12 +106,15 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
         device_events: list[dict] = []
         if store is not None:
             try:
-                changed_macs = store.merge(result["devices"], now_iso())
+                now = now_iso()
+                changed_macs = store.merge(result["devices"], now)
+                targets = set(changed_macs)
+                if config.outputs.ocelli_url:
+                    targets |= store.refresh_due(set(result["devices"]), now)
                 if store.dirty:
                     store.save()
-                if changed_macs and config.outputs.ocelli_url:
-                    device_events = build_device_events(
-                        config, macs=changed_macs)
+                if targets and config.outputs.ocelli_url:
+                    device_events = build_device_events(config, macs=targets)
             except Exception:
                 LOG.exception("device store update failed for %s", pcap.name)
 
@@ -140,6 +143,17 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
                 # delivery record is not. A retry will re-use the same stable ids.
                 LOG.exception("outbox enqueue failed for %s: %s", pcap.name, exc)
                 continue
+            if store is not None and device_events:
+                try:
+                    store.mark_emitted(
+                        {event["entities"]["mac"] for event in device_events},
+                        now_iso(),
+                    )
+                    store.save()
+                except Exception:
+                    LOG.exception(
+                        "device emission bookkeeping failed for %s", pcap.name
+                    )
         payload = (
             json.dumps(
                 {

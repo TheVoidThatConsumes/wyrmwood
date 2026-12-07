@@ -523,10 +523,15 @@ Wyrm ──POST /ingest──▶ Ocelli ──/api/search + /stream──▶ Gos
   is down, local alerts still work.
 - **Device inventory:** when Ocelli is configured, changed Wi-Fi observations
   are also sent as `source: wyrm-devices`, `event_type: inventory` events (one
-  per device, including APs and clients). The event carries `entities.mac`
-  and, for APs, `entities.bssid`, so Ocelli can pivot from a wireless alert to
-  the observed device timeline. Inventory events are sent only when the
-  persistent device store changes, not as a periodic flood.
+  per identified device, including APs and clients). The event carries
+  `entities.mac` and, for APs, `entities.bssid`, so Ocelli can pivot from a
+  wireless alert to the observed device timeline. Privacy-randomized (locally
+  administered) MACs stay in the local device store and never reach the SIEM
+  per-MAC; the health heartbeat exposes only aggregate counts
+  (`data.health.devices`: tracked/identified/randomized). Identified devices
+  refresh their enrichment snapshot at most every 6 hours, while material
+  changes (including vendor enrichment) ship immediately. Inventory events are
+  sent only on change or refresh, not as a periodic flood.
 - **Gossamer Web:** not an API. It is the dashboard asset package Ocelli
   serves. Wyrm should not talk to it directly.
 - **Reference UI decision (confirmed by the Ocelli maintainers):** Ocelli /
