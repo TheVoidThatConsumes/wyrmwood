@@ -1039,10 +1039,6 @@ class Detector:
                     bssid, {"ssids": set(), "channels": set(), "pmf": None, "kind": "ap"}
                 )
                 entry["signal_mean_dbm"] = int(round(sum(samples) / len(samples)))
-        for bssid in list(summary):
-            vendor = self._oui.vendor_of(bssid)
-            if vendor:
-                summary[bssid]["vendor"] = vendor
         for mac, mac_counters in self._dev_counters.items():
             if mac and mac != "unknown":
                 entry = summary.get(mac)
@@ -1052,6 +1048,11 @@ class Detector:
                         {"ssids": set(), "channels": set(), "pmf": None, "kind": "device"},
                     )
                 entry["counters"] = dict(mac_counters)
+        # Enrich every entry after client-only counters have been merged.
+        for mac in list(summary):
+            vendor = self._oui.vendor_of(mac)
+            if vendor:
+                summary[mac]["vendor"] = vendor
         return summary
 
     def feed(self, pkt, frame_no: int) -> list[Alert]:

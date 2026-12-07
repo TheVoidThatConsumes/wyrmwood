@@ -303,3 +303,21 @@ def test_merge_returns_only_materially_changed_macs(tmp_path):
         "2026-12-03T14:01:00Z",
     )
     assert second == {"00:11:22:33:44:55", "00:66:55:44:33:22"}
+
+
+def test_device_store_treats_vendor_enrichment_as_material(tmp_path):
+    path = tmp_path / "state" / "devices.json"
+    store = DeviceStore(path)
+    store.merge(
+        {"aa:aa:aa:aa:aa:aa": {"ssids": {"A"}, "channels": {1},
+                               "pmf": None, "kind": "ap"}},
+        "2026-12-03T14:00:00Z",
+    )
+    changed = store.merge(
+        {"aa:aa:aa:aa:aa:aa": {"ssids": {"A"}, "channels": {1},
+                               "pmf": None, "kind": "ap",
+                               "vendor": "Example Networks"}},
+        "2026-12-03T14:01:00Z",
+    )
+    assert changed == {"aa:aa:aa:aa:aa:aa"}
+    assert store.devices["aa:aa:aa:aa:aa:aa"]["vendor"] == "Example Networks"

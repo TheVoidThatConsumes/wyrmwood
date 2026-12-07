@@ -93,7 +93,7 @@ class DeviceStore:
             before_kind = entry.get("kind")
             before_fields = {
                 field: entry.get(field)
-                for field in ("beacon_fingerprint", "rsn_digest")
+                for field in ("beacon_fingerprint", "rsn_digest", "vendor")
             }
             entry["ssids"].update(str(s) for s in (obs.get("ssids") or []) if s)
             entry["channels"].update(int(c) for c in (obs.get("channels") or []))
