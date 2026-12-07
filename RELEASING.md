@@ -71,6 +71,40 @@ openssl pkeyutl -verify -rawin -pubin \
 sha256sum -c SHA256SUMS
 ```
 
+## Container image attestation
+
+The container image is bound to its source commit and SBOMs by a signed JSON
+attestation. It uses the same offline Ed25519 release key via OpenSSL; there is
+no cosign dependency.
+
+```bash
+# after the 0.3.0 SBOMs exist (scripts/sbom.py)
+docker build -t wyrmwood:0.3.0 .
+python3 scripts/container-attestation.py \
+  --image wyrmwood:0.3.0 \
+  --spdx dist/wyrmwood-0.3.0.spdx.json \
+  --cyclonedx dist/wyrmwood-0.3.0.cdx.json \
+  --output dist/wyrmwood-0.3.0-image-attestation.json \
+  --sign-key /mnt/lexar-offline/wyrm-secrets/wyrm-release-ed25519.pem \
+  --pass-file /mnt/lexar-offline/wyrm-secrets/passphrase \
+  --public-key /mnt/lexar-offline/wyrm-secrets/wyrm-release-ed25519.pub
+```
+
+The output records the image ID, `docker save` tarball SHA-256, source commit
+and dirty state, Dockerfile hash, SPDX/CycloneDX hashes, base image and signing
+metadata. `--sign-key` is required for a releasable artifact; without it the
+document is written with `"status": "unsigned"` and must not be published.
+
+```bash
+python3 scripts/container-attestation.py --verify \
+  --attestation dist/wyrmwood-0.3.0-image-attestation.json \
+  --signature dist/wyrmwood-0.3.0-image-attestation.json.sig \
+  --public-key wyrm-release-ed25519.pub
+```
+
+The release manifest includes the attestation JSON when it is present. A signed
+attestation is only valid for the exact image tarball digest it records.
+
 ## Publishing and deploying
 
 ```bash

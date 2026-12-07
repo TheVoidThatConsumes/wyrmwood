@@ -162,7 +162,8 @@ rm -f "$DIST/SHA256SUMS" "$DIST/SHA256SUMS.minisig" \
     "wyrmwood-$VERSION.tar.gz" \
     "wyrmwood_${VERSION}_all.deb" \
     "wyrm-${VERSION}-py3-none-any.whl" \
-    "wyrm-${VERSION}.tar.gz"; do
+    "wyrm-${VERSION}.tar.gz" \
+    "wyrmwood-$VERSION-image-attestation.json"; do
     [ -f "$file" ] && files+=("$file")
   done
   if [ "${#files[@]}" -gt 0 ]; then
