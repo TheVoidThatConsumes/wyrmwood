@@ -722,6 +722,23 @@ endpoint name resolves to the sensor and the client can route to it. The
 default deployment is same-LAN; cross-network native VPN is out of scope and
 not implemented as a relay.
 
+**Issue a client profile locally — never print the PSK.**
+
+```bash
+sudo wyrm vpn profile issue --name tablet --kind ikev2-psk
+# prints id, endpoint, revision, expiry and a 0600 one-time artifact path
+sudo wyrm vpn profile list
+sudo wyrm vpn profile revoke --id <id>
+```
+
+`--kind ikev2-psk` writes an Apple IKEv2 `.mobileconfig`
+(iOS/iPadOS/macOS); `--kind wireguard` writes a WireGuard config for an
+existing peer. The artifact contains the secret and is mode `0600`; it is
+never printed, and the metadata carries only the endpoint, revision and
+expiry. The stable `vpn.endpoint_name` is required — the command refuses to
+issue an IP-pinned profile. Local API/Ocelli delivery is the next gate item;
+this is the local issuance path.
+
 `--username <name>` switches to EAP with a
 self-signed server certificate instead of a PSK. `--pq` opts into the
 `aes256-sha256-x25519-ke1_mlkem768` hybrid proposal (RFC 9370; strongSwan

@@ -1,0 +1,150 @@
+from __future__ import annotations
+
+import plistlib
+import stat
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from wyrm import profiles
+from wyrm.profiles import (
+    ProfileError,
+    ProfileStore,
+    ikev2_psk_mobileconfig,
+)
+
+
+def test_issue_consume_is_one_time_and_secret_free(tmp_path):
+    store = ProfileStore(tmp_path / "profiles")
+    profile = store.issue(
+        name="tablet",
+        kind="ikev2-psk",
+        endpoint="sensor.lan",
+        payload=b"secret payload",
+        ttl_seconds=3600,
+    )
+    listed = store.list()
+    assert listed[0]["id"] == profile.id
+    assert "payload" not in listed[0]
+    assert "secret" not in str(listed)
+    artifact = store.artifact_path(profile.id)
+    assert stat.S_IMODE(artifact.stat().st_mode) == 0o600
+    assert store.consume(profile.id) == b"secret payload"
+    with pytest.raises(ProfileError):
+        store.consume(profile.id)
+    assert not artifact.exists()
+
+
+def test_revoke_removes_artifact_and_blocks_download(tmp_path):
+    store = ProfileStore(tmp_path / "profiles")
+    profile = store.issue(
+        name="tablet",
+        kind="ikev2-psk",
+        endpoint="sensor.lan",
+        payload=b"x",
+    )
+    store.revoke(profile.id)
+    assert not store.artifact_path(profile.id).exists()
+    with pytest.raises(ProfileError):
+        store.consume(profile.id)
+
+
+def test_expired_profile_cannot_be_consumed(tmp_path, monkeypatch):
+    store = ProfileStore(tmp_path / "profiles")
+    profile = store.issue(
+        name="tablet",
+        kind="ikev2-psk",
+        endpoint="sensor.lan",
+        payload=b"x",
+        ttl_seconds=60,
+    )
+    future = datetime.now(timezone.utc) + timedelta(hours=2)
+    monkeypatch.setattr(profiles, "_now", lambda: future)
+    with pytest.raises(ProfileError):
+        store.consume(profile.id)
+
+
+def test_ikev2_mobileconfig_contains_endpoint_and_psk():
+    payload = ikev2_psk_mobileconfig(
+        endpoint="sensor.lan", psk="test-psk", name="tablet"
+    )
+    parsed = plistlib.loads(payload)
+    assert parsed["PayloadType"] == "Configuration"
+    content = parsed["PayloadContent"][0]
+    assert content["VPNType"] == "IKEv2"
+    assert content["IKEv2"]["RemoteAddress"] == "sensor.lan"
+    assert content["IKEv2"]["AuthenticationMethod"] == "SharedSecret"
+    assert content["IKEv2"]["SharedSecret"] == b"test-psk"
+
+
+def test_unknown_kind_and_empty_payload_rejected(tmp_path):
+    store = ProfileStore(tmp_path / "profiles")
+    with pytest.raises(ProfileError):
+        store.issue(
+            name="tablet", kind="bogus", endpoint="sensor.lan", payload=b"x"
+        )
+    with pytest.raises(ProfileError):
+        store.issue(
+            name="tablet", kind="ikev2-psk", endpoint="sensor.lan", payload=b""
+        )
+
+
+def test_cli_profile_issue_does_not_print_secret(tmp_path, monkeypatch, capsys):
+    import json
+    from types import SimpleNamespace
+
+    from wyrm import cli as cli_module
+    from wyrm.config import Config
+
+    path = tmp_path / "config.json"
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.vpn.endpoint_name = "sensor.lan"
+    cfg.vpn.provider = "strongswan"
+    cfg.save(path)
+    monkeypatch.setattr(cli_module, "is_root", lambda: True)
+    monkeypatch.setattr(
+        "wyrm.vpn.StrongSwanProvider._resolve_psk_secret",
+        lambda self: "TOP-SECRET-PSK",
+    )
+    rc = cli_module.cmd_vpn(
+        SimpleNamespace(
+            action="profile",
+            profile_action="issue",
+            config=str(path),
+            name="tablet",
+            kind="ikev2-psk",
+            ttl=3600,
+        )
+    )
+    assert rc == 0
+    output = capsys.readouterr().out
+    assert "TOP-SECRET-PSK" not in output
+    assert "sensor.lan" in output
+    store = tmp_path / "state" / "vpn-profiles"
+    assert (store / "profiles.json").is_file()
+    assert list(store.glob("*.profile"))
+
+
+def test_cli_profile_issue_refuses_ip_pinned_endpoint(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from wyrm import cli as cli_module
+    from wyrm.config import Config
+
+    path = tmp_path / "config.json"
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.vpn.provider = "strongswan"
+    cfg.save(path)
+    monkeypatch.setattr(cli_module, "is_root", lambda: True)
+    rc = cli_module.cmd_vpn(
+        SimpleNamespace(
+            action="profile",
+            profile_action="issue",
+            config=str(path),
+            name="tablet",
+            kind="ikev2-psk",
+            ttl=3600,
+        )
+    )
+    assert rc == 2
+    assert "vpn.endpoint_name" in capsys.readouterr().err
