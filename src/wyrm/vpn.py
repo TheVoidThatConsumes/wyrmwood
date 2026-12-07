@@ -1620,6 +1620,134 @@ def collect_vpn_health(config: Config) -> dict:
     }
 
 
+class VpnVerificationUnavailable(VpnError):
+    """Live VPN verification tooling is not available on this host."""
+
+
+def _strongswan_sa_count() -> int:
+    """Count installed child SAs, falling back to IKE ESTABLISHED lines."""
+    tools = []
+    if shutil.which("swanctl"):
+        tools.append(["swanctl", "--list-sas"])
+    if shutil.which("ipsec"):
+        tools.append(["ipsec", "status"])
+    if not tools:
+        raise VpnVerificationUnavailable("swanctl/ipsec not installed")
+    errors: list[str] = []
+    for command in tools:
+        try:
+            proc = _run(command)
+        except VpnError as exc:
+            errors.append(str(exc))
+            continue
+        text = proc.stdout or ""
+        installed = len(re.findall(r"state:\s*INSTALLED", text, re.IGNORECASE))
+        established = len(re.findall(r"\bESTABLISHED\b", text))
+        return installed if installed else established
+    raise VpnError(errors[0] if errors else "strongSwan probe failed")
+
+
+def verify_vpn_live(config: Config) -> dict:
+    """Probe live VPN state, metadata only.
+
+    Never returns peer keys, endpoints, allowed IPs, SA ids or credentials.
+    """
+    cfg = config.vpn
+    checked_at = _now_iso()
+    result = {
+        "state": "unknown",
+        "live_state": "unknown",
+        "provider": cfg.provider,
+        "peer_count": None,
+        "connected_peer_count": None,
+        "sa_count": None,
+        "checked_at": checked_at,
+        "error": None,
+    }
+    if not cfg.enabled:
+        result["error"] = "vpn disabled"
+        return result
+    if cfg.provider == "strongswan":
+        try:
+            count = _strongswan_sa_count()
+        except VpnVerificationUnavailable:
+            raise
+        except VpnError as exc:
+            raise VpnError(str(exc)) from exc
+        result["sa_count"] = count
+        result["state"] = "up" if count else "down"
+        result["live_state"] = result["state"]
+        return result
+
+    present, up = interface_state(cfg.interface)
+    if not present:
+        result["state"] = "down"
+        result["live_state"] = "down"
+        result["peer_count"] = 0
+        result["connected_peer_count"] = 0
+        result["error"] = "interface absent"
+        return result
+    if not up:
+        result["state"] = "down"
+        result["live_state"] = "down"
+        result["peer_count"] = 0
+        result["connected_peer_count"] = 0
+        result["error"] = "interface down"
+        return result
+    if not shutil.which("wg"):
+        raise VpnVerificationUnavailable("wg is not installed")
+    peers = read_wg_peers(cfg.interface)
+    now = int(time.time())
+    connected = 0
+    for live in peers.values():
+        handshake = int(live.get("latest_handshake", 0) or 0)
+        if handshake and now - handshake <= VPN_CONNECTED_WITHIN_SECONDS:
+            connected += 1
+    result["state"] = "up"
+    result["live_state"] = "up"
+    result["peer_count"] = len(peers)
+    result["connected_peer_count"] = connected
+    return result
+
+
+def write_vpn_live_state(config: Config, payload: dict) -> None:
+    """Write the root probe result for the unprivileged control API."""
+    _write_state_file(Path(config.state_dir) / "vpn-live.json", payload)
+
+
+def read_vpn_live_state(config: Config) -> dict | None:
+    """Read the latest root probe result, metadata only.
+
+    A missing or stale snapshot is returned as unknown so the UI cannot show a
+    stale green. The control API turns a missing snapshot into 501.
+    """
+    path = Path(config.state_dir) / "vpn-live.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    fields = (
+        "state", "live_state", "provider", "peer_count",
+        "connected_peer_count", "sa_count", "checked_at", "error",
+    )
+    result = {field: data.get(field) for field in fields}
+    checked = data.get("checked_at")
+    age = None
+    if isinstance(checked, str):
+        try:
+            when = datetime.fromisoformat(checked.replace("Z", "+00:00"))
+            age = (datetime.now(timezone.utc) - when).total_seconds()
+        except ValueError:
+            age = None
+    if age is None or age > 90:
+        result["state"] = "unknown"
+        result["live_state"] = "unknown"
+        result["error"] = "live verification stale"
+    return result
+
+
 def get_provider(config: Config) -> VpnProvider:
     """Return the selected VPN provider."""
     if config.vpn.provider == "strongswan":
@@ -1745,7 +1873,6 @@ def record_profile(
     data = {
         "kind": kind,
         "endpoint": endpoint,
-        "sha256": hashlib.sha256(content.encode("utf-8")).hexdigest(),
         "generated_at": _now_iso(),
         "mode": config.vpn.endpoint_mode,
     }

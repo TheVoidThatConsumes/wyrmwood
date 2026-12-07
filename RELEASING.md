@@ -124,7 +124,18 @@ gh release create v<version> \
   dist/SHA256SUMS dist/SHA256SUMS.sig dist/SHA256SUMS.mldsa.sig \
   --title "Wyrmwood <version>"
 
-sudo bash scripts/deploy-host.sh \
+End users update with the first-class command:
+
+```bash
+sudo wyrm update          # discovers, verifies and installs the newest release
+wyrm update --check       # check only, no root
+```
+
+The long form below is the operator/bootstrap path. It is not the user update
+command; `wyrm update` extracts and runs it from the signed tarball.
+
+```bash
+sudo bash packaging/deploy-host.sh \
   --release dist/wyrmwood-<version>.tar.gz \
   --verify-openssl packaging/wyrm-release-ed25519.pub
 ```

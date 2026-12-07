@@ -22,6 +22,8 @@ LEGACY_UNITS=0
 # here so a fresh install needs no post-install config commands.
 OCELLI_URL="${WYRM_OCELLI_URL:-}"
 OCELLI_TOKEN="${WYRM_OCELLI_TOKEN:-}"
+OCELLI_TOKEN_STDIN=0
+OCELLI_TOKEN_ARG=0
 OCELLI_HOST="${WYRM_OCELLI_HOST:-}"
 OCELLI_CA="${WYRM_OCELLI_CA:-}"
 SENSOR_ID="${WYRM_SENSOR_ID:-}"
@@ -36,17 +38,42 @@ while [ "$#" -gt 0 ]; do
     --skip-packages) SKIP_PACKAGES=1; shift ;;
     --legacy-units) LEGACY_UNITS=1; shift ;;
     --ocelli-url) OCELLI_URL="${2:?missing value}"; shift 2 ;;
-    --ocelli-token) OCELLI_TOKEN="${2:?missing value}"; shift 2 ;;
+    --ocelli-token) OCELLI_TOKEN="${2:?missing value}"; OCELLI_TOKEN_ARG=1; shift 2 ;;
+    --ocelli-token-stdin) OCELLI_TOKEN_STDIN=1; shift ;;
     --ocelli-host) OCELLI_HOST="${2:?missing value}"; shift 2 ;;
     --ocelli-ca) OCELLI_CA="${2:?missing value}"; shift 2 ;;
     --sensor-id) SENSOR_ID="${2:?missing value}"; shift 2 ;;
     -h|--help)
-      echo "usage: sudo $0 [--interface wlan1] [--channel 6] [--allow-default-interface] [--with-live-test] [--with-ikev2] [--skip-packages] [--legacy-units] [--ocelli-url URL] [--ocelli-token TOKEN] [--ocelli-host HOST] [--ocelli-ca CA] [--sensor-id NAME]"
+      echo "usage: sudo $0 [--interface wlan1] [--channel 6] [--allow-default-interface] [--with-live-test] [--with-ikev2] [--skip-packages] [--legacy-units] [--ocelli-url URL] [--ocelli-token-stdin] [--ocelli-host HOST] [--ocelli-ca CA] [--sensor-id NAME]"
       exit 0
       ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
+
+if [ "$OCELLI_TOKEN_ARG" = 1 ]; then
+  echo "wyrm: warning: --ocelli-token is visible in process listings and" >&2
+  echo "      shell history; prefer --ocelli-token-stdin" >&2
+fi
+if [ "$OCELLI_TOKEN_STDIN" = 1 ]; then
+  if [ -t 0 ]; then
+    printf "Ocelli token: " >&2
+    IFS= read -rs OCELLI_TOKEN
+    printf "\n" >&2
+  else
+    IFS= read -r OCELLI_TOKEN
+  fi
+fi
+if [ -n "$OCELLI_URL" ] && [ -z "$OCELLI_TOKEN" ]; then
+  if [ -t 0 ]; then
+    printf "Ocelli token: " >&2
+    IFS= read -rs OCELLI_TOKEN
+    printf "\n" >&2
+  else
+    echo "wyrm: --ocelli-url requires --ocelli-token-stdin in non-interactive installs" >&2
+    exit 2
+  fi
+fi
 
 if ! [[ "$IFACE" =~ ^[A-Za-z0-9_.:-]{1,32}$ ]]; then
   echo "wyrm: invalid interface name: $IFACE" >&2
@@ -135,6 +162,19 @@ if [ -f /var/lib/wyrm/state/outbox.db ]; then
 fi
 install -d -m 0750 -o wyrm -g wyrm /var/log/wyrm
 install -d -m 0750 -o root -g wyrm /etc/wyrm
+# Pin public release keys for `wyrm update`. Public material only; a
+# pre-existing key is never overwritten silently.
+for key in wyrm-release-ed25519.pub wyrm-release-mldsa.pub; do
+  src="$SCRIPT_DIR/packaging/$key"
+  dst="/etc/wyrm/$key"
+  if [ -f "$src" ]; then
+    if [ -f "$dst" ] && ! cmp -s "$src" "$dst"; then
+      echo "  warning: $dst differs; keeping the existing pinned key" >&2
+    else
+      install -m 0644 "$src" "$dst"
+    fi
+  fi
+done
 # WireGuard keys/config live here when the opt-in VPN is enabled.
 install -d -m 0700 -o root -g root /etc/wireguard
 
@@ -177,7 +217,7 @@ chown root:wyrm "$CONFIG"
 chmod 0640 "$CONFIG"
 # Normalize old configs in place; upgrade keeps a timestamped backup and
 # preserves the existing mode/owner.
-"$VENV/bin/wyrm" upgrade --config "$CONFIG" >/tmp/wyrm-upgrade.json
+"$VENV/bin/wyrm" config-migrate --config "$CONFIG" >/tmp/wyrm-upgrade.json
 # Optional one-shot wiring: Ocelli sink + stable sensor identity.
 if [ -n "$OCELLI_URL" ] && [ -n "$OCELLI_TOKEN" ]; then
   # The bearer token never goes through argv: write it to a 0600 temp file
@@ -225,6 +265,8 @@ install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-monitor.service /etc/systemd/system
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-monitor.timer /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-retention.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-retention.timer /etc/systemd/system/
+install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-vpn-verify.service /etc/systemd/system/
+install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-vpn-verify.timer /etc/systemd/system/
 ln -sf "$VENV/bin/wyrm" /usr/local/bin/wyrm
 install -d -m 0755 /etc/logrotate.d
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm.logrotate /etc/logrotate.d/wyrm
@@ -236,6 +278,7 @@ echo "[6/7] starting services"
 systemctl enable --now wyrm-monitor.timer
 systemctl start wyrm-monitor.service || true
 systemctl enable --now wyrm-retention.timer
+systemctl enable --now wyrm-vpn-verify.timer
 if [ "$LEGACY_UNITS" = "1" ]; then
   echo "  starting legacy unit model (capture/detector/outbox/health)"
   systemctl enable wyrm-detector.service

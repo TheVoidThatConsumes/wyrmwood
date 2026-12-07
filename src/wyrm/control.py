@@ -20,6 +20,7 @@ from . import __version__
 from .config import Config
 from .health import collect_health
 from .profiles import ProfileError, ProfileStore, build_configured_profile
+from .vpn import read_vpn_live_state
 
 LOG = logging.getLogger("wyrm.control")
 
@@ -151,6 +152,22 @@ class _ControlHandler(BaseHTTPRequestHandler):
         if method == "GET" and route == "/health":
             result = collect_health(self.config)
             self._json(200, result)
+            return
+        if method == "POST" and route == "/vpn/verify":
+            payload = self._body()
+            if payload is None:
+                return
+            snapshot = read_vpn_live_state(self.config)
+            if snapshot is None:
+                self._json(
+                    501,
+                    {
+                        "supported": False,
+                        "error": "live VPN verification is not running",
+                    },
+                )
+                return
+            self._json(200, snapshot)
             return
         if method == "GET" and route == "/vpn/profiles":
             self._json(200, {"profiles": self.store.list()})

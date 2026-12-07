@@ -278,12 +278,30 @@ def main(argv: list[str] | None = None) -> int:
     args.output.write_bytes(canonical_bytes(document))
 
     if args.sign_key:
-        signature = sign_file(args.output, args.sign_key, args.pass_file)
-        if args.public_key:
-            verify_file(args.output, signature, args.public_key)
-            print(f"signed and verified: {args.output} / {signature.name}")
-        else:
-            print(f"signed: {args.output} / {signature.name}")
+        signature = None
+        try:
+            signature = sign_file(args.output, args.sign_key, args.pass_file)
+            if args.public_key:
+                verify_file(args.output, signature, args.public_key)
+                print(f"signed and verified: {args.output} / {signature.name}")
+            else:
+                print(f"signed: {args.output} / {signature.name}")
+        except Exception:
+            # Do not leave a document claiming status=signed without a
+            # verifiable signature next to it.
+            if signature is not None:
+                try:
+                    signature.unlink()
+                except OSError:
+                    pass
+            document["signing"] = {
+                "algorithm": "Ed25519",
+                "tool": "openssl pkeyutl -rawin",
+                "status": "unsigned",
+                "signature": None,
+            }
+            args.output.write_bytes(canonical_bytes(document))
+            raise
     else:
         print(f"unsigned (no --sign-key): {args.output}")
     print(f"image: {image.image_id} export_tar_sha256={image.export_tar_sha256}")

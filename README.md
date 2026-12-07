@@ -102,26 +102,23 @@ git clone https://github.com/TheVoidThatConsumes/wyrmwood.git
 cd wyrmwood
 ```
 
-Releases are signed with Ed25519 over `SHA256SUMS` (OpenSSL), with an
-optional ML-DSA-65 post-quantum signature. The signed manifest is the trust
-anchor: the tarball hash is checked against it. New releases do not create
-minisign signatures; `packaging/deploy-minisign.pub` remains only to verify
-0.2.x and older artifacts. Deploy a signed tarball with
-`sudo bash scripts/deploy-host.sh --release dist/wyrmwood-<version>.tar.gz --verify-openssl packaging/wyrm-release-ed25519.pub`.
-
-From `dist/`, verify every signature before installing:
+### Updating an existing install
 
 ```bash
-cd dist
-openssl pkeyutl -verify -rawin -pubin -inkey ../packaging/wyrm-release-ed25519.pub -in SHA256SUMS -sigfile SHA256SUMS.sig
-openssl pkeyutl -verify -rawin -pubin -inkey ../packaging/wyrm-release-mldsa.pub -in SHA256SUMS -sigfile SHA256SUMS.mldsa.sig
-sha256sum -c SHA256SUMS
+sudo wyrm update      # find, verify and install the newest signed release
+wyrm update --check   # check only; no root, no install
 ```
 
-`wyrm-release-ed25519.pub` and `wyrm-release-mldsa.pub` ship in `packaging/`;
-the private keys stay on the offline signing drive. The ML-DSA command applies
-when `SHA256SUMS.mldsa.sig` is present. Legacy 0.2.x artifacts can still be
-checked with `minisign -Vm ... -p packaging/deploy-minisign.pub`.
+The Ed25519 release key is pinned at install time under `/etc/wyrm/`; the
+update command discovers the signed tarball, verifies the manifest and tarball
+hash, and installs it. No paths, key flags or version arguments are required.
+An offline USB release is discovered automatically; `--release <path>` is an
+advanced override. The update helper ships inside the release tarball.
+
+Operator verification, bootstrap and rollback details are in
+[RELEASING.md](RELEASING.md). **Upgrading from 0.2.x:** run the 0.3.0 bootstrap
+once with `packaging/deploy-host.sh`; after that, `wyrm update` is the normal
+path.
 
 ### Package install (Debian/Kali/Ubuntu)
 
@@ -139,8 +136,9 @@ uplink into monitor mode. Use a dedicated monitor adapter (`wlan1`).
 # supervisor. Omit the --ocelli-* flags to wire Ocelli later with
 # `wyrm config ocelli`.
 sudo bash packaging/install.sh --interface wlan1 --channel 6 \
-  --ocelli-url https://ocelli.example:8443 --ocelli-token <token> \
+  --ocelli-url https://ocelli.example:8443 --ocelli-token-stdin \
   --sensor-id sensor-wifi-01
+# paste the Ocelli token at the prompt; it never enters argv or history
 ```
 
 If `sudo` says `command not found`, your checkout lost the executable bit;
@@ -237,7 +235,7 @@ wyrm vpn             opt-in VPN: WireGuard status/peers/apply/down/watch/QR,
                     (vpn up = enable + peer + apply + units in one)
 wyrm honeypot        opt-in passive SSH/generic TCP listeners
 wyrm nids            ingest Suricata/Zeek logs as outbox producers (opt-in)
-wyrm upgrade         migrate config schema (--check, --rollback)
+wyrm config-migrate  migrate config schema (--check, --rollback)
 wyrm location        multi-sensor trilateration (export/solve)
 wyrm devices         inspect the device-timeline store
 wyrm mirror          AP mirror-port / SPAN capture (status/capture/check)
@@ -293,6 +291,11 @@ Profile endpoints:
 - `POST /api/v1/vpn/profiles/{id}/rotate` — revoke the old profile and issue a
   new artifact.
 - `DELETE /api/v1/vpn/profiles/{id}` — revoke.
+- `POST /api/v1/vpn/verify` — live VPN liveness, metadata only:
+  `state`, `live_state`, `provider`, `peer_count`, `connected_peer_count`,
+  `sa_count`, `checked_at`, `error`. Served from a root-run
+  `wyrm-vpn-verify.timer` snapshot because the control API runs as `wyrm`;
+  missing/stale verification is `501`/`unknown`, never green.
 - `GET /api/v1/health`, `GET /api/v1/version` — status.
 
 Metadata carries `id`, `name`, `kind`, `endpoint`, `revision` (SHA-256 of the
@@ -635,9 +638,9 @@ manually.
 ## Upgrade, rollback, and uninstall
 
 ```bash
-sudo wyrm upgrade --check   # report whether the config needs migration
-sudo wyrm upgrade           # normalize schema, timestamped backup first
-sudo wyrm upgrade --rollback /etc/wyrm/config.json.bak-YYYYmmddTHHMMSSZ
+sudo wyrm config-migrate --check   # report whether the config needs migration
+sudo wyrm config-migrate     # normalize schema, timestamped backup first
+sudo wyrm config-migrate --rollback /etc/wyrm/config.json.bak-YYYYmmddTHHMMSSZ
 ```
 
 `upgrade` preserves the existing config mode and owner, validates before
@@ -881,7 +884,7 @@ instance at the tunnel:
 
 ```bash
 sudo wyrm vpn up --l7 --peer phone       # enable + peer + apply + units, all in one
-sudo bash scripts/deploy-host.sh --with-vpn-suricata   # install + start the wg0 Suricata instance
+sudo bash packaging/deploy-host.sh --with-vpn-suricata   # install + start the wg0 Suricata instance
 ```
 
 Client setup without typing anything:

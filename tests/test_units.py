@@ -71,10 +71,14 @@ def test_writable_paths_are_limited():
 
 def test_installer_does_not_enable_vpn_or_honeypot_units():
     installer = (PACKAGING / "install.sh").read_text(encoding="utf-8")
-    assert "systemctl enable wyrm-vpn" not in installer
-    assert "systemctl enable --now wyrm-vpn" not in installer
-    assert "systemctl enable wyrm-honeypot" not in installer
-    assert "systemctl enable --now wyrm-honeypot" not in installer
+    # The live VPN/honeypot data-plane units stay opt-in. The read-only
+    # liveness timer is safe to enable and is the only exception.
+    assert "systemctl enable wyrm-vpn.service" not in installer
+    assert "systemctl enable --now wyrm-vpn.service" not in installer
+    assert "systemctl enable wyrm-vpn-watch.service" not in installer
+    assert "systemctl enable wyrm-honeypot.service" not in installer
+    assert "systemctl enable --now wyrm-honeypot.service" not in installer
+    assert "systemctl enable --now wyrm-vpn-verify.timer" in installer
 
 
 def test_installer_enables_supervisor_model_by_default():
@@ -123,12 +127,12 @@ def test_installer_creates_mirror_dir_and_supports_one_shot_wiring():
 
 
 def test_deploy_script_creates_mirror_dir_before_reload():
-    deploy = (PACKAGING / ".." / "scripts" / "deploy-host.sh").read_text(encoding="utf-8")
+    deploy = (PACKAGING / "deploy-host.sh").read_text(encoding="utf-8")
     assert "install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/mirror" in deploy
 
 
 def test_deploy_script_supports_vpn_suricata_flag():
-    deploy = (PACKAGING / ".." / "scripts" / "deploy-host.sh").read_text(encoding="utf-8")
+    deploy = (PACKAGING / "deploy-host.sh").read_text(encoding="utf-8")
     assert "--with-vpn-suricata" in deploy
     assert "suricata-wg0.yaml" in deploy
     assert "suricata-wg0.service" in deploy
@@ -199,7 +203,7 @@ def test_uninstaller_removes_wyrm_vpn_artifacts():
 
 
 def test_deploy_script_supports_signed_releases():
-    deploy = (PACKAGING / ".." / "scripts" / "deploy-host.sh").read_text(encoding="utf-8")
+    deploy = (PACKAGING / "deploy-host.sh").read_text(encoding="utf-8")
     assert "--release" in deploy
     assert "--verify-openssl" in deploy
     assert "SHA256SUMS.sig" in deploy
@@ -209,6 +213,7 @@ def test_deploy_script_supports_signed_releases():
     assert "minisign -V" in deploy
     assert "deploy-minisign.pub" in deploy
     assert "legacy" in deploy
+    assert "config-migrate" in deploy
 
 
 def test_installer_supports_ikev2_flag():
@@ -223,7 +228,7 @@ def test_suricata_wg0_uses_real_rule_path():
 
 
 def test_deploy_restarts_opt_in_workers():
-    deploy = (PACKAGING / ".." / "scripts" / "deploy-host.sh").read_text(encoding="utf-8")
+    deploy = (PACKAGING / "deploy-host.sh").read_text(encoding="utf-8")
     assert "wyrm-vpn-watch.service" in deploy
     assert "is-enabled" in deploy
     assert "wyrm-honeypot.service" in deploy
@@ -256,7 +261,7 @@ def test_suricata_xfrmi_instance_guarded_by_netdev():
 
 
 def test_deploy_skips_wg0_suricata_for_strongswan():
-    deploy = (PACKAGING.parent / "scripts" / "deploy-host.sh").read_text(
+    deploy = (PACKAGING / "deploy-host.sh").read_text(
         encoding="utf-8"
     )
     assert 'provider") == "wireguard"' in deploy
@@ -267,7 +272,7 @@ def test_capture_ring_buffer_is_packaged():
     conf = (PACKAGING / "99-wyrm-capture.conf").read_text(encoding="utf-8")
     assert "net.core.rmem_max" in conf
     assert "268435456" in conf
-    deploy = (PACKAGING.parent / "scripts" / "deploy-host.sh").read_text(
+    deploy = (PACKAGING / "deploy-host.sh").read_text(
         encoding="utf-8"
     )
     install = (PACKAGING / "install.sh").read_text(encoding="utf-8")

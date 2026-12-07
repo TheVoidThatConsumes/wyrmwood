@@ -205,7 +205,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("health", help="inspect or emit a wyrm-health heartbeat")
     _add_config(p)
-    hsub = p.add_subparsers(dest="action", required=True)
+    hsub = p.add_subparsers(dest="action", required=False)
+    p.set_defaults(action="status", json=False)
     hstatus = hsub.add_parser("status")
     _add_config(hstatus)
     hstatus.add_argument("--json", action="store_true")
@@ -226,15 +227,20 @@ def build_parser() -> argparse.ArgumentParser:
     pfleet = sub.add_parser(
         "fleet", help="signed fleet config-agent (Ocelli owns fleet state)"
     )
-    pfleet.add_argument("action", choices=["status", "sync"])
+    pfleet.add_argument("action", nargs="?", default="status", choices=["status", "sync"])
     _add_config(pfleet)
 
     p = sub.add_parser("vpn", help="manage the optional WireGuard VPN (disabled by default)")
     _add_config(p)
-    vsub = p.add_subparsers(dest="action", required=True)
+    vsub = p.add_subparsers(dest="action", required=False)
+    p.set_defaults(action="status", json=False)
     vstatus = vsub.add_parser("status")
     _add_config(vstatus)
     vstatus.add_argument("--json", action="store_true")
+    vverify = vsub.add_parser("verify", help="probe live VPN liveness")
+    _add_config(vverify)
+    vverify.add_argument("--write-state", action="store_true", help=argparse.SUPPRESS)
+    vverify.add_argument("--json", action="store_true")
     vadd = vsub.add_parser("add-peer")
     _add_config(vadd)
     vadd.add_argument("--name", required=True)
@@ -423,7 +429,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("honeypot", help="inspect or run passive honeypot listeners")
     _add_config(p)
-    hsub = p.add_subparsers(dest="action", required=True)
+    hsub = p.add_subparsers(dest="action", required=False)
+    p.set_defaults(action="status", json=False)
     hstatus = hsub.add_parser("status")
     _add_config(hstatus)
     hstatus.add_argument("--json", action="store_true")
@@ -452,7 +459,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("outbox", help="inspect or run the Ocelli delivery outbox")
     _add_config(p)
-    osub = p.add_subparsers(dest="action", required=True)
+    osub = p.add_subparsers(dest="action", required=False)
+    p.set_defaults(action="status", json=False)
     ostatus = osub.add_parser("status")
     _add_config(ostatus)
     ostatus.add_argument("--json", action="store_true")
@@ -466,7 +474,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("nids", help="tail Suricata/Zeek logs into the Ocelli outbox")
     _add_config(p)
-    nsub = p.add_subparsers(dest="action", required=True)
+    nsub = p.add_subparsers(dest="action", required=False)
+    p.set_defaults(action="status", json=False)
     nstatus = nsub.add_parser("status", help="show source counts, log ages and offset lag")
     _add_config(nstatus)
     nstatus.add_argument("--json", action="store_true")
@@ -506,7 +515,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("config", help="show or change config values")
     _add_config(p)
-    csub = p.add_subparsers(dest="action", required=True)
+    csub = p.add_subparsers(dest="action", required=False)
+    p.set_defaults(action="show", json=False, show_secrets=False)
     cshow = csub.add_parser("show")
     cshow.add_argument("--json", action="store_true")
     cshow.add_argument(
@@ -519,11 +529,8 @@ def build_parser() -> argparse.ArgumentParser:
     cset.add_argument("value")
     cocelli = csub.add_parser("ocelli")
     cocelli.add_argument("--url", required=True)
-    cocelli.add_argument(
-        "--token",
-        default=None,
-        help="bearer token (visible in process listings; prefer --token-file/--token-stdin)",
-    )
+    # Hidden: passing a secret in argv leaks it to process listings/history.
+    cocelli.add_argument("--token", default=None, help=argparse.SUPPRESS)
     cocelli.add_argument("--token-file", default=None, help="read the token from a file")
     cocelli.add_argument("--token-stdin", action="store_true", help="read the token from stdin")
     cocelli.add_argument("--host", default=None)
@@ -559,7 +566,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("mirror", help="AP mirror-port / SPAN capture (full L7)")
     _add_config(p)
-    msub = p.add_subparsers(dest="action", required=True)
+    msub = p.add_subparsers(dest="action", required=False)
+    p.set_defaults(action="status", json=False)
     mstatus = msub.add_parser("status", help="show mirror capture status")
     _add_config(mstatus)
     mstatus.add_argument("--json", action="store_true")
@@ -574,7 +582,19 @@ def build_parser() -> argparse.ArgumentParser:
     mdisable = msub.add_parser("disable", help="disable mirror capture")
     _add_config(mdisable)
 
-    p = sub.add_parser("upgrade", help="migrate config to the current schema")
+    p = sub.add_parser("update", help="install the newest signed release")
+    p.add_argument("--check", action="store_true", help="check for an update and exit")
+    p.add_argument("--dry-run", action="store_true", help="verify without installing")
+    p.add_argument(
+        "--release", default=None, metavar="PATH",
+        help="advanced: explicit signed release tarball",
+    )
+    p.add_argument("--pubkey", default=None, metavar="PATH", help=argparse.SUPPRESS)
+
+    p = sub.add_parser(
+        "config-migrate",
+        help="migrate the config schema (not a software update)",
+    )
     _add_config(p)
     p.add_argument("--check", action="store_true")
     p.add_argument("--rollback", default=None, metavar="BACKUP")
@@ -1129,6 +1149,36 @@ def cmd_vpn(args) -> int:
 
     if args.action == "profile":
         return cmd_vpn_profile(args)
+
+    if args.action == "verify":
+        from .vpn import (
+            VpnError,
+            VpnVerificationUnavailable,
+            verify_vpn_live,
+            write_vpn_live_state,
+        )
+
+        config = _load(args)
+        try:
+            result = verify_vpn_live(config)
+            rc = 0
+        except (VpnVerificationUnavailable, VpnError) as exc:
+            result = {
+                "state": "unknown",
+                "live_state": "unknown",
+                "provider": config.vpn.provider,
+                "peer_count": None,
+                "connected_peer_count": None,
+                "sa_count": None,
+                "checked_at": now_iso(),
+                "error": str(exc)[:200],
+            }
+            rc = 1
+        if args.write_state:
+            write_vpn_live_state(config, result)
+            rc = 0
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return rc
 
     if args.action == "qr":
         from .vpn import (
@@ -2221,6 +2271,12 @@ def cmd_config(args) -> int:
         changed = f"{args.key}={shown}"
     elif args.action == "ocelli":
         token = args.token
+        if args.token:
+            print(
+                "wyrm: warning: --token is visible in process listings and "
+                "shell history; prefer --token-stdin",
+                file=sys.stderr,
+            )
         if args.token_file:
             try:
                 token = Path(args.token_file).read_text(encoding="utf-8").strip()
@@ -2239,9 +2295,13 @@ def cmd_config(args) -> int:
                 )
         elif args.token_stdin:
             token = sys.stdin.readline().strip()
+        if not token and sys.stdin.isatty():
+            import getpass
+
+            token = getpass.getpass("Ocelli token: ").strip()
         if not token:
             print(
-                "wyrm: provide --token, --token-file, or --token-stdin",
+                "wyrm: no token provided; use --token-stdin or --token-file",
                 file=sys.stderr,
             )
             return 2
@@ -2479,6 +2539,21 @@ def cmd_mirror(args) -> int:
     return 0 if healthy else 1
 
 
+def cmd_update(args) -> int:
+    from .update import UpdateError, run_update
+
+    try:
+        return run_update(
+            explicit=Path(args.release) if args.release else None,
+            pubkey=Path(args.pubkey) if args.pubkey else None,
+            check_only=args.check,
+            dry_run=args.dry_run,
+        )
+    except UpdateError as exc:
+        print(f"wyrm: {exc}", file=sys.stderr)
+        return 2
+
+
 def cmd_upgrade(args) -> int:
     from .upgrade import rollback_config, upgrade_config
 
@@ -2651,8 +2726,10 @@ def dispatch(args) -> int:
         return cmd_devices(args)
     if args.command == "mirror":
         return cmd_mirror(args)
-    if args.command == "upgrade":
+    if args.command == "config-migrate":
         return cmd_upgrade(args)
+    if args.command == "update":
+        return cmd_update(args)
     if args.command == "test":
         return cmd_test(args)
     print(f"wyrm: unknown command {args.command}", file=sys.stderr)

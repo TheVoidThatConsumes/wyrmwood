@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from wyrm.cli import cmd_config, cmd_replay
+from wyrm.cli import build_parser, cmd_config, cmd_replay
 from wyrm.config import Config
 
 
@@ -387,3 +387,26 @@ def test_write_swanctl_tool_config(tmp_path):
     )
     _write_swanctl_tool_config(operator)
     assert operator.read_text() == "swanctl {\n    load = pem\n}\n"
+
+
+def test_qol_inspection_verbs_default_to_status():
+    parser = build_parser()
+    for verb in ("health", "vpn", "honeypot", "outbox", "nids", "mirror"):
+        args = parser.parse_args([verb])
+        assert args.command == verb
+        assert args.action == "status"
+    args = parser.parse_args(["config"])
+    assert args.action == "show"
+    args = parser.parse_args(["fleet"])
+    assert args.action == "status"
+
+
+def test_update_is_a_first_class_verb():
+    parser = build_parser()
+    args = parser.parse_args(["update", "--check"])
+    assert args.command == "update"
+    assert args.check is True
+    args = parser.parse_args(["config-migrate", "--check"])
+    assert args.command == "config-migrate"
+    with pytest.raises(SystemExit):
+        parser.parse_args(["upgrade"])

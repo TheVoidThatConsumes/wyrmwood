@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import plistlib
 import stat
 from datetime import datetime, timedelta, timezone
@@ -33,6 +34,18 @@ def test_issue_consume_is_one_time_and_secret_free(tmp_path):
     with pytest.raises(ProfileError):
         store.consume(profile.id)
     assert not artifact.exists()
+
+
+def test_profile_revision_is_not_a_hash_of_the_secret_payload(tmp_path):
+    store = ProfileStore(tmp_path / "profiles")
+    profile = store.issue(
+        name="tablet",
+        kind="ikev2-psk",
+        endpoint="sensor.lan",
+        payload=b"TOP-SECRET-PSK",
+    )
+    assert profile.revision != hashlib.sha256(b"TOP-SECRET-PSK").hexdigest()
+    assert "TOP-SECRET" not in profile.revision
 
 
 def test_revoke_removes_artifact_and_blocks_download(tmp_path):

@@ -451,3 +451,105 @@ def test_collect_health_capture_payload_includes_radios(monkeypatch, tmp_path):
     assert radios["wlan2"]["restarts"] == 1
     assert radios["wlan2"]["drops_interface_total"] == 2
     json.dumps(result)
+
+
+def _fresh_health(monkeypatch, tmp_path, cfg=None):
+    spool = tmp_path / "spool"
+    spool.mkdir(exist_ok=True)
+    cfg = cfg or Config(state_dir=str(tmp_path / "state"), spool_dir=str(spool))
+    monkeypatch.setattr(health, "_service_state", lambda unit: "active")
+    monkeypatch.setattr(health, "_monitor_state", lambda config: (True, 6))
+    monkeypatch.setattr(health, "_clock_health", lambda: {"synced": True, "source": "test"})
+    monkeypatch.setattr(
+        health,
+        "_spool_state",
+        lambda config: {
+            "pcap_age_s": 0,
+            "backlog_pcaps": 0,
+            "last_processed_age_s": 0,
+            "spool_bytes": 0,
+        },
+    )
+    return cfg
+
+
+def test_health_exposes_reason_codes_subsystems_and_thresholds(monkeypatch, tmp_path):
+    cfg = _fresh_health(monkeypatch, tmp_path)
+    result = health.collect_health(cfg)
+    payload = result["health"]
+    assert result["status"] == "ok"
+    assert isinstance(result["reason_codes"], list)
+    assert payload["reason_codes"] == result["reason_codes"]
+    assert payload["thresholds"]["drop_budget_pct"] == 2.0
+    assert payload["thresholds"]["outbox_oldest_warn_s"] == 300
+    assert payload["thresholds"]["vpn_handshake_warn_s"] == 180
+    assert payload["capture"]["drop_state"] == "ok"
+    assert payload["capture"]["drop_budget_pct"] == 2.0
+    assert payload["detector"]["fresh"] is True
+    assert payload["detector"]["silent"] is False
+    assert "manager_url" not in payload["fleet"]
+    assert payload["subsystems"]["capture"]["state"] == "ok"
+    assert set(payload["subsystems"]) >= {
+        "capture", "detector", "sink", "disk", "network",
+        "vpn", "fleet", "honeypot", "mirror", "clock",
+    }
+
+
+def test_strongswan_configured_is_not_up(monkeypatch, tmp_path):
+    cfg = _fresh_health(monkeypatch, tmp_path)
+    cfg.vpn.enabled = True
+    cfg.vpn.provider = "strongswan"
+    monkeypatch.setattr(
+        health,
+        "collect_vpn_health",
+        lambda config: {
+            "enabled": True,
+            "provider": "strongswan",
+            "state": "configured",
+            "applied": True,
+        },
+    )
+    result = health.collect_health(cfg)
+    assert result["health"]["vpn"]["live_state"] == "unverified"
+    assert result["health"]["subsystems"]["vpn"]["state"] == "degraded"
+    assert "vpn.unverified" in result["reason_codes"]
+    assert result["status"] == "degraded"
+
+
+def test_fleet_stale_is_not_green(monkeypatch, tmp_path):
+    cfg = _fresh_health(monkeypatch, tmp_path)
+    cfg.fleet.enabled = True
+    monkeypatch.setattr(
+        health,
+        "fleet_status",
+        lambda config: {
+            "enabled": True,
+            "cache_present": True,
+            "stale": True,
+            "revision": "abc",
+            "last_error": None,
+            "expires_at": None,
+        },
+    )
+    result = health.collect_health(cfg)
+    assert result["health"]["fleet"]["state"] == "stale"
+    assert result["health"]["subsystems"]["fleet"]["state"] == "degraded"
+    assert "fleet.stale" in result["reason_codes"]
+    assert result["status"] == "degraded"
+
+
+def test_health_event_carries_reason_codes(monkeypatch, tmp_path):
+    cfg = Config(state_dir=str(tmp_path / "state"), spool_dir=str(tmp_path / "spool"))
+    (tmp_path / "spool").mkdir()
+    monkeypatch.setattr(
+        health,
+        "collect_health",
+        lambda config: {
+            "status": "degraded",
+            "severity": "warning",
+            "reason_codes": ["capture.stale"],
+            "health": {"capture": {}},
+        },
+    )
+    event = health.build_health_event(cfg)
+    assert event["data"]["reason_codes"] == ["capture.stale"]

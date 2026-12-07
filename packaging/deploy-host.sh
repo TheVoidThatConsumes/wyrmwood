@@ -10,8 +10,8 @@
 #     or the honeypot configuration values
 #
 # Usage (as root):
-#   sudo bash scripts/deploy-host.sh [--with-vpn-suricata] [GIT-REF]
-#   sudo bash scripts/deploy-host.sh --release dist/wyrmwood-X.tar.gz --verify-openssl <ed25519.pub> [--with-vpn-suricata]
+#   sudo bash packaging/deploy-host.sh [--with-vpn-suricata] [GIT-REF]
+#   sudo bash packaging/deploy-host.sh --release dist/wyrmwood-X.tar.gz --verify-openssl <ed25519.pub> [--with-vpn-suricata]
 #   legacy <= 0.2.x: add --verify <minisign.pub> when the tarball has a .minisig
 #
 #
@@ -164,7 +164,7 @@ echo "[2/6] recording current version for rollback"
 "$VENV/bin/pip" show wyrm 2>/dev/null | sed -n 's/^Version: /previous-version: /p' \
   | tee /tmp/wyrm-previous-version.txt || true
 "$VENV/bin/pip" freeze > /tmp/wyrm-previous-freeze.txt || true
-"$VENV/bin/wyrm" upgrade --check --config "$CONFIG" >/tmp/wyrm-upgrade-check.json || true
+"$VENV/bin/wyrm" config-migrate --check --config "$CONFIG" >/tmp/wyrm-upgrade-check.json || true
 
 echo "[3/6] installing code into $VENV"
 "$VENV/bin/pip" install --no-cache-dir --upgrade "$STAGE" | tail -3
@@ -173,11 +173,26 @@ echo "[4/6] installing systemd units and reloading"
 install -m 0644 "$STAGE"/packaging/*.service "$STAGE"/packaging/*.timer /etc/systemd/system/
 install -m 0644 "$STAGE"/packaging/99-wyrm-capture.conf /etc/sysctl.d/99-wyrm-capture.conf
 sysctl -p /etc/sysctl.d/99-wyrm-capture.conf >/dev/null 2>&1 || true
+# Pin public release keys for future `wyrm update`; never overwrite a
+# different pinned key silently.
+install -d -m 0750 -o root -g wyrm /etc/wyrm
+for key in wyrm-release-ed25519.pub wyrm-release-mldsa.pub; do
+  src="$STAGE/packaging/$key"
+  dst="/etc/wyrm/$key"
+  if [ -f "$src" ]; then
+    if [ -f "$dst" ] && ! cmp -s "$src" "$dst"; then
+      echo "  warning: $dst differs; keeping the existing pinned key" >&2
+    else
+      install -m 0644 "$src" "$dst"
+    fi
+  fi
+done
 # ReadWritePaths in the units must exist or systemd fails namespace setup
 # (status=226). The mirror spool is the one directory that may be missing on
 # hosts deployed before the mirror feature existed.
 install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/mirror
 systemctl daemon-reload
+systemctl enable --now wyrm-vpn-verify.timer >/dev/null 2>&1 || true
 
 if [ "$WITH_VPN_SURICATA" = "1" ]; then
   install -m 0644 "$STAGE"/packaging/suricata-wg0.yaml /etc/suricata/suricata-wg0.yaml
@@ -199,7 +214,7 @@ if [ "$WITH_VPN_SURICATA" = "1" ]; then
 fi
 
 echo "[5/6] migrating config (timestamped backup is automatic)"
-"$VENV/bin/wyrm" upgrade --config "$CONFIG"
+"$VENV/bin/wyrm" config-migrate --config "$CONFIG"
 
 echo "[6/6] restarting wyrmd and verifying"
 systemctl restart wyrmd.service
@@ -250,5 +265,5 @@ cat <<EOF
 Deploy complete (ref: $REF).
 Rollback: restore the config backup from /etc/wyrm/ and reinstall the
 previous wheel with:
-    sudo bash scripts/deploy-host.sh <previous-commit>
+    sudo bash packaging/deploy-host.sh <previous-commit>
 EOF

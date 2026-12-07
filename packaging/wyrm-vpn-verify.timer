@@ -1,0 +1,11 @@
+[Unit]
+Description=wyrm: periodic live VPN liveness probe
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=15s
+AccuracySec=5s
+Unit=wyrm-vpn-verify.service
+
+[Install]
+WantedBy=timers.target

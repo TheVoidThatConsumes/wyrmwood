@@ -126,7 +126,7 @@ else
   exit 1
 fi
 
-VERSION="$(python3 -c "import tomllib; print(tomllib.load(open('$SRC_REPO/pyproject.toml','rb'))['project']['version'])")"
+VERSION="$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["project"]["version"])' "$SRC_REPO/pyproject.toml")"
 REF="$(git -C "$SRC_REPO" rev-parse HEAD)"
 mkdir -p "$DIST"
 OUT="$DIST/wyrmwood-$VERSION.tar.gz"
@@ -187,6 +187,6 @@ if [ -f "$DIST/SHA256SUMS.mldsa.sig" ]; then
   echo "  mldsa signature:   $DIST/SHA256SUMS.mldsa.sig"
 fi
 cat <<EOF
-  deploy:   sudo bash scripts/deploy-host.sh --release $OUT --verify-openssl packaging/wyrm-release-ed25519.pub
+  deploy:   sudo bash packaging/deploy-host.sh --release $OUT --verify-openssl packaging/wyrm-release-ed25519.pub
   legacy:   no new minisign signature; <= 0.2.x still verifies with packaging/deploy-minisign.pub
 EOF

@@ -68,6 +68,30 @@ minor release, whichever is longer; security removals follow the advisory
 exception. No LTS program or LTS dates are offered. This policy is reviewed
 at 0.4.0 and is not an LTS commitment.
 
+### LAN name discovery is unauthenticated
+
+`wyrm.local` is published over multicast DNS. mDNS has no authentication: a
+rogue host on the same L2 can answer for the name, spoof an address, or cause a
+name conflict. The built-in responder implements A-record answering only; it
+does not implement RFC 6762 probing/conflict resolution. Treat the name as a
+convenience, not a trust anchor:
+
+- WireGuard profiles pin the peer public key, so a name-spoofing host cannot
+  complete the tunnel without the matching key.
+- IKEv2 profiles authenticate with the per-profile PSK; an impostor without it
+  can disrupt availability but cannot complete authentication.
+- An explicit `wyrm.lan` record inherits the trust of the DNS server that
+  serves it.
+- No cross-network or public-resolution claim is made.
+
+### Update trust anchor
+
+`wyrm update` verifies releases with the Ed25519 key pinned at
+`/etc/wyrm/wyrm-release-ed25519.pub`. It does not fall back to a key in the
+current directory or repository. The 0.3.0 bootstrap operator must verify the
+published key fingerprint out of band before installing it. Release checks
+cover the signed `SHA256SUMS` manifest and the exact tarball hash.
+
 ### Fix and advisory log
 
 Fixes are prepared on a private branch where possible, with a regression test

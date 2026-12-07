@@ -135,3 +135,41 @@ def test_control_token_is_redacted_in_config_show():
 
     data = {"control": {"token": "secret-control-token"}}
     assert _redacted_config(data)["control"]["token"] == "***"
+
+
+def test_vpn_verify_endpoint_returns_metadata_only(tmp_path, monkeypatch):
+    server, base, _ = _start(tmp_path, monkeypatch)
+    token = "t" * 32
+    snapshot = {
+        "state": "up",
+        "live_state": "up",
+        "provider": "strongswan",
+        "peer_count": 2,
+        "connected_peer_count": 1,
+        "sa_count": 1,
+        "checked_at": "2026-12-07T18:00:00Z",
+        "error": None,
+    }
+    monkeypatch.setattr(control, "read_vpn_live_state", lambda config: snapshot)
+    try:
+        status, _, body = _request(base, "POST", "/vpn/verify", token, {})
+        assert status == 200
+        result = json.loads(body)
+        assert result == snapshot
+        assert "public_key" not in result
+        assert "endpoint" not in result
+    finally:
+        server.stop()
+
+
+def test_vpn_verify_endpoint_unsupported_is_501(tmp_path, monkeypatch):
+    server, base, _ = _start(tmp_path, monkeypatch)
+    monkeypatch.setattr(control, "read_vpn_live_state", lambda config: None)
+    try:
+        status, _, body = _request(base, "POST", "/vpn/verify", "t" * 32, {})
+        assert status == 501
+        result = json.loads(body)
+        assert result["supported"] is False
+        assert "not running" in result["error"]
+    finally:
+        server.stop()

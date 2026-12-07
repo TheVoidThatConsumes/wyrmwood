@@ -20,13 +20,14 @@ from .contracts import (
     HEALTH_STALE_AFTER_SECONDS,
     health_event,
 )
-from .honeypot import collect_honeypot_health
+from .honeypot import STATE_STALE_SECONDS, collect_honeypot_health
 from .fleet import fleet_status
 from .mdns import status as mdns_status
 from .outbox import Outbox
 from .system import capture_interfaces, hop_plan_for, mirror_status
 from .util import run, which
 from .vpn import (
+    VPN_CONNECTED_WITHIN_SECONDS,
     collect_vpn_health,
     lan_cidr,
     lan_interface,
@@ -299,6 +300,187 @@ def _empty_sink() -> dict:
     }
 
 
+DROP_WARN_PCT = 0.5
+DROP_CRITICAL_PCT = 2.0
+DISK_WARN_PCT = 15.0
+DISK_CRITICAL_PCT = 5.0
+OUTBOX_OLDEST_WARN_S = 300
+DETECTOR_BACKLOG_WARN = 10
+STATE_RANK = {"ok": 0, "unknown": 1, "degraded": 2, "critical": 3}
+
+
+def _fleet_state(fleet: dict) -> str:
+    if not fleet.get("enabled"):
+        return "disabled"
+    if not fleet.get("cache_present"):
+        return "unverified"
+    expires = fleet.get("expires_at")
+    if expires:
+        try:
+            when = datetime.fromisoformat(str(expires).replace("Z", "+00:00"))
+            if when <= datetime.now(timezone.utc):
+                return "expired"
+        except ValueError:
+            pass
+    if fleet.get("stale"):
+        return "stale"
+    if fleet.get("last_error"):
+        return "error"
+    return "current"
+
+
+def _vpn_live_state(vpn: dict) -> str:
+    if not vpn.get("enabled"):
+        return "disabled"
+    if vpn.get("provider") == "strongswan":
+        # strongSwan health reports "configured"/"disabled", not live SA
+        # state. Never turn that into "down" or "up"; Ocelli shows unverified.
+        return "disabled" if vpn.get("state") == "disabled" else "unverified"
+    return str(vpn.get("state") or "unknown")
+
+
+def _clock_health() -> dict:
+    if not which("timedatectl"):
+        return {"synced": None, "source": "unavailable"}
+    try:
+        proc = run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"])
+    except Exception:
+        return {"synced": None, "source": "unavailable"}
+    value = proc.stdout.strip().lower()
+    if value in {"yes", "true"}:
+        synced: bool | None = True
+    elif value in {"no", "false"}:
+        synced = False
+    else:
+        synced = None
+    return {"synced": synced, "source": "timedatectl"}
+
+
+def _derive_subsystems(health: dict) -> tuple[dict, list[str]]:
+    subsystems: dict[str, dict] = {
+        name: {"state": "ok", "reasons": []}
+        for name in (
+            "capture", "detector", "sink", "disk", "network", "vpn",
+            "fleet", "honeypot", "mirror", "vpn_suricata", "clock",
+        )
+    }
+    codes: list[str] = []
+
+    def mark(name: str, state: str, code: str) -> None:
+        entry = subsystems.setdefault(name, {"state": "ok", "reasons": []})
+        if STATE_RANK[state] > STATE_RANK[entry["state"]]:
+            entry["state"] = state
+        if code not in entry["reasons"]:
+            entry["reasons"].append(code)
+        if code not in codes:
+            codes.append(code)
+
+    capture = health.get("capture") or {}
+    detector = health.get("detector") or {}
+    sink = health.get("sink") or {}
+    disk = health.get("disk") or {}
+    network = health.get("network") or {}
+    vpn = health.get("vpn") or {}
+    fleet = health.get("fleet") or {}
+    honeypot = health.get("honeypot")
+    mirror = health.get("mirror") or {}
+    vpn_suricata = health.get("vpn_suricata") or {}
+    clock = health.get("clock") or {}
+
+    if capture.get("state") in {"inactive", "failed"}:
+        mark("capture", "critical", "capture.inactive")
+    elif capture.get("state") == "activating":
+        mark("capture", "degraded", "capture.activating")
+    elif capture.get("state") == "unknown":
+        mark("capture", "unknown", "capture.unknown")
+    if capture.get("monitor") is False:
+        mark("capture", "critical", "capture.not_monitor")
+    if capture.get("fresh") is False:
+        mark("capture", "degraded", "capture.stale")
+    if capture.get("drop_state") == "critical":
+        mark("capture", "critical", "capture.drop_budget")
+    elif capture.get("drop_state") == "degraded":
+        mark("capture", "degraded", "capture.drop_warn")
+    if capture.get("restarts", 0) and capture.get("last_exit_code") not in (0, None):
+        mark("capture", "degraded", "capture.restarts")
+
+    if detector.get("state") in {"inactive", "failed"}:
+        mark("detector", "critical", "detector.inactive")
+    elif detector.get("state") == "activating":
+        mark("detector", "degraded", "detector.activating")
+    elif detector.get("state") == "unknown":
+        mark("detector", "unknown", "detector.unknown")
+    if detector.get("backlog_pcaps", 0) > DETECTOR_BACKLOG_WARN:
+        mark("detector", "degraded", "detector.backlog")
+    if capture.get("fresh") and detector.get("fresh") is False:
+        mark("detector", "degraded", "detector.stalled")
+
+    if sink.get("blocked"):
+        mark("sink", "critical", "outbox.blocked")
+    if sink.get("dead", 0):
+        mark("sink", "critical", "outbox.dead")
+    if (sink.get("oldest_pending_age_s") or 0) > OUTBOX_OLDEST_WARN_S:
+        mark("sink", "degraded", "outbox.oldest")
+    if sink.get("dropped_total", 0):
+        mark("sink", "degraded", "outbox.dropped")
+
+    if disk.get("free_pct", 100.0) < DISK_CRITICAL_PCT:
+        mark("disk", "critical", "disk.critical")
+    elif disk.get("free_pct", 100.0) < DISK_WARN_PCT:
+        mark("disk", "degraded", "disk.low")
+
+    endpoint_state = network.get("endpoint_state")
+    endpoint_relevant = bool(network.get("endpoint_name")) or bool(vpn.get("enabled"))
+    if endpoint_relevant and endpoint_state in {"not_advertised", "missing"}:
+        mark("network", "degraded", "network.endpoint_not_ready")
+    elif endpoint_relevant and endpoint_state == "explicit_unverified":
+        mark("network", "degraded", "network.endpoint_unverified")
+    if network.get("firewall_matches_lan") is False:
+        mark("network", "degraded", "network.firewall_mismatch")
+    if endpoint_relevant and (network.get("mdns") or {}).get("resolves_on_host") is False:
+        mark("network", "unknown", "network.mdns_unresolved")
+
+    if vpn.get("enabled"):
+        live = vpn.get("live_state")
+        if live in {"down", "disabled", "unknown"}:
+            mark("vpn", "critical", "vpn.down")
+        elif live == "unverified":
+            mark("vpn", "degraded", "vpn.unverified")
+
+    fleet_state = fleet.get("state")
+    if fleet_state in {"stale", "unverified", "error", "expired"}:
+        mark("fleet", "degraded", f"fleet.{fleet_state}")
+
+    if honeypot and honeypot.get("enabled"):
+        state = honeypot.get("state")
+        if state in {"down", "unknown"}:
+            mark("honeypot", "critical", "honeypot.down")
+        elif state != "listening":
+            mark("honeypot", "degraded", "honeypot.stale")
+        if honeypot.get("dropped_events", 0) or honeypot.get("throttled", 0):
+            mark("honeypot", "degraded", "honeypot.dropped")
+
+    if mirror.get("enabled"):
+        if not mirror.get("present"):
+            mark("mirror", "critical", "mirror.missing")
+        elif not mirror.get("promisc"):
+            mark("mirror", "degraded", "mirror.not_promiscuous")
+        elif mirror.get("stale"):
+            mark("mirror", "degraded", "mirror.stale")
+
+    if vpn_suricata.get("configured") and (
+        not vpn_suricata.get("present") or not vpn_suricata.get("suricata_active")
+    ):
+        mark("vpn_suricata", "degraded", "vpn_suricata.detached")
+
+    if clock.get("synced") is False:
+        mark("clock", "degraded", "clock.unsynced")
+    elif clock.get("synced") is None:
+        mark("clock", "unknown", "clock.unknown")
+
+    return subsystems, codes
+
+
 def collect_health(config: Config) -> dict:
     """Return {'status', 'severity', 'health'} for one heartbeat."""
     daemon_states = daemon_component_states(config)
@@ -314,6 +496,12 @@ def collect_health(config: Config) -> dict:
     done_stats = _done_stats(config)
     mirror_state = mirror_status(config)
     vpn_state = collect_vpn_health(config)
+    vpn_state["live_state"] = _vpn_live_state(vpn_state)
+    fleet = fleet_status(config)
+    fleet["state"] = _fleet_state(fleet)
+    # The manager URL can contain userinfo/credentials; health is an event
+    # envelope, not a config dump.
+    fleet.pop("manager_url", None)
     vpn_suricata = _vpn_suricata_state(config)
     honeypot_state = collect_honeypot_health(config)
 
@@ -402,6 +590,17 @@ def collect_health(config: Config) -> dict:
     coverage = _capture_coverage(config, channel)
     current_cidr = lan_cidr()
     net_state = network_state(config) or {}
+    mdns = mdns_status(config)
+    mdns_name = str(mdns.get("name") or "")
+    if mdns_name.endswith(".local"):
+        endpoint_ready = bool(mdns.get("backend")) and bool(mdns.get("advertising"))
+        endpoint_state = "advertised" if endpoint_ready else "not_advertised"
+    elif mdns_name:
+        endpoint_ready = None
+        endpoint_state = "explicit_unverified"
+    else:
+        endpoint_ready = False
+        endpoint_state = "missing"
     network = {
         "interface": lan_interface(),
         "lan_ip": lan_ip(),
@@ -415,7 +614,9 @@ def collect_health(config: Config) -> dict:
             net_state.get("lan_cidr") == current_cidr if net_state else None
         ),
         "profile": profile_state(config),
-        "mdns": mdns_status(config),
+        "mdns": mdns,
+        "endpoint_ready": endpoint_ready,
+        "endpoint_state": endpoint_state,
     }
     health = {
         "capture": {
@@ -431,6 +632,13 @@ def collect_health(config: Config) -> dict:
             "received_total": capture_stats.get("received_total", 0),
             "seen_total": loss["seen_total"],
             "drop_pct": loss["drop_pct"],
+            "drop_warn_pct": DROP_WARN_PCT,
+            "drop_budget_pct": DROP_CRITICAL_PCT,
+            "drop_state": (
+                "critical" if loss["drop_pct"] >= DROP_CRITICAL_PCT
+                else "degraded" if loss["drop_pct"] >= DROP_WARN_PCT
+                else "ok"
+            ),
             "coverage": coverage,
             "radios": capture_stats.get("radios", []),
             "restarts": capture_stats.get("restarts", 0),
@@ -443,12 +651,23 @@ def collect_health(config: Config) -> dict:
             "backlog_pcaps": spool["backlog_pcaps"],
             "frames_processed_1h": done_stats["frames_processed_1h"],
             "pcap_files_processed_1h": done_stats["pcap_files_processed_1h"],
+            "fresh": (
+                spool["last_processed_age_s"] is not None
+                and spool["last_processed_age_s"] <= max(rotate * 2, 120)
+            ),
+            "silent": (
+                fresh
+                and (
+                    spool["last_processed_age_s"] is None
+                    or spool["last_processed_age_s"] > max(rotate * 2, 120)
+                )
+            ),
             "devices_tracked": _device_stats(config),
             "devices": _device_counts(config),
         },
         "vpn": vpn_state,
         "network": network,
-        "fleet": fleet_status(config),
+        "fleet": fleet,
         "vpn_suricata": vpn_suricata,
         "honeypot": honeypot_state,
         "mirror": mirror_state,
@@ -465,11 +684,92 @@ def collect_health(config: Config) -> dict:
             "outbox_oldest_age_s": sink.get("oldest_pending_age_s"),
             "dropped_total": sink.get("dropped_total", 0),
         },
+        "clock": _clock_health(),
+        "thresholds": {
+            "drop_warn_pct": DROP_WARN_PCT,
+            "drop_budget_pct": DROP_CRITICAL_PCT,
+            "outbox_oldest_warn_s": OUTBOX_OLDEST_WARN_S,
+            "detector_backlog_warn": DETECTOR_BACKLOG_WARN,
+            "disk_warn_pct": DISK_WARN_PCT,
+            "disk_critical_pct": DISK_CRITICAL_PCT,
+            "vpn_handshake_warn_s": VPN_CONNECTED_WITHIN_SECONDS,
+            "honeypot_stale_after_s": STATE_STALE_SECONDS,
+            "heartbeat_interval_s": HEALTH_INTERVAL_SECONDS,
+            "stale_after_seconds": HEALTH_STALE_AFTER_SECONDS,
+        },
         "version": __version__,
         "uptime_s": _uptime_s(),
         "reasons": reasons,
     }
-    return {"status": status, "severity": severity, "health": health}
+    subsystems, reason_codes = _derive_subsystems(health)
+    health["subsystems"] = subsystems
+    health["reason_codes"] = reason_codes
+    # The top-level status follows the core capture/delivery chain. Domain
+    # subsystems (VPN, honeypot, fleet, network, clock) keep their own state
+    # so Ocelli can show a red lane without marking the whole sensor blind.
+    core = {"capture", "detector", "sink", "disk", "mirror"}
+    worst = status
+    for name, entry in subsystems.items():
+        state = entry["state"]
+        if state == "unknown":
+            continue
+        if state == "critical" and name not in core:
+            state = "degraded"
+        if STATE_RANK[state] > STATE_RANK[worst]:
+            worst = state
+    if worst != status:
+        status = "degraded" if worst == "unknown" else worst
+        severity = {"ok": "info", "degraded": "warning", "critical": "critical"}[status]
+    labels = {
+        "capture.inactive": "capture inactive",
+        "capture.activating": "capture restarting",
+        "capture.unknown": "capture state unknown",
+        "capture.not_monitor": "interface not in monitor mode",
+        "capture.stale": "pcap stale",
+        "capture.drop_budget": "capture drop budget exceeded",
+        "capture.drop_warn": "capture drops elevated",
+        "capture.restarts": "capture restarts with errors",
+        "detector.inactive": "detector inactive",
+        "detector.activating": "detector restarting",
+        "detector.unknown": "detector state unknown",
+        "detector.backlog": "detector backlog",
+        "detector.stalled": "detector stalled",
+        "outbox.blocked": "outbox blocked",
+        "outbox.dead": "outbox dead events",
+        "outbox.oldest": "outbox backlog age",
+        "outbox.dropped": "outbox dropped events",
+        "disk.critical": "disk below critical threshold",
+        "disk.low": "disk headroom low",
+        "network.endpoint_not_ready": "stable LAN name not advertised",
+        "network.endpoint_unverified": "explicit LAN name unverified",
+        "network.firewall_mismatch": "firewall does not match LAN",
+        "network.mdns_unresolved": "host cannot resolve .local",
+        "vpn.down": "vpn down",
+        "vpn.unverified": "vpn configured but not verified",
+        "fleet.stale": "fleet config stale",
+        "fleet.unverified": "fleet config not verified",
+        "fleet.error": "fleet config error",
+        "fleet.expired": "fleet config expired",
+        "honeypot.down": "honeypot down",
+        "honeypot.stale": "honeypot stale",
+        "honeypot.dropped": "honeypot event drops",
+        "mirror.missing": "mirror interface missing",
+        "mirror.not_promiscuous": "mirror interface not promiscuous",
+        "mirror.stale": "mirror capture stale",
+        "vpn_suricata.detached": "VPN L7 inspection detached",
+        "clock.unsynced": "clock not synchronized",
+        "clock.unknown": "clock state unknown",
+    }
+    for code in reason_codes:
+        label = labels.get(code, code.replace(".", " "))
+        if label not in reasons:
+            reasons.append(label)
+    return {
+        "status": status,
+        "severity": severity,
+        "reason_codes": reason_codes,
+        "health": health,
+    }
 
 
 def build_health_event(config: Config, now: datetime | None = None) -> dict:
@@ -483,6 +783,7 @@ def build_health_event(config: Config, now: datetime | None = None) -> dict:
         interval_start=interval.isoformat().replace("+00:00", "Z"),
         status=result["status"],
         severity=result["severity"],
+        reason_codes=result.get("reason_codes", []),
         health=result["health"],
         heartbeat_interval_s=HEALTH_INTERVAL_SECONDS,
         stale_after_seconds=HEALTH_STALE_AFTER_SECONDS,

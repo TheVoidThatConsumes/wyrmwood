@@ -841,17 +841,17 @@ def test_endpoint_for_client_defaults_to_mdns(tmp_path):
     )
 
 
-def test_record_profile_stores_hash_not_content(tmp_path):
-    import hashlib
+def test_record_profile_stores_metadata_not_content_or_hash(tmp_path):
     from pathlib import Path
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     data = vpn_mod.record_profile(
         cfg, kind="ikev2-psk", endpoint="sensor.lan", content="PSK TOP-SECRET"
     )
-    assert data["sha256"] == hashlib.sha256(b"PSK TOP-SECRET").hexdigest()
+    assert "sha256" not in data
     raw = (Path(cfg.state_dir) / "vpn-profile.json").read_text()
     assert "TOP-SECRET" not in raw
+    assert "sha256" not in raw
     assert vpn_mod.profile_state(cfg)["endpoint"] == "sensor.lan"
 
 
@@ -896,3 +896,110 @@ def test_vpn_endpoint_validation(tmp_path):
     cfg.vpn.endpoint_name = "auto"
     cfg.vpn.endpoint_mode = "lan"
     cfg.validate()
+
+
+def test_verify_vpn_live_wireguard_reports_peer_counts(monkeypatch, tmp_path):
+    from wyrm import vpn as vpn_mod
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.vpn.enabled = True
+    cfg.vpn.provider = "wireguard"
+    cfg.vpn.interface = "wg0"
+    monkeypatch.setattr(vpn_mod, "interface_state", lambda name: (True, True))
+    monkeypatch.setattr(
+        vpn_mod.shutil, "which", lambda name: "/usr/bin/wg" if name == "wg" else None
+    )
+    now = int(time.time())
+    monkeypatch.setattr(
+        vpn_mod,
+        "read_wg_peers",
+        lambda name: {
+            "peer-a": {"latest_handshake": now - 10},
+            "peer-b": {"latest_handshake": 0},
+        },
+    )
+    result = vpn_mod.verify_vpn_live(cfg)
+    assert result["state"] == "up"
+    assert result["live_state"] == "up"
+    assert result["provider"] == "wireguard"
+    assert result["peer_count"] == 2
+    assert result["connected_peer_count"] == 1
+    assert result["sa_count"] is None
+    assert "public_key" not in json.dumps(result)
+    assert "endpoint" not in json.dumps(result)
+
+
+def test_verify_vpn_live_wireguard_down_is_not_green(monkeypatch, tmp_path):
+    from wyrm import vpn as vpn_mod
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.vpn.enabled = True
+    cfg.vpn.interface = "wg0"
+    monkeypatch.setattr(vpn_mod, "interface_state", lambda name: (True, False))
+    result = vpn_mod.verify_vpn_live(cfg)
+    assert result["state"] == "down"
+    assert result["live_state"] == "down"
+    assert result["connected_peer_count"] == 0
+
+
+def test_verify_vpn_live_strongswan_uses_live_sas(monkeypatch, tmp_path):
+    from wyrm import vpn as vpn_mod
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.vpn.enabled = True
+    cfg.vpn.provider = "strongswan"
+    monkeypatch.setattr(
+        vpn_mod.shutil, "which",
+        lambda name: "/usr/sbin/swanctl" if name == "swanctl" else None,
+    )
+    monkeypatch.setattr(
+        vpn_mod, "_run",
+        lambda command, **kwargs: type(
+            "P", (), {"stdout": "  child-sa:\n    state: INSTALLED\n"}
+        )(),
+    )
+    result = vpn_mod.verify_vpn_live(cfg)
+    assert result["state"] == "up"
+    assert result["live_state"] == "up"
+    assert result["sa_count"] == 1
+
+
+def test_verify_vpn_live_strongswan_no_sa_is_down(monkeypatch, tmp_path):
+    from wyrm import vpn as vpn_mod
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.vpn.enabled = True
+    cfg.vpn.provider = "strongswan"
+    monkeypatch.setattr(
+        vpn_mod.shutil, "which",
+        lambda name: "/usr/sbin/swanctl" if name == "swanctl" else None,
+    )
+    monkeypatch.setattr(
+        vpn_mod, "_run", lambda command, **kwargs: type("P", (), {"stdout": ""})()
+    )
+    result = vpn_mod.verify_vpn_live(cfg)
+    assert result["state"] == "down"
+    assert result["sa_count"] == 0
+
+
+def test_vpn_live_state_round_trip_and_staleness(tmp_path, monkeypatch):
+    from wyrm import vpn as vpn_mod
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    payload = {
+        "state": "up",
+        "live_state": "up",
+        "provider": "wireguard",
+        "peer_count": 1,
+        "connected_peer_count": 1,
+        "sa_count": None,
+        "checked_at": "2026-12-07T18:00:00Z",
+        "error": None,
+    }
+    vpn_mod.write_vpn_live_state(cfg, payload)
+    assert vpn_mod.read_vpn_live_state(cfg)["live_state"] == "up"
+    payload["checked_at"] = "2020-01-01T00:00:00Z"
+    vpn_mod.write_vpn_live_state(cfg, payload)
+    stale = vpn_mod.read_vpn_live_state(cfg)
+    assert stale["live_state"] == "unknown"
+    assert stale["error"] == "live verification stale"

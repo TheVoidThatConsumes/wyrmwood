@@ -2,7 +2,7 @@
 
 A profile is a 0600 artifact (Apple IKEv2 mobileconfig or WireGuard config)
 stored under ``state_dir/vpn-profiles/``. Metadata records identity, endpoint,
-SHA-256 revision and expiry, never the secret. The artifact is delivered once
+Opaque non-secret revision and expiry, never the secret. The artifact is delivered once
 and removed; callers never print the PSK/private key.
 """
 from __future__ import annotations
@@ -107,7 +107,9 @@ class ProfileStore:
             name=name,
             kind=kind,
             endpoint=endpoint,
-            revision=hashlib.sha256(payload).hexdigest(),
+            revision=hashlib.sha256(
+                f"{profile_id}:{name}:{kind}:{endpoint}:{created.isoformat()}".encode()
+            ).hexdigest(),
             created_at=_iso(created),
             expires_at=_iso(expires),
         )

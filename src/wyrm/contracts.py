@@ -318,6 +318,7 @@ def health_event(
     status: str,
     health: dict[str, Any],
     severity: str = "info",
+    reason_codes: list[str] | None = None,
     heartbeat_interval_s: int = HEALTH_INTERVAL_SECONDS,
     stale_after_seconds: int = HEALTH_STALE_AFTER_SECONDS,
     sensor_id: str | None = None,
@@ -345,7 +346,12 @@ def health_event(
         "sensor_id": sensor_id,
         "severity": severity,
         "entities": {field: None for field in ENTITY_FIELDS},
-        "data": {"status": status, "capture_role": capture_role, "health": health},
+        "data": {
+            "status": status,
+            "reason_codes": list(reason_codes or []),
+            "capture_role": capture_role,
+            "health": health,
+        },
     }
 
 

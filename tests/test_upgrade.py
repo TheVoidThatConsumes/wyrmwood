@@ -90,7 +90,7 @@ def test_future_schema_is_rejected():
 def test_cli_upgrade_check(tmp_path, capsys):
     path = tmp_path / "config.json"
     write_legacy(path)
-    assert main(["--config", str(path), "upgrade", "--check"]) == 0
+    assert main(["--config", str(path), "config-migrate", "--check"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["changed"] is True
     assert path.read_text(encoding="utf-8").startswith("{")

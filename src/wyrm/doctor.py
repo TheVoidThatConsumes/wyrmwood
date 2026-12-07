@@ -784,12 +784,12 @@ def _check_vpn_network(config: Config) -> list[Check]:
             )
     profile = profile_state(config)
     if profile:
-        digest = str(profile.get("sha256") or "")[:12]
         checks.append(
             Check(
                 "vpn profile",
                 "PASS",
-                f"{profile.get('kind')} {digest} endpoint={profile.get('endpoint')}",
+                f"{profile.get('kind')} generated={profile.get('generated_at')} "
+                f"endpoint={profile.get('endpoint')}",
             )
         )
     else:
