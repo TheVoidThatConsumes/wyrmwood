@@ -65,7 +65,7 @@ openssl pkeyutl -verify -rawin -pubin \
 
 # optional post-quantum manifest signature
 openssl pkeyutl -verify -rawin -pubin \
-  -inkey wyrm-release-mldsa.pub \
+  -inkey packaging/wyrm-release-mldsa.pub \
   -in SHA256SUMS -sigfile SHA256SUMS.mldsa.sig
 
 sha256sum -c SHA256SUMS
