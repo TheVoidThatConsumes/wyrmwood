@@ -33,9 +33,10 @@ def test_document_binds_image_source_and_sboms(tmp_path):
     image = ca.ImageInfo(
         reference="wyrmwood:test",
         image_id="sha256:" + "a" * 64,
-        tar_sha256="b" * 64,
+        export_tar_sha256="b" * 64,
         size_bytes=1234,
         created="2026-12-07T00:00:00Z",
+        diff_ids=("sha256:" + "d" * 64,),
     )
     document = ca.build_document(
         image,
@@ -49,7 +50,10 @@ def test_document_binds_image_source_and_sboms(tmp_path):
     assert document["product"] == "wyrmwood"
     assert document["version"] == "0.3.0"
     assert document["image"]["id"] == image.image_id
-    assert document["image"]["tar_sha256"] == "b" * 64
+    assert document["image"]["id"] == "sha256:" + "a" * 64
+    assert document["image"]["rootfs_diff_ids"] == ["sha256:" + "d" * 64]
+    assert document["image"]["export"]["tar_sha256"] == "b" * 64
+    assert "export-specific" in document["image"]["export"]["note"]
     assert document["source"]["commit"] == "c" * 40
     assert document["source"]["dirty"] is False
     assert document["source"]["dockerfile_sha256"] == ca.sha256_file(dockerfile)

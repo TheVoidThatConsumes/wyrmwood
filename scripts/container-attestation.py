@@ -45,9 +45,10 @@ CHUNK = 1024 * 1024
 class ImageInfo:
     reference: str
     image_id: str
-    tar_sha256: str
+    export_tar_sha256: str
     size_bytes: int
     created: str
+    diff_ids: tuple[str, ...] = ()
 
 
 def sha256_file(path: Path) -> str:
@@ -120,9 +121,10 @@ def inspect_image(reference: str) -> ImageInfo:
     return ImageInfo(
         reference=reference,
         image_id=data["Id"],
-        tar_sha256=digest.hexdigest(),
+        export_tar_sha256=digest.hexdigest(),
         size_bytes=size,
         created=data.get("Created", ""),
+        diff_ids=tuple(data.get("RootFS", {}).get("Layers", [])),
     )
 
 
@@ -146,8 +148,13 @@ def build_document(
         "image": {
             "reference": image.reference,
             "id": image.image_id,
-            "tar_sha256": image.tar_sha256,
-            "size_bytes": image.size_bytes,
+            "rootfs_diff_ids": list(image.diff_ids),
+            "export": {
+                "tar_sha256": image.export_tar_sha256,
+                "size_bytes": image.size_bytes,
+                "note": "docker save output; byte hash is export-specific, "
+                "not stable across re-exports of the same image id",
+            },
             "created": image.created,
         },
         "source": {
@@ -279,7 +286,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"signed: {args.output} / {signature.name}")
     else:
         print(f"unsigned (no --sign-key): {args.output}")
-    print(f"image: {image.image_id} tar_sha256={image.tar_sha256}")
+    print(f"image: {image.image_id} export_tar_sha256={image.export_tar_sha256}")
     return 0
 
 

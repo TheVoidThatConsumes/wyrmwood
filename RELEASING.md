@@ -90,9 +90,10 @@ python3 scripts/container-attestation.py \
   --public-key packaging/wyrm-release-ed25519.pub
 ```
 
-The output records the image ID, `docker save` tarball SHA-256, source commit
-and dirty state, Dockerfile hash, SPDX/CycloneDX hashes, base image and signing
-metadata. `--sign-key` is required for a releasable artifact; without it the
+The output records the stable image ID, rootfs layer digests, the
+`docker save` export hash (export-specific, not reproduced by a later save),
+source commit and dirty state, Dockerfile hash, SPDX/CycloneDX hashes, base
+image and signing metadata. `--sign-key` is required for a releasable artifact; without it the
 document is written with `"status": "unsigned"` and must not be published.
 
 ```bash
@@ -102,8 +103,9 @@ python3 scripts/container-attestation.py --verify \
   --public-key packaging/wyrm-release-ed25519.pub
 ```
 
-The release manifest includes the attestation JSON when it is present. A signed
-attestation is only valid for the exact image tarball digest it records.
+The release manifest includes the attestation JSON when it is present. Verify the image id locally with
+`docker image inspect --format '{{.Id}}' wyrmwood:0.3.0`; a signed attestation
+is only valid for the image id and layer digests it records.
 
 ## Publishing and deploying
 
