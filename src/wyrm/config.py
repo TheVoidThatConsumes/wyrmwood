@@ -387,6 +387,16 @@ class MirrorConfig:
 
 
 @dataclass
+class ControlConfig:
+    """Local authenticated profile API. Loopback by default, no public ingress."""
+
+    enabled: bool = False
+    bind: str = "127.0.0.1"
+    port: int = 8787
+    token: str | None = None
+
+
+@dataclass
 class Config:
     schema_version: int = CONFIG_SCHEMA_VERSION
     interface: str = "wlan1"
@@ -405,6 +415,7 @@ class Config:
     honeypot: HoneypotConfig = field(default_factory=HoneypotConfig)
     location: LocationConfig = field(default_factory=LocationConfig)
     mirror: MirrorConfig = field(default_factory=MirrorConfig)
+    control: ControlConfig = field(default_factory=ControlConfig)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Config":
@@ -430,6 +441,7 @@ class Config:
             ("nids", NidsConfig),
             ("retention", RetentionConfig),
             ("outputs", OutputConfig),
+            ("control", ControlConfig),
         ):
             raw = data.get(section, {})
             if isinstance(raw, dict):
@@ -496,6 +508,7 @@ class Config:
                 "honeypot",
                 "location",
                 "mirror",
+                "control",
             }
         }
         hp_data = data.get("honeypot", {})
@@ -552,6 +565,7 @@ class Config:
             honeypot=honeypot,
             location=LocationConfig(**_known(LocationConfig, data.get("location", {}))),
             mirror=MirrorConfig(**_known(MirrorConfig, data.get("mirror", {}))),
+            control=ControlConfig(**_known(ControlConfig, data.get("control", {}))),
         )
 
     def validate(self) -> None:
@@ -1316,6 +1330,44 @@ class Config:
             _is_int(mirror.snaplen) and 0 <= mirror.snaplen <= 65535,
             "mirror.snaplen must be 0..65535",
         )
+
+        control = self.control
+        check(isinstance(control.enabled, bool), "control.enabled must be boolean")
+        bind_ok = False
+        if isinstance(control.bind, str):
+            try:
+                address = ipaddress.ip_address(control.bind)
+            except ValueError:
+                address = None
+            bind_ok = bool(
+                address
+                and (
+                    address.is_loopback
+                    or (
+                        address.is_private
+                        and not address.is_unspecified
+                        and not address.is_multicast
+                    )
+                )
+            )
+        check(
+            bind_ok,
+            "control.bind must be a loopback or private address",
+        )
+        check(
+            _is_int(control.port) and 1 <= control.port <= 65535,
+            "control.port must be 1..65535",
+        )
+        check(
+            control.token is None
+            or (isinstance(control.token, str) and len(control.token) >= 16),
+            "control.token must be at least 16 characters",
+        )
+        if control.enabled:
+            check(
+                isinstance(control.token, str) and len(control.token) >= 16,
+                "control.token is required when control.enabled=true",
+            )
 
         if errors:
             raise ValueError("invalid config: " + "; ".join(errors))

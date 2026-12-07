@@ -258,6 +258,50 @@ wyrm report --since 7d --format csv --redact-macs > report.csv
 wyrm detect /var/lib/wyrm/spool/live-20261202-140000.pcap --json
 ```
 
+## Local control API (optional)
+
+Off by default. `control.enabled=true` starts an authenticated HTTP API inside
+`wyrmd` for local profile delivery and Ocelli/Gossamer integration. It binds
+loopback by default; a private LAN address is allowed only with a bearer token.
+There is no public ingress, relay or cloud dependency.
+
+```json
+"control": {
+  "enabled": true,
+  "bind": "127.0.0.1",
+  "port": 8787,
+  "token": "at-least-16-characters"
+}
+```
+
+The token is write-only and redacted from `wyrm config show`. Every request
+needs `Authorization: Bearer <token>`.
+
+```bash
+TOKEN='…'  # from the local config, not printed
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8787/api/v1/version
+curl -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"tablet","kind":"ikev2-psk"}' \
+  http://127.0.0.1:8787/api/v1/vpn/profiles
+```
+
+Profile endpoints:
+
+- `POST /api/v1/vpn/profiles` — issue a one-time profile (metadata returned).
+- `GET /api/v1/vpn/profiles` — list metadata; no secrets.
+- `GET /api/v1/vpn/profiles/{id}/artifact` — one-time artifact download; then
+  `410` and the server copy is deleted.
+- `POST /api/v1/vpn/profiles/{id}/rotate` — revoke the old profile and issue a
+  new artifact.
+- `DELETE /api/v1/vpn/profiles/{id}` — revoke.
+- `GET /api/v1/health`, `GET /api/v1/version` — status.
+
+Metadata carries `id`, `name`, `kind`, `endpoint`, `revision` (SHA-256 of the
+artifact), timestamps and revocation state. It never carries a PSK, private key
+or artifact bytes. The artifact is the only secret carrier; Ocelli/Gossamer must
+stream it once and never persist or log it.
+
 ## How it works
 
 ```text
@@ -460,6 +504,12 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "rotate_seconds": 300,
     "settle_seconds": 8,
     "snaplen": 0
+  },
+  "control": {
+    "enabled": false,
+    "bind": "127.0.0.1",
+    "port": 8787,
+    "token": null
   }
 }
 

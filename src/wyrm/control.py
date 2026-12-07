@@ -1,0 +1,309 @@
+"""Local authenticated control API.
+
+Loopback by default; a private LAN bind is allowed only with a bearer token.
+The profile artifact endpoint is one-time: it streams the bytes, marks the
+profile consumed and deletes the server artifact. Metadata never contains a
+PSK, private key or artifact bytes.
+"""
+from __future__ import annotations
+
+import hmac
+import json
+import logging
+import re
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+from . import __version__
+from .config import Config
+from .health import collect_health
+from .profiles import ProfileError, ProfileStore, build_configured_profile
+
+LOG = logging.getLogger("wyrm.control")
+
+MAX_BODY = 64 * 1024
+CONTENT_TYPES = {
+    "ikev2-psk": "application/x-apple-aspen-config",
+    "wireguard": "text/plain; charset=utf-8",
+}
+EXTENSIONS = {"ikev2-psk": ".mobileconfig", "wireguard": ".conf"}
+
+
+def _error_status(exc: ProfileError) -> int:
+    message = str(exc).lower()
+    if "unknown profile" in message:
+        return 404
+    if any(
+        marker in message
+        for marker in ("revoked", "already been downloaded", "expired")
+    ):
+        return 410
+    if any(
+        marker in message
+        for marker in (
+            "endpoint",
+            "provider",
+            "cannot resolve",
+            "no wireguard peer",
+            "server key",
+            "client-generated",
+        )
+    ):
+        return 409
+    return 400
+
+
+class _ControlHandler(BaseHTTPRequestHandler):
+    server_version = "wyrm-control/1"
+    sys_version = ""
+
+    def log_message(self, fmt: str, *args) -> None:
+        # Never log headers, bodies or artifact bytes.
+        LOG.info("%s %s", self.command, urlparse(self.path).path)
+
+    @property
+    def config(self) -> Config:
+        return self.server.config  # type: ignore[attr-defined]
+
+    @property
+    def store(self) -> ProfileStore:
+        return self.server.store  # type: ignore[attr-defined]
+
+    def _authorized(self) -> bool:
+        header = self.headers.get("Authorization", "")
+        if not header.startswith("Bearer "):
+            self._json(401, {"error": "missing bearer token"})
+            return False
+        if not hmac.compare_digest(
+            header[7:], self.server.token  # type: ignore[attr-defined]
+        ):
+            self._json(401, {"error": "invalid bearer token"})
+            return False
+        return True
+
+    def _json(self, status: int, payload: dict) -> None:
+        body = json.dumps(payload, sort_keys=True).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _artifact(self, status: int, body: bytes, kind: str, name: str) -> None:
+        safe = re.sub(r"[^A-Za-z0-9_.-]", "_", name) or "wyrm"
+        self.send_response(status)
+        self.send_header("Content-Type", CONTENT_TYPES.get(kind, "application/octet-stream"))
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header(
+            "Content-Disposition",
+            f'attachment; filename="{safe}{EXTENSIONS.get(kind, ".profile")}"',
+        )
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _body(self) -> dict | None:
+        try:
+            length = int(self.headers.get("Content-Length", "0") or 0)
+        except ValueError:
+            self._json(400, {"error": "invalid content length"})
+            return None
+        if length < 0 or length > MAX_BODY:
+            self._json(413, {"error": "request body too large"})
+            return None
+        raw = self.rfile.read(length) if length else b""
+        if not raw:
+            return {}
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError:
+            self._json(400, {"error": "invalid JSON"})
+            return None
+        if not isinstance(payload, dict):
+            self._json(400, {"error": "JSON body must be an object"})
+            return None
+        return payload
+
+    def _profile_entry(self, profile_id: str) -> dict | None:
+        return next(
+            (item for item in self.store.list() if item.get("id") == profile_id),
+            None,
+        )
+
+    def _handle(self, method: str) -> None:
+        if not self._authorized():
+            return
+        path = urlparse(self.path).path.rstrip("/")
+        prefix = "/api/v1"
+        if not path.startswith(prefix):
+            self._json(404, {"error": "not found"})
+            return
+        route = path[len(prefix) :]
+
+        if method == "GET" and route == "/version":
+            self._json(200, {"version": __version__, "schema_version": 1})
+            return
+        if method == "GET" and route == "/health":
+            result = collect_health(self.config)
+            self._json(200, result)
+            return
+        if method == "GET" and route == "/vpn/profiles":
+            self._json(200, {"profiles": self.store.list()})
+            return
+        if method == "POST" and route == "/vpn/profiles":
+            payload = self._body()
+            if payload is None:
+                return
+            name = payload.get("name")
+            kind = payload.get("kind", "ikev2-psk")
+            ttl = payload.get("ttl_seconds", 86400)
+            if not isinstance(name, str) or not name.strip():
+                self._json(400, {"error": "name is required"})
+                return
+            if kind not in CONTENT_TYPES:
+                self._json(400, {"error": "kind must be ikev2-psk or wireguard"})
+                return
+            if not isinstance(ttl, int) or not 60 <= ttl <= 7 * 86400:
+                self._json(400, {"error": "ttl_seconds must be 60..604800"})
+                return
+            try:
+                artifact, endpoint = build_configured_profile(
+                    self.config, name.strip(), kind
+                )
+                profile = self.store.issue(
+                    name=name.strip(),
+                    kind=kind,
+                    endpoint=endpoint,
+                    payload=artifact,
+                    ttl_seconds=ttl,
+                )
+            except ProfileError as exc:
+                self._json(_error_status(exc), {"error": str(exc)})
+                return
+            self._json(201, {"profile": profile.public()})
+            return
+
+        if route.startswith("/vpn/profiles/"):
+            rest = route[len("/vpn/profiles/") :]
+            parts = rest.split("/")
+            profile_id = parts[0]
+            action = parts[1] if len(parts) > 1 else ""
+            entry = self._profile_entry(profile_id)
+            if entry is None:
+                self._json(404, {"error": "unknown profile"})
+                return
+            if method == "GET" and action == "artifact":
+                try:
+                    artifact = self.store.consume(profile_id)
+                except ProfileError as exc:
+                    self._json(_error_status(exc), {"error": str(exc)})
+                    return
+                self._artifact(
+                    200, artifact, str(entry.get("kind")), str(entry.get("name"))
+                )
+                return
+            if method == "POST" and action == "rotate":
+                payload = self._body()
+                if payload is None:
+                    return
+                ttl = payload.get("ttl_seconds", 86400)
+                if not isinstance(ttl, int) or not 60 <= ttl <= 7 * 86400:
+                    self._json(400, {"error": "ttl_seconds must be 60..604800"})
+                    return
+                try:
+                    artifact, _endpoint = build_configured_profile(
+                        self.config,
+                        str(entry.get("name")),
+                        str(entry.get("kind")),
+                    )
+                    profile = self.store.rotate(
+                        profile_id, artifact, ttl_seconds=ttl
+                    )
+                except ProfileError as exc:
+                    self._json(_error_status(exc), {"error": str(exc)})
+                    return
+                self._json(
+                    201, {"profile": profile.public(), "rotated_from": profile_id}
+                )
+                return
+            if method == "DELETE" and not action:
+                try:
+                    self.store.revoke(profile_id)
+                except ProfileError as exc:
+                    self._json(_error_status(exc), {"error": str(exc)})
+                    return
+                self._json(200, {"id": profile_id, "revoked": True})
+                return
+        self._json(404, {"error": "not found"})
+
+    def do_GET(self) -> None:  # noqa: N802
+        self._handle("GET")
+
+    def do_POST(self) -> None:  # noqa: N802
+        self._handle("POST")
+
+    def do_DELETE(self) -> None:  # noqa: N802
+        self._handle("DELETE")
+
+    def do_PUT(self) -> None:  # noqa: N802
+        self._json(405, {"error": "method not allowed"})
+
+    def do_PATCH(self) -> None:  # noqa: N802
+        self._json(405, {"error": "method not allowed"})
+
+
+class ControlServer:
+    """Start/stop the local control API on a background thread."""
+
+    def __init__(self, config: Config, *, port: int | None = None) -> None:
+        self.config = config
+        self._port = port
+        self._httpd: ThreadingHTTPServer | None = None
+        self._thread: threading.Thread | None = None
+
+    @property
+    def url(self) -> str | None:
+        if self._httpd is None:
+            return None
+        host, port = self._httpd.server_address[:2]
+        return f"http://{host}:{port}/api/v1"
+
+    def start(self) -> str:
+        token = self.config.control.token
+        if not token:
+            raise RuntimeError("control.token is required")
+        httpd = ThreadingHTTPServer(
+            (
+                self.config.control.bind,
+                self._port if self._port is not None else self.config.control.port,
+            ),
+            _ControlHandler,
+        )
+        httpd.daemon_threads = True
+        httpd.config = self.config  # type: ignore[attr-defined]
+        httpd.store = ProfileStore(  # type: ignore[attr-defined]
+            Path(self.config.state_dir) / "vpn-profiles"
+        )
+        httpd.token = token  # type: ignore[attr-defined]
+        self._httpd = httpd
+        self._thread = threading.Thread(
+            target=httpd.serve_forever, name="wyrm-control", daemon=True
+        )
+        self._thread.start()
+        LOG.info("control API listening on %s", self.url)
+        return self.url or ""
+
+    def stop(self) -> None:
+        if self._httpd is None:
+            return
+        self._httpd.shutdown()
+        self._httpd.server_close()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+        self._httpd = None
+        self._thread = None

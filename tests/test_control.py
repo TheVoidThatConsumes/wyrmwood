@@ -1,0 +1,137 @@
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+
+import pytest
+
+from wyrm import control
+from wyrm.config import Config
+
+
+def _request(base, method, path, token=None, body=None):
+    data = json.dumps(body).encode() if body is not None else None
+    request = urllib.request.Request(base + path, data=data, method=method)
+    if token:
+        request.add_header("Authorization", f"Bearer {token}")
+    if data is not None:
+        request.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, response.headers, response.read()
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.headers, exc.read()
+
+
+def _start(tmp_path, monkeypatch, token="t" * 32):
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.control.enabled = True
+    cfg.control.bind = "127.0.0.1"
+    cfg.control.port = 8787
+    cfg.control.token = token
+    cfg.vpn.endpoint_name = "sensor.lan"
+    cfg.vpn.provider = "strongswan"
+    monkeypatch.setattr(
+        control,
+        "build_configured_profile",
+        lambda config, name, kind: (b"artifact-bytes", "sensor.lan"),
+    )
+    server = control.ControlServer(cfg, port=0)
+    base = server.start()
+    return server, base, cfg
+
+
+def test_control_requires_bearer_token(tmp_path, monkeypatch):
+    server, base, _ = _start(tmp_path, monkeypatch)
+    try:
+        status, _, _ = _request(base, "GET", "/version")
+        assert status == 401
+        status, _, body = _request(base, "GET", "/version", "t" * 32)
+        assert status == 200
+        assert b"schema_version" in body
+    finally:
+        server.stop()
+
+
+def test_profile_issue_list_artifact_rotate_delete(tmp_path, monkeypatch):
+    server, base, _ = _start(tmp_path, monkeypatch)
+    token = "t" * 32
+    try:
+        status, _, body = _request(
+            base,
+            "POST",
+            "/vpn/profiles",
+            token,
+            {"name": "tablet", "kind": "ikev2-psk", "ttl_seconds": 3600},
+        )
+        assert status == 201
+        profile = json.loads(body)["profile"]
+        assert profile["endpoint"] == "sensor.lan"
+        assert "artifact" not in profile
+        profile_id = profile["id"]
+
+        status, _, body = _request(base, "GET", "/vpn/profiles", token)
+        assert status == 200
+        listed = json.loads(body)["profiles"]
+        assert listed[0]["id"] == profile_id
+        assert "artifact-bytes" not in body.decode()
+
+        status, headers, body = _request(
+            base, "GET", f"/vpn/profiles/{profile_id}/artifact", token
+        )
+        assert status == 200
+        assert body == b"artifact-bytes"
+        assert headers["Content-Type"] == "application/x-apple-aspen-config"
+
+        status, _, _ = _request(
+            base, "GET", f"/vpn/profiles/{profile_id}/artifact", token
+        )
+        assert status == 410
+
+        status, _, body = _request(
+            base,
+            "POST",
+            "/vpn/profiles",
+            token,
+            {"name": "tablet", "kind": "ikev2-psk"},
+        )
+        assert status == 201
+        old_id = json.loads(body)["profile"]["id"]
+        status, _, body = _request(
+            base, "POST", f"/vpn/profiles/{old_id}/rotate", token, {}
+        )
+        assert status == 201
+        rotated = json.loads(body)
+        assert rotated["rotated_from"] == old_id
+        assert rotated["profile"]["id"] != old_id
+
+        status, _, _ = _request(base, "DELETE", f"/vpn/profiles/{old_id}", token)
+        assert status == 200
+        status, _, _ = _request(
+            base, "GET", f"/vpn/profiles/{old_id}/artifact", token
+        )
+        assert status == 410
+    finally:
+        server.stop()
+
+
+def test_control_config_requires_token_and_private_bind(tmp_path):
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.control.enabled = True
+    cfg.control.token = None
+    with pytest.raises(ValueError):
+        cfg.validate()
+    cfg.control.token = "t" * 32
+    cfg.control.bind = "0.0.0.0"
+    with pytest.raises(ValueError):
+        cfg.validate()
+    cfg.control.bind = "127.0.0.1"
+    cfg.validate()
+
+
+def test_control_token_is_redacted_in_config_show():
+    from wyrm.cli import _redacted_config
+
+    data = {"control": {"token": "secret-control-token"}}
+    assert _redacted_config(data)["control"]["token"] == "***"

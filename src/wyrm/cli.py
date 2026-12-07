@@ -2106,6 +2106,9 @@ def _redacted_config(data: dict, show_secrets: bool = False) -> dict:
     for key in ("ocelli_token", "elastic_api_key", "webhook_url"):
         if outputs.get(key):
             outputs[key] = "***"
+    control = out.get("control") or {}
+    if control.get("token"):
+        control["token"] = "***"
     return out
 
 
