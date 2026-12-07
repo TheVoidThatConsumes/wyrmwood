@@ -10,7 +10,9 @@ def test_mac_oui_extraction():
     assert mac_oui("not-a-mac") is None
 
 
-def test_builtin_vendor_lookup():
+def test_builtin_vendor_lookup(monkeypatch):
+    from wyrm import oui as oui_module
+    monkeypatch.setattr(oui_module, "DEFAULT_OUI_PATHS", ())
     resolver = OuiResolver()
     assert resolver.vendor_of("00:13:37:00:00:01") == "Hak5"
     assert resolver.vendor_of("f4:f2:6d:00:00:01") == "TP-Link"
@@ -30,3 +32,12 @@ def test_file_overrides_builtin(tmp_path):
     assert resolver.vendor_of("00:13:37:00:00:01") == "TotallyLegit Corp"
     assert resolver.vendor_of("f4:f2:6d:00:00:01") == "Also Legit"
     assert resolver.vendor_of("24:a4:3c:00:00:01") == "Ubiquiti"  # builtin fallback
+
+
+def test_default_oui_path_discovery(tmp_path, monkeypatch):
+    from wyrm import oui as oui_module
+    path = tmp_path / "oui.txt"
+    path.write_text("00-0C-E7   (hex)\t\tMediaTek Inc\n")
+    monkeypatch.setattr(oui_module, "DEFAULT_OUI_PATHS", (str(path),))
+    resolver = oui_module.OuiResolver()
+    assert resolver.vendor_of("00:0c:e7:72:17:e5") == "MediaTek Inc"

@@ -45,7 +45,7 @@ Version: $VERSION
 Section: net
 Priority: optional
 Architecture: all
-Depends: python3, python3-venv, python3-pip, tcpdump, iw, wireless-regdb, libpcap0.8, wireguard-tools
+Depends: python3, python3-venv, python3-pip, tcpdump, iw, wireless-regdb, libpcap0.8, wireguard-tools, ieee-data
 Recommends: tshark
 Maintainer: Wyrmwood contributors
 Description: 802.11 wireless intrusion detection sensor

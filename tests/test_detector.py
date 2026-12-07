@@ -618,7 +618,9 @@ def test_fingerprint_covers_full_ie_values():
     assert a != b
 
 
-def test_vendor_mismatch_detected():
+def test_vendor_mismatch_detected(monkeypatch):
+    from wyrm import oui as oui_module
+    monkeypatch.setattr(oui_module, "DEFAULT_OUI_PATHS", ())
     cfg = DetectionConfig(
         rogue_ssid_allowlist=["HomeNet"],
         rogue_ap_allowlist=[],
@@ -635,7 +637,9 @@ def test_vendor_mismatch_detected():
     assert mismatch[0].ssid == "HomeNet"
 
 
-def test_vendor_mismatch_quiet_when_allowed():
+def test_vendor_mismatch_quiet_when_allowed(monkeypatch):
+    from wyrm import oui as oui_module
+    monkeypatch.setattr(oui_module, "DEFAULT_OUI_PATHS", ())
     cfg = DetectionConfig(
         rogue_ssid_allowlist=["HomeNet"],
         detect_vendor_mismatch=True,

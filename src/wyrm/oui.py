@@ -135,11 +135,28 @@ def _load_file(path: str | None) -> dict[str, str]:
     return table
 
 
+DEFAULT_OUI_PATHS = (
+    "/usr/share/ieee-data/oui.txt",
+    "/var/lib/ieee-data/oui.txt",
+    "/usr/share/misc/oui.txt",
+)
+
+
 class OuiResolver:
     """Cached OUI lookup: optional IEEE file first, built-in table second."""
 
     def __init__(self, oui_file: str | None = None) -> None:
-        self._file_table = _load_file(oui_file) if oui_file else {}
+        if oui_file:
+            paths = (oui_file,)
+        else:
+            paths = DEFAULT_OUI_PATHS
+        self._file_table: dict[str, str] = {}
+        for candidate in paths:
+            if Path(candidate).is_file():
+                table = _load_file(candidate)
+                if table:
+                    self._file_table = table
+                    break
 
     def vendor_of(self, mac: str | None) -> str | None:
         if not mac:

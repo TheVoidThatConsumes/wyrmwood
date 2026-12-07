@@ -74,6 +74,7 @@ else
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -y
   apt-get install -y python3 python3-venv python3-pip tcpdump iw wireless-regdb libpcap0.8 wireguard-tools
+  apt-get install -y ieee-data || echo "  (ieee-data optional; vendor names fall back to the curated table)"
   if [ "$WITH_IKEV2" = "1" ]; then
     apt-get install -y strongswan-swanctl charon-systemd
   fi
@@ -83,6 +84,7 @@ else
   fi
 elif command -v dnf >/dev/null 2>&1; then
   dnf install -y python3 python3-pip tcpdump iw wireless-regdb libpcap wireguard-tools
+  dnf install -y ieee-data || echo "  (ieee-data optional; vendor names fall back to the curated table)"
   if [ "$WITH_IKEV2" = "1" ]; then
     dnf install -y strongswan
   fi
@@ -92,6 +94,7 @@ elif command -v dnf >/dev/null 2>&1; then
   fi
 elif command -v pacman >/dev/null 2>&1; then
   pacman -Sy --noconfirm python python-pip tcpdump iw wireless-regdb libpcap wireguard-tools
+  pacman -S --noconfirm ieee-data || echo "  (ieee-data optional; vendor names fall back to the curated table)"
   if [ "$WITH_IKEV2" = "1" ]; then
     pacman -S --noconfirm strongswan
   fi

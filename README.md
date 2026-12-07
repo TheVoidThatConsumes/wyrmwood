@@ -81,7 +81,8 @@ Per-alert-type throttle buckets (Kismet-style rate/burst limits, e.g.
 stays unfiltered for forensics. The watchdog also maintains a bounded
 device-timeline store (`/var/lib/wyrm/state/devices.json`, 0600): per-BSSID
 SSIDs, channels and PMF state, pruned by retention and exposed in the health
-heartbeat as `devices_tracked`.
+heartbeat as `devices_tracked`. Vendor names use the packaged IEEE OUI table
+when `ieee-data` is installed; set `detection.oui_file` to override it.
 
 ## Quick start
 

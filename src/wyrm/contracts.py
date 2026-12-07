@@ -325,6 +325,7 @@ def device_event(
     rsn_digest: str | None = None,
     signal_mean_dbm: int | None = None,
     counters: dict[str, int] | None = None,
+    stable: bool = True,
     sensor_id: str | None = None,
 ) -> dict[str, Any]:
     """Ocelli envelope for one persistent device-timeline observation.
@@ -374,6 +375,7 @@ def device_event(
         "rsn_digest": rsn_digest,
         "signal_mean_dbm": signal_mean_dbm,
         "counters": counters,
+        "stable": bool(stable),
     }
     identity = {
         "host": host,
@@ -389,6 +391,7 @@ def device_event(
         "rsn_digest": rsn_digest,
         "signal_mean_dbm": signal_mean_dbm,
         "counters": counters,
+        "stable": bool(stable),
     }
     entities = {field: None for field in ENTITY_FIELDS}
     entities["mac"] = mac
