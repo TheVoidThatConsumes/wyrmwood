@@ -319,7 +319,7 @@ class VpnConfig:
     # invalidate an issued profile; resolve this name to the current address
     # (DNS, mDNS or the Ocelli endpoint record).
     endpoint_name: str | None = None
-    endpoint_mode: str = "lan"  # lan | public | relay
+    endpoint_mode: str = "lan"  # lan | public (relay is not implemented)
     # WiFi-native full-L7 path: when set, this is the tunnel interface a
     # Suricata instance watches (traffic lands decrypted on the concentrator);
     # doctor and health verify the interface and Suricata attachment.
@@ -961,8 +961,8 @@ class Config:
                 "(no scheme, path or port)",
             )
         check(
-            vpn.endpoint_mode in {"lan", "public", "relay"},
-            "vpn.endpoint_mode must be one of: lan, public, relay",
+            vpn.endpoint_mode in {"lan", "public"},
+            "vpn.endpoint_mode must be one of: lan, public",
         )
         check(
             vpn.suricata_interface is None

@@ -674,8 +674,11 @@ is an explicit override for a fixed-address deployment.
 `wyrmd` reconciles the IKE/WireGuard firewall when the uplink changes (15 s
 poll, first tick forced), and the firewall accepts RFC1918 ranges so a DHCP or
 AP change does not strand the VPN. `wyrm doctor` reports `vpn network`,
-`vpn endpoint`, and `vpn profile` drift. LAN-only mode still requires the client
-to be on the same LAN; cross-network clients need a public endpoint or relay.
+`vpn endpoint`, and `vpn profile` drift. The default deployment is
+**same-LAN and offline-first**: there is no bundled public relay, no cloud
+dependency, and no paid ingress. `vpn.public_endpoint` remains an optional
+operator-provided deployment, not a product default; the `relay` mode is
+reserved and not implemented.
 
 ```json
 "vpn": {
@@ -711,12 +714,13 @@ secrets from the terminal. Delete the setup file once the phone connects.
 Re-provisioning with a new PSK requires `--rotate` so you never silently
 break enrolled devices.
 
-**The profile needs a stable endpoint.** Set `vpn.endpoint_name` (DNS/mDNS) or
-`vpn.public_endpoint` first; `enable-ikev2` refuses to emit a profile that pins
-the sensor's current LAN IP. For a fixed-address lab, pass `--endpoint` as an
-explicit override. A client profile is only valid while its endpoint name
-resolves to the sensor and the client can route to it; cross-network use needs
-a public endpoint or relay, not a new IP typed into the phone.
+**The profile needs a stable LAN endpoint.** Set `vpn.endpoint_name`
+(DNS/mDNS) or `vpn.public_endpoint` first; `enable-ikev2` refuses to emit a
+profile that pins the sensor's current LAN IP. For a fixed-address lab, pass
+`--endpoint` as an explicit override. A client profile is only valid while its
+endpoint name resolves to the sensor and the client can route to it. The
+default deployment is same-LAN; cross-network native VPN is out of scope and
+not implemented as a relay.
 
 `--username <name>` switches to EAP with a
 self-signed server certificate instead of a PSK. `--pq` opts into the
@@ -817,9 +821,10 @@ the VPN dialog; iOS needs a profile) — that extra step is why PSK is the
 default recommendation. Supply `--cert`/`--password-file` for your own
 CA-signed material.
 
-Clients connect from anywhere (mobike), get a virtual IP from
-`vpn.strongswan.eap_pool` (default 10.10.0.0/24), and `wyrm-health` tracks
-the `vpn` role like any other. The PSK/EAP secret is rendered into a
+Clients connect from the LAN and get a virtual IP from
+`vpn.strongswan.eap_pool` (default 10.10.0.0/24). The default deployment is
+same-LAN/offline-first; cross-network is not part of this build. `wyrm-health`
+tracks the `vpn` role like any other. The PSK/EAP secret is rendered into a
 wyrm-managed `0600` `wyrm-secrets.conf` (never `wyrm.conf`) and removed on
 `vpn down`; swanctl errors are redacted before display. `vpn.nat` enables
 `ip_forward` and masquerades the VPN subnets — off by default because it
