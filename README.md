@@ -102,28 +102,26 @@ git clone https://github.com/TheVoidThatConsumes/wyrmwood.git
 cd wyrmwood
 ```
 
-Releases are dual-signed (see [RELEASING.md](RELEASING.md)). minisign
-remains the compatibility trust anchor for the tarball and `SHA256SUMS`
-(`.minisig`); `SHA256SUMS.sig` adds an Ed25519 OpenSSL signature, and the
-optional `SHA256SUMS.mldsa.sig` is ML-DSA-65 for post-quantum readiness.
-Deploy a signed tarball with
-`sudo bash scripts/deploy-host.sh --release dist/wyrmwood-<version>.tar.gz --verify packaging/deploy-minisign.pub --verify-openssl dist/wyrm-release-ed25519.pub`.
+Releases are signed with Ed25519 over `SHA256SUMS` (OpenSSL), with an
+optional ML-DSA-65 post-quantum signature. The signed manifest is the trust
+anchor: the tarball hash is checked against it. New releases do not create
+minisign signatures; `packaging/deploy-minisign.pub` remains only to verify
+0.2.x and older artifacts. Deploy a signed tarball with
+`sudo bash scripts/deploy-host.sh --release dist/wyrmwood-<version>.tar.gz --verify-openssl packaging/wyrm-release-ed25519.pub`.
 
 From `dist/`, verify every signature before installing:
 
 ```bash
 cd dist
-minisign -Vm wyrmwood-<version>.tar.gz -x wyrmwood-<version>.tar.gz.minisig -p ../packaging/deploy-minisign.pub
-minisign -Vm SHA256SUMS -x SHA256SUMS.minisig -p ../packaging/deploy-minisign.pub
-openssl pkeyutl -verify -rawin -pubin -inkey wyrm-release-ed25519.pub -in SHA256SUMS -sigfile SHA256SUMS.sig
-openssl pkeyutl -verify -rawin -pubin -inkey wyrm-release-mldsa.pub -in SHA256SUMS -sigfile SHA256SUMS.mldsa.sig
+openssl pkeyutl -verify -rawin -pubin -inkey ../packaging/wyrm-release-ed25519.pub -in SHA256SUMS -sigfile SHA256SUMS.sig
+openssl pkeyutl -verify -rawin -pubin -inkey ../packaging/wyrm-release-mldsa.pub -in SHA256SUMS -sigfile SHA256SUMS.mldsa.sig
 sha256sum -c SHA256SUMS
 ```
 
-`wyrm-release-ed25519.pub` and `wyrm-release-mldsa.pub` are published with
-the release; the private keys stay on the offline signing drive. The ML-DSA
-command applies when `SHA256SUMS.mldsa.sig` is present; minisign and the
-Ed25519 signature remain mandatory.
+`wyrm-release-ed25519.pub` and `wyrm-release-mldsa.pub` ship in `packaging/`;
+the private keys stay on the offline signing drive. The ML-DSA command applies
+when `SHA256SUMS.mldsa.sig` is present. Legacy 0.2.x artifacts can still be
+checked with `minisign -Vm ... -p packaging/deploy-minisign.pub`.
 
 ### Package install (Debian/Kali/Ubuntu)
 

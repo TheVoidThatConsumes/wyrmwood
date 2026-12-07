@@ -107,6 +107,12 @@
       "ed25519_public_key": "packaging/wyrm-release-ed25519.pub",
       "container_attestation": "dist/wyrmwood-<version>-image-attestation.json (+ .sig)",
       "container_attestation_tool": "scripts/container-attestation.py"
+    },
+    "release_signing": {
+      "primary": "Ed25519 over SHA256SUMS via OpenSSL (SHA256SUMS.sig), required",
+      "post_quantum": "ML-DSA-65 over SHA256SUMS (SHA256SUMS.mldsa.sig), optional",
+      "legacy": "minisign verification for <= 0.2.x artifacts only; new releases do not create .minisig files",
+      "container_attestation": "Ed25519 over the JSON attestation via OpenSSL"
     }
   }
 }

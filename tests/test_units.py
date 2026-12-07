@@ -157,13 +157,11 @@ def test_suricata_wg0_config_meets_ocelli_requirements():
 
 def test_release_script_signs_and_checks_tree():
     release = (PACKAGING / ".." / "scripts" / "release.sh").read_text(encoding="utf-8")
-    assert "minisign -S" in release
+    assert "minisign -S" not in release
     assert "working tree is dirty" in release
-    assert "minisig" in release
     assert "wyrmwood-$VERSION.tar.gz" in release
     assert "-- pyproject.toml README.md LICENSE MANIFEST.in packaging \\" in release
     assert "':(exclude)packaging/deb' src" in release
-    assert "sign_file" in release
     assert "SHA256SUMS" in release
     assert "openssl pkeyutl -sign -rawin" in release
     assert "SHA256SUMS.sig" in release
@@ -203,12 +201,14 @@ def test_uninstaller_removes_wyrm_vpn_artifacts():
 def test_deploy_script_supports_signed_releases():
     deploy = (PACKAGING / ".." / "scripts" / "deploy-host.sh").read_text(encoding="utf-8")
     assert "--release" in deploy
-    assert "--verify" in deploy
     assert "--verify-openssl" in deploy
-    assert "minisign -V" in deploy
-    assert "deploy-minisign.pub" in deploy
     assert "SHA256SUMS.sig" in deploy
     assert "pkeyutl -verify -rawin" in deploy
+    assert "sha256sum -c -" in deploy
+    # minisign remains only as the legacy verifier for <= 0.2.x artifacts.
+    assert "minisign -V" in deploy
+    assert "deploy-minisign.pub" in deploy
+    assert "legacy" in deploy
 
 
 def test_installer_supports_ikev2_flag():

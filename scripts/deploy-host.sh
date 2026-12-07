@@ -11,7 +11,9 @@
 #
 # Usage (as root):
 #   sudo bash scripts/deploy-host.sh [--with-vpn-suricata] [GIT-REF]
-#   sudo bash scripts/deploy-host.sh --release dist/wyrmwood-X.tar.gz --verify <minisign.pub> [--verify-openssl <ed25519.pub>] [--with-vpn-suricata]
+#   sudo bash scripts/deploy-host.sh --release dist/wyrmwood-X.tar.gz --verify-openssl <ed25519.pub> [--with-vpn-suricata]
+#   legacy <= 0.2.x: add --verify <minisign.pub> when the tarball has a .minisig
+#
 #
 # --with-vpn-suricata also installs and starts the second Suricata instance
 # that watches the VPN concentrator tunnel (wg0) for full L7 of VPN peers.
@@ -23,26 +25,27 @@
 # signs them on the offline signing host); when the trusted key exists at
 # /etc/wyrm/deploy-minisign.pub, unsigned deploys warn loudly.
 #
-# --verify-openssl adds the OpenSSL Ed25519 check: after the minisign check,
-# SHA256SUMS.sig is verified against SHA256SUMS with the given .pub PEM. The
-# manifest is taken from next to the tarball when present (the dist/ layout),
-# otherwise from the extracted release root. A mismatch aborts the deploy; a
-# missing signature file warns. The optional SHA256SUMS.mldsa.sig (ML-DSA-65)
-# is verified manually, not by this script.
+# --verify-openssl is the primary release check for 0.3.0+: SHA256SUMS.sig
+# (Ed25519) is verified against SHA256SUMS, then the tarball hash is checked
+# against the signed manifest. The manifest is taken from next to the tarball
+# (the dist/ layout). A mismatch aborts the deploy. --verify <minisign.pub> is
+# retained only for legacy releases that carry a .minisig file; new releases
+# do not produce one. The optional SHA256SUMS.mldsa.sig is verified manually.
 set -euo pipefail
 
 REF=""
 RELEASE=""
 RELEASE_DIR=""
 VERIFY_KEY="${WYRM_DEPLOY_PUBKEY:-/etc/wyrm/deploy-minisign.pub}"
-OPENSSL_VERIFY_KEY=""
+OPENSSL_VERIFY_KEY="${WYRM_DEPLOY_OPENSSL_PUBKEY:-}"
 WITH_VPN_SURICATA=0
+MINISIGN_EXPLICIT=0
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --with-vpn-suricata) WITH_VPN_SURICATA=1; shift ;;
     --release) RELEASE="${2:?missing tarball}"; shift 2 ;;
-    --verify) VERIFY_KEY="${2:?missing public key}"; shift 2 ;;
+    --verify) VERIFY_KEY="${2:?missing public key}"; MINISIGN_EXPLICIT=1; shift 2 ;;
     --verify-openssl) OPENSSL_VERIFY_KEY="${2:?missing public key PEM}"; shift 2 ;;
     -*) echo "unknown argument: $1" >&2; exit 2 ;;
     *) REF="$1"; shift ;;
@@ -70,12 +73,8 @@ if [ -n "$RELEASE" ]; then
     exit 2
   fi
   RELEASE_DIR="$(cd "$(dirname "$RELEASE")" && pwd)"
-  if [ ! -f "$VERIFY_KEY" ]; then
-    echo "wyrm: --release requires --verify <minisign public key> (got: $VERIFY_KEY)" >&2
-    exit 2
-  fi
-  if ! command -v minisign >/dev/null 2>&1; then
-    echo "wyrm: minisign is required for release verification" >&2
+  if [ "$MINISIGN_EXPLICIT" = "1" ] && [ ! -f "$VERIFY_KEY" ]; then
+    echo "wyrm: --verify minisign public key not found: $VERIFY_KEY" >&2
     exit 2
   fi
   if [ -n "$OPENSSL_VERIFY_KEY" ]; then
@@ -87,6 +86,14 @@ if [ -n "$RELEASE" ]; then
       echo "wyrm: openssl is required for --verify-openssl" >&2
       exit 2
     fi
+  fi
+  if [ -z "$OPENSSL_VERIFY_KEY" ] && [ ! -f "$VERIFY_KEY" ]; then
+    echo "wyrm: --release requires --verify-openssl <ed25519.pub> (or legacy --verify <minisign.pub>)" >&2
+    exit 2
+  fi
+  if [ -f "$RELEASE.minisig" ] && [ -f "$VERIFY_KEY" ] && ! command -v minisign >/dev/null 2>&1; then
+    echo "wyrm: minisign is required to verify this legacy signature" >&2
+    exit 2
   fi
 else
   if ! git -C "$SRC_REPO" rev-parse --verify "$REF" >/dev/null 2>&1; then
@@ -107,28 +114,47 @@ trap 'rm -rf "$STAGE"' EXIT
 
 if [ -n "$RELEASE" ]; then
   echo "[1/6] verifying and extracting signed release $RELEASE"
-  minisign -V -x "$RELEASE.minisig" -m "$RELEASE" -p "$VERIFY_KEY"
-  mkdir -p "$STAGE"
-  tar -xzf "$RELEASE" --strip-components=1 -C "$STAGE"
   if [ -n "$OPENSSL_VERIFY_KEY" ]; then
-    SUMS_DIR=""
-    if [ -f "$RELEASE_DIR/SHA256SUMS" ]; then
-      SUMS_DIR="$RELEASE_DIR"
-    elif [ -f "$STAGE/SHA256SUMS" ]; then
-      SUMS_DIR="$STAGE"
+    SUMS_DIR="$RELEASE_DIR"
+    if [ ! -f "$SUMS_DIR/SHA256SUMS" ]; then
+      echo "wyrm: SHA256SUMS not found next to $RELEASE" >&2
+      exit 1
     fi
-    if [ -z "$SUMS_DIR" ]; then
-      echo "  warning: SHA256SUMS not found next to the tarball or in the extracted release; OpenSSL signature not checked" >&2
-    elif [ ! -f "$SUMS_DIR/SHA256SUMS.sig" ]; then
-      echo "  warning: SHA256SUMS.sig not found in $SUMS_DIR; OpenSSL signature not checked" >&2
-    else
-      echo "  verifying SHA256SUMS.sig (Ed25519) with $OPENSSL_VERIFY_KEY"
-      if ! openssl pkeyutl -verify -rawin -pubin -inkey "$OPENSSL_VERIFY_KEY" -in "$SUMS_DIR/SHA256SUMS" -sigfile "$SUMS_DIR/SHA256SUMS.sig"; then
-        echo "wyrm: OpenSSL signature verification failed for $SUMS_DIR/SHA256SUMS" >&2
-        exit 1
-      fi
+    if [ ! -f "$SUMS_DIR/SHA256SUMS.sig" ]; then
+      echo "wyrm: SHA256SUMS.sig not found next to $RELEASE" >&2
+      exit 1
+    fi
+    echo "  verifying SHA256SUMS.sig (Ed25519) with $OPENSSL_VERIFY_KEY"
+    if ! openssl pkeyutl -verify -rawin -pubin -inkey "$OPENSSL_VERIFY_KEY" -in "$SUMS_DIR/SHA256SUMS" -sigfile "$SUMS_DIR/SHA256SUMS.sig"; then
+      echo "wyrm: OpenSSL signature verification failed for $SUMS_DIR/SHA256SUMS" >&2
+      exit 1
+    fi
+    TARBALL_LINE="$(awk -v f="$(basename "$RELEASE")" '$2 == f' "$SUMS_DIR/SHA256SUMS")"
+    if [ -z "$TARBALL_LINE" ]; then
+      echo "wyrm: $RELEASE is not covered by $SUMS_DIR/SHA256SUMS" >&2
+      exit 1
+    fi
+    if ! printf '%s\n' "$TARBALL_LINE" | (cd "$SUMS_DIR" && sha256sum -c -); then
+      echo "wyrm: tarball checksum does not match SHA256SUMS" >&2
+      exit 1
     fi
   fi
+  if [ -f "$RELEASE.minisig" ]; then
+    if [ -f "$VERIFY_KEY" ]; then
+      echo "  verifying legacy minisign signature with $VERIFY_KEY"
+      minisign -V -x "$RELEASE.minisig" -m "$RELEASE" -p "$VERIFY_KEY"
+    elif [ -n "$OPENSSL_VERIFY_KEY" ]; then
+      echo "  legacy minisign signature present; skipping (Ed25519 manifest verified)"
+    else
+      echo "wyrm: legacy minisign signature present but --verify <minisign.pub> was not provided" >&2
+      exit 2
+    fi
+  elif [ -z "$OPENSSL_VERIFY_KEY" ]; then
+    echo "wyrm: no minisign signature and no --verify-openssl key" >&2
+    exit 2
+  fi
+  mkdir -p "$STAGE"
+  tar -xzf "$RELEASE" --strip-components=1 -C "$STAGE"
 else
   echo "[1/6] exporting ref $REF (uncommitted work is excluded)"
   git -C "$SRC_REPO" archive --format=tar "$REF" | tar -x -C "$STAGE"
