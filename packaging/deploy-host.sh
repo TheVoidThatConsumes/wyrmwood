@@ -213,7 +213,19 @@ echo "[2/6] recording current version for rollback"
 "$VENV/bin/wyrm" config-migrate --check --config "$CONFIG" >/tmp/wyrm-upgrade-check.json || true
 
 echo "[3/6] installing code into $VENV"
-"$VENV/bin/pip" install --no-cache-dir --upgrade "$STAGE" | tail -3
+# --force-reinstall: a rebuilt same-version 0.3.0 must replace an existing
+# 0.3.0 install; --upgrade alone can leave the old CLI in place.
+"$VENV/bin/pip" install --no-cache-dir --upgrade --force-reinstall --no-deps "$STAGE" | tail -3
+STAGE_VERSION="$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["project"]["version"])' "$STAGE/pyproject.toml")"
+INSTALLED_VERSION="$("$VENV/bin/wyrm" --version | awk '{print $2}')"
+if [ "$INSTALLED_VERSION" != "$STAGE_VERSION" ]; then
+  echo "wyrm: installed CLI is $INSTALLED_VERSION, expected $STAGE_VERSION" >&2
+  exit 1
+fi
+if ! "$VENV/bin/wyrm" config-migrate --help >/dev/null 2>&1; then
+  echo "wyrm: installed CLI is missing config-migrate; refusing to continue" >&2
+  exit 1
+fi
 
 echo "[4/6] installing systemd units and reloading"
 install -m 0644 "$STAGE"/packaging/*.service "$STAGE"/packaging/*.timer /etc/systemd/system/
