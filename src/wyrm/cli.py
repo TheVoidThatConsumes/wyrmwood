@@ -580,6 +580,21 @@ def build_parser() -> argparse.ArgumentParser:
     mdisable = msub.add_parser("disable", help="disable mirror capture")
     _add_config(mdisable)
 
+    p = sub.add_parser(
+        "control",
+        help="enable the local control API and pair Ocelli",
+    )
+    _add_config(p)
+    csub = p.add_subparsers(dest="action", required=False)
+    p.set_defaults(
+        action="enable", ocelli_config=None, ocelli_token_file=None, json=False
+    )
+    cenable = csub.add_parser("enable")
+    _add_config(cenable)
+    cenable.add_argument("--ocelli-config", default=None, metavar="PATH")
+    cenable.add_argument("--ocelli-token-file", default=None, metavar="PATH")
+    cenable.add_argument("--json", action="store_true")
+
     p = sub.add_parser("update", help="install the newest signed release")
     p.add_argument("--check", action="store_true", help="check for an update and exit")
     p.add_argument("--dry-run", action="store_true", help="verify without installing")
@@ -2531,6 +2546,57 @@ def cmd_mirror(args) -> int:
     return 0 if healthy else 1
 
 
+def cmd_control(args) -> int:
+    from .pairing import PairingError, ocelli_running, pair_ocelli
+
+    if not is_root():
+        print(
+            "wyrm: control pairing needs root; run: sudo wyrm control",
+            file=sys.stderr,
+        )
+        return 2
+    config = _load(args)
+    try:
+        result = pair_ocelli(
+            config,
+            args.config,
+            ocelli_config=getattr(args, "ocelli_config", None),
+            ocelli_token_file=getattr(args, "ocelli_token_file", None),
+        )
+    except PairingError as exc:
+        print(f"wyrm: {exc}", file=sys.stderr)
+        return 2
+    try:
+        subprocess.run(
+            ["systemctl", "restart", "wyrmd.service"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        result["wyrmd_restarted"] = True
+    except (OSError, subprocess.CalledProcessError) as exc:
+        result["wyrmd_restarted"] = False
+        result["error"] = f"wyrmd restart failed: {exc}"
+        if getattr(args, "json", False):
+            print(json.dumps(result, indent=2, sort_keys=True))
+        else:
+            print("wyrm: control API configured, but wyrmd did not restart", file=sys.stderr)
+        return 1
+    result["ocelli_restart_required"] = ocelli_running(
+        result.get("ocelli_user_uid")
+    )
+    if getattr(args, "json", False):
+        print(json.dumps(result, indent=2, sort_keys=True))
+    else:
+        print("control API: enabled on 127.0.0.1:8787")
+        print(f"Ocelli config: {result['ocelli_config']}")
+        print(f"Ocelli token file: {result['ocelli_token_file']} (0600)")
+        print("wyrmd: restarted")
+        if result["ocelli_restart_required"]:
+            print("Ocelli: restart required to load the new token")
+    return 0
+
+
 def cmd_update(args) -> int:
     from .update import UpdateError, run_update
 
@@ -2720,6 +2786,8 @@ def dispatch(args) -> int:
         return cmd_mirror(args)
     if args.command == "config-migrate":
         return cmd_upgrade(args)
+    if args.command == "control":
+        return cmd_control(args)
     if args.command == "update":
         return cmd_update(args)
     if args.command == "test":

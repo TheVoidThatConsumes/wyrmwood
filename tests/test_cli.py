@@ -410,3 +410,10 @@ def test_update_is_a_first_class_verb():
     assert args.command == "config-migrate"
     with pytest.raises(SystemExit):
         parser.parse_args(["upgrade"])
+
+
+def test_control_defaults_to_enable():
+    parser = build_parser()
+    args = parser.parse_args(["control"])
+    assert args.command == "control"
+    assert args.action == "enable"
