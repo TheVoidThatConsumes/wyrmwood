@@ -89,7 +89,9 @@ convenience, not a trust anchor:
 `wyrm update` verifies releases with the Ed25519 key pinned at
 `/etc/wyrm/wyrm-release-ed25519.pub`. It does not fall back to a key in the
 current directory or repository. The 0.3.0 bootstrap operator must verify the
-published key fingerprint out of band before installing it. Release checks
+published key fingerprint out of band before installing it; the no-arg
+bootstrap also checks the repository key against the fingerprint pinned in
+`packaging/deploy-host.sh`. Release checks
 cover the signed `SHA256SUMS` manifest and the exact tarball hash.
 
 ### Fix and advisory log

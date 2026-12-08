@@ -116,9 +116,15 @@ An offline USB release is discovered automatically; `--release <path>` is an
 advanced override. The update helper ships inside the release tarball.
 
 Operator verification, bootstrap and rollback details are in
-[RELEASING.md](RELEASING.md). **Upgrading from 0.2.x:** run the 0.3.0 bootstrap
-once with `packaging/deploy-host.sh`; after that, `wyrm update` is the normal
-path.
+[RELEASING.md](RELEASING.md). **Upgrading from 0.2.x:** run the 0.3.0 bootstrap once:
+
+```bash
+sudo bash packaging/deploy-host.sh
+```
+
+It discovers the newest signed release in `dist/`, the update directory or a
+mounted USB, verifies it with the pinned/repo key, and installs it. No flags or
+paths to type. After that, `wyrm update` is the normal path.
 
 ### Package install (Debian/Kali/Ubuntu)
 

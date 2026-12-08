@@ -121,7 +121,8 @@ def test_installer_creates_mirror_dir_and_supports_one_shot_wiring():
     installer = (PACKAGING / "install.sh").read_text(encoding="utf-8")
     assert "install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/mirror" in installer
     assert "--ocelli-url" in installer
-    assert "--ocelli-token" in installer
+    assert "--ocelli-token-stdin" in installer
+    assert "--ocelli-token " not in installer
     assert "--sensor-id" in installer
     assert "config ocelli" in installer
 
@@ -214,6 +215,8 @@ def test_deploy_script_supports_signed_releases():
     assert "deploy-minisign.pub" in deploy
     assert "legacy" in deploy
     assert "config-migrate" in deploy
+    assert "discovered signed release" in deploy
+    assert "sudo bash $0" in deploy
 
 
 def test_installer_supports_ikev2_flag():

@@ -40,6 +40,10 @@ VERIFY_KEY="${WYRM_DEPLOY_PUBKEY:-/etc/wyrm/deploy-minisign.pub}"
 OPENSSL_VERIFY_KEY="${WYRM_DEPLOY_OPENSSL_PUBKEY:-}"
 WITH_VPN_SURICATA=0
 MINISIGN_EXPLICIT=0
+REF_EXPLICIT=0
+# SHA-256 of packaging/wyrm-release-ed25519.pub. The no-arg bootstrap uses the
+# repository key only if it matches this pinned fingerprint.
+WYRM_RELEASE_ED25519_SHA256="668f67997cdeb23eaa2f81114120d12ad6222d1d8dc0688dad109bbe0848b033"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -48,23 +52,65 @@ while [ "$#" -gt 0 ]; do
     --verify) VERIFY_KEY="${2:?missing public key}"; MINISIGN_EXPLICIT=1; shift 2 ;;
     --verify-openssl) OPENSSL_VERIFY_KEY="${2:?missing public key PEM}"; shift 2 ;;
     -*) echo "unknown argument: $1" >&2; exit 2 ;;
-    *) REF="$1"; shift ;;
+    *) REF="$1"; REF_EXPLICIT=1; shift ;;
   esac
 done
-if [ -z "$REF" ]; then
+SRC_REPO="${WYRM_SRC_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+STAGE="$(mktemp -d /tmp/wyrm-deploy.XXXXXX)"
+VENV="/opt/wyrm/venv"
+CONFIG="/etc/wyrm/config.json"
+
+# QOL default: no arguments means "install the newest signed release found in
+# the standard update locations or a mounted offline USB". A signed tarball is
+# preferred over a developer git-HEAD deploy; an explicit ref still wins.
+if [ -z "$RELEASE" ] && [ "$REF_EXPLICIT" = 0 ]; then
+  candidates=()
+  for dir in /var/lib/wyrm/updates "$SRC_REPO/dist" "$PWD/dist" "$PWD"; do
+    [ -d "$dir" ] || continue
+    for tarball in "$dir"/wyrmwood-*.tar.gz; do
+      [ -f "$tarball" ] || continue
+      [ -f "$dir/SHA256SUMS" ] && [ -f "$dir/SHA256SUMS.sig" ] || continue
+      candidates+=("$tarball")
+    done
+  done
+  for tarball in /media/*/*/wyrmwood-*.tar.gz \
+                 /run/media/*/*/wyrmwood-*.tar.gz \
+                 /mnt/*/wyrmwood-*.tar.gz; do
+    [ -f "$tarball" ] || continue
+    dir="$(dirname "$tarball")"
+    [ -f "$dir/SHA256SUMS" ] && [ -f "$dir/SHA256SUMS.sig" ] || continue
+    candidates+=("$tarball")
+  done
+  if [ "${#candidates[@]}" -gt 0 ]; then
+    RELEASE="$(printf '%s\n' "${candidates[@]}" | sort -V | tail -1)"
+    RELEASE="$(cd "$(dirname "$RELEASE")" && pwd)/$(basename "$RELEASE")"
+    echo "  discovered signed release: $RELEASE"
+  fi
+fi
+if [ -n "$RELEASE" ] && [ -z "$OPENSSL_VERIFY_KEY" ]; then
+  if [ -f /etc/wyrm/wyrm-release-ed25519.pub ]; then
+    OPENSSL_VERIFY_KEY="/etc/wyrm/wyrm-release-ed25519.pub"
+  elif [ -f "$SRC_REPO/packaging/wyrm-release-ed25519.pub" ]; then
+    OPENSSL_VERIFY_KEY="$SRC_REPO/packaging/wyrm-release-ed25519.pub"
+  fi
+fi
+if [ -n "$OPENSSL_VERIFY_KEY" ] && [ "$OPENSSL_VERIFY_KEY" = "$SRC_REPO/packaging/wyrm-release-ed25519.pub" ]; then
+  actual="$(sha256sum "$OPENSSL_VERIFY_KEY" | awk '{print $1}')"
+  if [ "$actual" != "$WYRM_RELEASE_ED25519_SHA256" ]; then
+    echo "wyrm: bootstrap key fingerprint mismatch; verify packaging/wyrm-release-ed25519.pub before deploying" >&2
+    exit 2
+  fi
+fi
+if [ -z "$RELEASE" ] && [ -z "$REF" ]; then
   REF="HEAD"
 fi
 if [ -n "$OPENSSL_VERIFY_KEY" ] && [ -z "$RELEASE" ]; then
   echo "wyrm: --verify-openssl requires --release <tarball>" >&2
   exit 2
 fi
-SRC_REPO="${WYRM_SRC_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
-STAGE="$(mktemp -d /tmp/wyrm-deploy.XXXXXX)"
-VENV="/opt/wyrm/venv"
-CONFIG="/etc/wyrm/config.json"
 
 if [ "$(id -u)" -ne 0 ]; then
-  echo "wyrm: run as root: sudo bash $0 [ref]" >&2
+  echo "wyrm: run as root: sudo bash $0" >&2
   exit 1
 fi
 if [ -n "$RELEASE" ]; then

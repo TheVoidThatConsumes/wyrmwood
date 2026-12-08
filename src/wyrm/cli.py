@@ -529,8 +529,6 @@ def build_parser() -> argparse.ArgumentParser:
     cset.add_argument("value")
     cocelli = csub.add_parser("ocelli")
     cocelli.add_argument("--url", required=True)
-    # Hidden: passing a secret in argv leaks it to process listings/history.
-    cocelli.add_argument("--token", default=None, help=argparse.SUPPRESS)
     cocelli.add_argument("--token-file", default=None, help="read the token from a file")
     cocelli.add_argument("--token-stdin", action="store_true", help="read the token from stdin")
     cocelli.add_argument("--host", default=None)
@@ -2270,13 +2268,7 @@ def cmd_config(args) -> int:
         )
         changed = f"{args.key}={shown}"
     elif args.action == "ocelli":
-        token = args.token
-        if args.token:
-            print(
-                "wyrm: warning: --token is visible in process listings and "
-                "shell history; prefer --token-stdin",
-                file=sys.stderr,
-            )
+        token = None
         if args.token_file:
             try:
                 token = Path(args.token_file).read_text(encoding="utf-8").strip()

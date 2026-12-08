@@ -993,7 +993,7 @@ def test_vpn_live_state_round_trip_and_staleness(tmp_path, monkeypatch):
         "peer_count": 1,
         "connected_peer_count": 1,
         "sa_count": None,
-        "checked_at": "2026-12-07T18:00:00Z",
+        "checked_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "error": None,
     }
     vpn_mod.write_vpn_live_state(cfg, payload)

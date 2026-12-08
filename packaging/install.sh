@@ -21,9 +21,8 @@ LEGACY_UNITS=0
 # Optional one-shot wiring: Ocelli sink and sensor identity can be provided
 # here so a fresh install needs no post-install config commands.
 OCELLI_URL="${WYRM_OCELLI_URL:-}"
-OCELLI_TOKEN="${WYRM_OCELLI_TOKEN:-}"
+OCELLI_TOKEN=""
 OCELLI_TOKEN_STDIN=0
-OCELLI_TOKEN_ARG=0
 OCELLI_HOST="${WYRM_OCELLI_HOST:-}"
 OCELLI_CA="${WYRM_OCELLI_CA:-}"
 SENSOR_ID="${WYRM_SENSOR_ID:-}"
@@ -38,7 +37,6 @@ while [ "$#" -gt 0 ]; do
     --skip-packages) SKIP_PACKAGES=1; shift ;;
     --legacy-units) LEGACY_UNITS=1; shift ;;
     --ocelli-url) OCELLI_URL="${2:?missing value}"; shift 2 ;;
-    --ocelli-token) OCELLI_TOKEN="${2:?missing value}"; OCELLI_TOKEN_ARG=1; shift 2 ;;
     --ocelli-token-stdin) OCELLI_TOKEN_STDIN=1; shift ;;
     --ocelli-host) OCELLI_HOST="${2:?missing value}"; shift 2 ;;
     --ocelli-ca) OCELLI_CA="${2:?missing value}"; shift 2 ;;
@@ -51,10 +49,6 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-if [ "$OCELLI_TOKEN_ARG" = 1 ]; then
-  echo "wyrm: warning: --ocelli-token is visible in process listings and" >&2
-  echo "      shell history; prefer --ocelli-token-stdin" >&2
-fi
 if [ "$OCELLI_TOKEN_STDIN" = 1 ]; then
   if [ -t 0 ]; then
     printf "Ocelli token: " >&2
@@ -163,11 +157,20 @@ fi
 install -d -m 0750 -o wyrm -g wyrm /var/log/wyrm
 install -d -m 0750 -o root -g wyrm /etc/wyrm
 # Pin public release keys for `wyrm update`. Public material only; a
-# pre-existing key is never overwritten silently.
+# pre-existing key is never overwritten silently. The Ed25519 key is checked
+# against the fingerprint pinned in the source tree.
+WYRM_RELEASE_ED25519_SHA256="668f67997cdeb23eaa2f81114120d12ad6222d1d8dc0688dad109bbe0848b033"
 for key in wyrm-release-ed25519.pub wyrm-release-mldsa.pub; do
   src="$SCRIPT_DIR/packaging/$key"
   dst="/etc/wyrm/$key"
   if [ -f "$src" ]; then
+    if [ "$key" = "wyrm-release-ed25519.pub" ]; then
+      actual="$(sha256sum "$src" | awk '{print $1}')"
+      if [ "$actual" != "$WYRM_RELEASE_ED25519_SHA256" ]; then
+        echo "wyrm: release key fingerprint mismatch: $src" >&2
+        exit 1
+      fi
+    fi
     if [ -f "$dst" ] && ! cmp -s "$src" "$dst"; then
       echo "  warning: $dst differs; keeping the existing pinned key" >&2
     else

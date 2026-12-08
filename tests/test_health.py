@@ -488,6 +488,7 @@ def test_health_exposes_reason_codes_subsystems_and_thresholds(monkeypatch, tmp_
     assert payload["detector"]["fresh"] is True
     assert payload["detector"]["silent"] is False
     assert "manager_url" not in payload["fleet"]
+    assert "peers" not in payload["vpn"]
     assert payload["subsystems"]["capture"]["state"] == "ok"
     assert set(payload["subsystems"]) >= {
         "capture", "detector", "sink", "disk", "network",
@@ -553,3 +554,24 @@ def test_health_event_carries_reason_codes(monkeypatch, tmp_path):
     )
     event = health.build_health_event(cfg)
     assert event["data"]["reason_codes"] == ["capture.stale"]
+
+
+def test_health_redacts_url_userinfo(monkeypatch, tmp_path):
+    cfg = _fresh_health(monkeypatch, tmp_path)
+    cfg.fleet.enabled = True
+    monkeypatch.setattr(
+        health,
+        "fleet_status",
+        lambda config: {
+            "enabled": True,
+            "cache_present": True,
+            "stale": False,
+            "manager_url": "https://user:pass@fleet.local/",
+            "last_error": "connect https://user:pass@fleet.local/ failed",
+            "expires_at": None,
+        },
+    )
+    result = health.collect_health(cfg)
+    assert result["health"]["fleet"]["last_error"] == (
+        "connect https://***@fleet.local/ failed"
+    )

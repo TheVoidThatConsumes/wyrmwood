@@ -187,6 +187,7 @@ if [ -f "$DIST/SHA256SUMS.mldsa.sig" ]; then
   echo "  mldsa signature:   $DIST/SHA256SUMS.mldsa.sig"
 fi
 cat <<EOF
-  deploy:   sudo bash packaging/deploy-host.sh --release $OUT --verify-openssl packaging/wyrm-release-ed25519.pub
+  update:   sudo wyrm update
+  bootstrap: sudo bash packaging/deploy-host.sh   # discovers this release
   legacy:   no new minisign signature; <= 0.2.x still verifies with packaging/deploy-minisign.pub
 EOF

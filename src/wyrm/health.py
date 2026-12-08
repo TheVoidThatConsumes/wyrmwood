@@ -7,6 +7,7 @@ owned by the outbox worker, same as alerts.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import socket
 import time
@@ -307,6 +308,13 @@ DISK_CRITICAL_PCT = 5.0
 OUTBOX_OLDEST_WARN_S = 300
 DETECTOR_BACKLOG_WARN = 10
 STATE_RANK = {"ok": 0, "unknown": 1, "degraded": 2, "critical": 3}
+_URL_USERINFO = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)[^/@\s]+@")
+
+
+def _redact_userinfo(value):
+    if not isinstance(value, str):
+        return value
+    return _URL_USERINFO.sub(r"\1***@", value)
 
 
 def _fleet_state(fleet: dict) -> str:
@@ -497,13 +505,22 @@ def collect_health(config: Config) -> dict:
     mirror_state = mirror_status(config)
     vpn_state = collect_vpn_health(config)
     vpn_state["live_state"] = _vpn_live_state(vpn_state)
+    # Health is an event envelope, not the per-peer diagnostic table.
+    vpn_state.pop("peers", None)
+    for key in ("query_error", "store_error"):
+        if key in vpn_state:
+            vpn_state[key] = _redact_userinfo(vpn_state[key])
     fleet = fleet_status(config)
     fleet["state"] = _fleet_state(fleet)
     # The manager URL can contain userinfo/credentials; health is an event
     # envelope, not a config dump.
     fleet.pop("manager_url", None)
+    if "last_error" in fleet:
+        fleet["last_error"] = _redact_userinfo(fleet["last_error"])
     vpn_suricata = _vpn_suricata_state(config)
     honeypot_state = collect_honeypot_health(config)
+    if isinstance(honeypot_state, dict) and "last_error" in honeypot_state:
+        honeypot_state["last_error"] = _redact_userinfo(honeypot_state["last_error"])
 
     if config.outputs.ocelli_url:
         outbox = Outbox.from_config(config)
@@ -711,7 +728,9 @@ def collect_health(config: Config) -> dict:
     worst = status
     for name, entry in subsystems.items():
         state = entry["state"]
-        if state == "unknown":
+        if name == "clock" or state == "unknown":
+            # Clock sync is a domain warning; it must not make the capture
+            # verdict unhealthy. Ocelli shows the clock subsystem state.
             continue
         if state == "critical" and name not in core:
             state = "degraded"

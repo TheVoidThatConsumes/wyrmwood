@@ -30,7 +30,10 @@ openssl pkey -in wyrm-release-mldsa.pem \
   -pubout -out wyrm-release-mldsa.pub
 ```
 
-No minisign key generation is required for new releases.
+No minisign key generation is required for new releases. The Ed25519
+bootstrap fingerprint is pinned in `packaging/deploy-host.sh` and
+`packaging/install.sh` as `WYRM_RELEASE_ED25519_SHA256`; update it as part of a
+key rotation.
 
 EdDSA note: Ed25519 and ML-DSA are signed with
 `openssl pkeyutl -sign -rawin`; explicit digests (`dgst -sha256`) are rejected
@@ -131,8 +134,15 @@ sudo wyrm update          # discovers, verifies and installs the newest release
 wyrm update --check       # check only, no root
 ```
 
-The long form below is the operator/bootstrap path. It is not the user update
-command; `wyrm update` extracts and runs it from the signed tarball.
+The 0.2.x bootstrap is one command with no arguments:
+
+```bash
+sudo bash packaging/deploy-host.sh
+```
+
+It discovers the newest signed release next to `dist/`, in the update
+directory or on a mounted USB, and uses the pinned or repository Ed25519 key.
+The explicit form below remains available for a fixed path or a legacy key:
 
 ```bash
 sudo bash packaging/deploy-host.sh \
