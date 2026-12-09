@@ -132,7 +132,7 @@ mkdir -p "$DIST"
 OUT="$DIST/wyrmwood-$VERSION.tar.gz"
 
 git -C "$SRC_REPO" archive --format=tar --prefix="wyrmwood-$VERSION/" "$REF" \
-  -- pyproject.toml README.md LICENSE MANIFEST.in packaging \
+  -- pyproject.toml README.md LICENSE MANIFEST.in requirements.lock packaging \
   ':(exclude)packaging/deb' src \
   | gzip -n > "$OUT"
 

@@ -363,3 +363,18 @@ def test_netns_profile_binds_when_already_inside_netns(tmp_path, monkeypatch):
         client.close()
     finally:
         server.stop()
+
+
+def test_per_source_connection_cap(tmp_path):
+    from wyrm.config import Config
+    from wyrm.honeypot import HoneypotServer, MAX_ACTIVE_PER_SOURCE
+
+    hp = HoneypotServer(Config(state_dir=str(tmp_path / "state")))
+    assert all(
+        hp._acquire_source("192.0.2.10") for _ in range(MAX_ACTIVE_PER_SOURCE)
+    )
+    assert hp._acquire_source("192.0.2.10") is False
+    for _ in range(MAX_ACTIVE_PER_SOURCE):
+        hp._release_source("192.0.2.10")
+    assert hp._acquire_source("192.0.2.10") is True
+    hp._release_source("192.0.2.10")

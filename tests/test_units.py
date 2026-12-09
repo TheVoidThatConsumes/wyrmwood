@@ -166,7 +166,7 @@ def test_release_script_signs_and_checks_tree():
     assert "minisign -S" not in release
     assert "working tree is dirty" in release
     assert "wyrmwood-$VERSION.tar.gz" in release
-    assert "-- pyproject.toml README.md LICENSE MANIFEST.in packaging \\" in release
+    assert "pyproject.toml README.md LICENSE MANIFEST.in requirements.lock packaging" in release
     assert "':(exclude)packaging/deb' src" in release
     assert "SHA256SUMS" in release
     assert "openssl pkeyutl -sign -rawin" in release

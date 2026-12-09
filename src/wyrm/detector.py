@@ -364,6 +364,8 @@ class Detector:
             }
         )
         self._kick_events: dict[str, deque] = defaultdict(deque)
+        self._slow_deauth: dict[str, deque] = defaultdict(deque)
+        self._beacon_bssids: deque = deque()
         # Per-BSSID activity summary for statistical behavioral baselines.
         # Counts every management frame once, independent of per-source
         # windows, and tracks which client MACs were visible this pass.
@@ -400,6 +402,7 @@ class Detector:
             (self._pmf_state, MAX_BSSID_TABLES),
             (self._kick_events, MAX_BSSID_TABLES),
             (self._probe_fingerprints, MAX_PROBE_FINGERPRINTS),
+            (self._slow_deauth, MAX_BSSID_TABLES),
         )
         for table, limit in limits:
             excess = len(table) - limit
@@ -451,6 +454,13 @@ class Detector:
                     del sources[source]
             if not sources:
                 del self._probe_fingerprints[fingerprint]
+        for bssid, events in list(self._slow_deauth.items()):
+            while events and events[0] < cutoff:
+                events.popleft()
+            if not events:
+                del self._slow_deauth[bssid]
+        while self._beacon_bssids and self._beacon_bssids[0][0] < cutoff:
+            self._beacon_bssids.popleft()
         for client, events in list(self._kick_events.items()):
             while events and events[0][1] < cutoff:
                 events.popleft()
@@ -728,6 +738,80 @@ class Detector:
             first_ts=first_ts,
             last_ts=ts,
             frame_start=first_frame,
+            frame_end=frame_no,
+        )
+
+    def _slow_deauth_alert(
+        self, *, bssid: str, src: str | None, ts: float, frame_no: int,
+        channel: int | None,
+    ) -> Alert | None:
+        """Low-severity long-window deauth counter.
+
+        A single well-timed deauth is below the flood threshold; five to the
+        same BSSID in a minute is still worth surfacing at low severity.
+        """
+        events = self._slow_deauth[bssid]
+        events.append(ts)
+        cutoff = ts - 60
+        while events and events[0] < cutoff:
+            events.popleft()
+        threshold = max(2, int(self.config.deauth_slow_threshold))
+        if len(events) < threshold:
+            return None
+        # A burst already covered by the flood detector is not "low and slow".
+        for flood_key in (("DEAUTH", src, bssid), ("DEAUTH_BSSID", bssid)):
+            flood_last = self._last_alert.get(flood_key)
+            if flood_last is not None and ts - flood_last < 60:
+                return None
+        key = ("DEAUTH_SLOW", bssid)
+        last = self._last_alert.get(key)
+        if last is not None and ts - last < 60:
+            return None
+        self._last_alert[key] = ts
+        return self._make_alert(
+            type_="DEAUTH",
+            severity="low",
+            src=src,
+            dst=None,
+            bssid=bssid,
+            ssid=None,
+            channel=channel,
+            count=len(events),
+            first_ts=events[0],
+            last_ts=ts,
+            frame_start=frame_no,
+            frame_end=frame_no,
+        )
+
+    def _beacon_bssid_alert(
+        self, *, bssid: str, ts: float, frame_no: int, channel: int | None
+    ) -> Alert | None:
+        """Channel-wide distinct-BSSID beacon flood (random MAC/SSID)."""
+        self._beacon_bssids.append((ts, bssid))
+        cutoff = ts - self.config.window_seconds
+        while self._beacon_bssids and self._beacon_bssids[0][0] < cutoff:
+            self._beacon_bssids.popleft()
+        distinct = {item for _, item in self._beacon_bssids}
+        threshold = max(10, int(self.config.beacon_bssid_threshold))
+        if len(distinct) < threshold:
+            return None
+        key = ("BEACON_BSSID", "*")
+        last = self._last_alert.get(key)
+        if last is not None and ts - last < self.config.window_seconds:
+            return None
+        self._last_alert[key] = ts
+        return self._make_alert(
+            type_="BEACON_FLOOD",
+            severity="medium",
+            src=None,
+            dst=None,
+            bssid=None,
+            ssid=None,
+            channel=channel,
+            count=len(distinct),
+            first_ts=self._beacon_bssids[0][0],
+            last_ts=ts,
+            frame_start=frame_no,
             frame_end=frame_no,
         )
 
@@ -1347,6 +1431,12 @@ class Detector:
             )
             if kick:
                 alerts.append(kick)
+            if subtype == 12 and bssid is not None:
+                slow = self._slow_deauth_alert(
+                    bssid=bssid, src=src, ts=ts, frame_no=frame_no, channel=channel
+                )
+                if slow:
+                    alerts.append(slow)
             return alerts
 
         if subtype in (0, 2):  # association / reassociation request
@@ -1505,6 +1595,12 @@ class Detector:
                 if old_ts < cutoff:
                     del seen[old_ssid]
             seen[ssid or ""] = ts
+            if bssid is not None:
+                channel_alert = self._beacon_bssid_alert(
+                    bssid=bssid, ts=ts, frame_no=frame_no, channel=channel
+                )
+                if channel_alert:
+                    alerts.append(channel_alert)
 
             if bssid is not None:
                 if self._ssid_allowlist:
@@ -1742,6 +1838,7 @@ def process_pcap_full(
     known_devices: dict | None = None,
     state_dir: str | os.PathLike[str] | None = None,
     now: float | None = None,
+    detector: "Detector | None" = None,
 ) -> dict:
     """Parse one pcap and return alerts, frame count, device observations,
     and per-BSSID activity for behavioral baselines.
@@ -1761,12 +1858,15 @@ def process_pcap_full(
     reader = PcapReader(str(path))
     try:
         alerts: list[Alert] = []
-        detector = Detector(
-            config,
-            default_channel=default_channel,
-            evidence=str(path),
-            known_devices=known_devices,
-        )
+        if detector is None:
+            detector = Detector(
+                config,
+                default_channel=default_channel,
+                evidence=str(path),
+                known_devices=known_devices,
+            )
+        else:
+            detector.evidence = str(path)
         frames = 0
         for frame_no, pkt in enumerate(reader, 1):
             alerts.extend(detector.feed(pkt, frame_no))
@@ -1776,6 +1876,7 @@ def process_pcap_full(
             "alerts": alerts,
             "frames": frames,
             "devices": detector.device_summary(),
+            "detector": detector,
             "bssid_activity": detector.bssid_activity(),
         }
         if config.detect_behavioral_baselines and state_directory is not None:

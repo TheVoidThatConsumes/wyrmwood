@@ -283,3 +283,20 @@ def test_cross_radio_dedupe_disabled_emits_every_copy(tmp_path):
     assert (processed, alerts) == (2, 2)
     second_done = json.loads((second.with_name(second.name + ".done")).read_text())
     assert second_done["cross_radio_deduped"] == 0
+
+
+def test_detector_state_spans_pcaps_in_one_watchdog_run(tmp_path):
+    from wyrm.detector import Detector
+
+    cfg = radio_config(tmp_path, ["wlan1"])
+    cfg.detection.deauth_threshold = 3
+    cfg.detection.window_seconds = 10
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    # Two frames below threshold in each file; together they cross it.
+    make_pcap_at(spool / "wlan1-a.pcap", [1000, 1001])
+    make_pcap_at(spool / "wlan1-b.pcap", [1002, 1003])
+    detector = Detector(cfg.detection, default_channel=cfg.channel)
+    processed, alerts = process_once(cfg, force=True, detector=detector)
+    assert processed == 2
+    assert alerts >= 1

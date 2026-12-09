@@ -139,6 +139,8 @@ class DetectionConfig:
     auth_threshold: int = 20
     probe_threshold: int = 50
     beacon_threshold: int = 50
+    beacon_bssid_threshold: int = 100
+    deauth_slow_threshold: int = 12
     emit_single: bool = False
     require_pmf: bool = False
     rogue_ap_allowlist: list[str] = field(default_factory=list)
@@ -674,6 +676,8 @@ class Config:
             "auth_threshold",
             "probe_threshold",
             "beacon_threshold",
+            "beacon_bssid_threshold",
+            "deauth_slow_threshold",
         ):
             value = getattr(det, name)
             check(

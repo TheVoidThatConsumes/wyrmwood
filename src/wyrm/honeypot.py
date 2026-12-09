@@ -31,6 +31,9 @@ RATE_WINDOW_SECONDS = 60
 PER_SOURCE_LIMIT = 10
 PER_LISTENER_LIMIT = 120
 STATE_STALE_SECONDS = 30
+MAX_CONNECTION_SECONDS = 60
+MAX_ACTIVE_PER_SOURCE = 4
+MAX_TOTAL_THREADS = 128
 
 
 class HoneypotError(ValueError):
@@ -131,7 +134,24 @@ class _HoneypotTCPServer(socketserver.ThreadingTCPServer):
 
     def __init__(self, address, handler, family):
         self.address_family = family
+        self._slots = threading.BoundedSemaphore(MAX_TOTAL_THREADS)
         super().__init__(address, handler)
+
+    def process_request(self, request, client_address):
+        if not self._slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
 
 
 class _Handler(socketserver.BaseRequestHandler):
@@ -143,11 +163,18 @@ class _Handler(socketserver.BaseRequestHandler):
         if not semaphore.acquire(blocking=False):
             hp._record_rejected(listener.name)
             return
+        source_acquired = False
+        peer_ip = ""
         try:
             hp._record_connection()
             peer_ip, peer_port = self.client_address[0], int(self.client_address[1])
+            if not hp._acquire_source(peer_ip):
+                hp._record_rejected(listener.name)
+                return
+            source_acquired = True
             connection_id = uuid.uuid4().hex
             started = time.monotonic()
+            deadline = started + MAX_CONNECTION_SECONDS
             hp._emit(
                 listener,
                 "connected",
@@ -162,7 +189,7 @@ class _Handler(socketserver.BaseRequestHandler):
             bytes_in = 0
             outcome = "closed"
             reason = None
-            while not hp._stop.is_set():
+            while not hp._stop.is_set() and time.monotonic() < deadline:
                 try:
                     chunk = self.request.recv(4096)
                 except socket.timeout:
@@ -177,6 +204,10 @@ class _Handler(socketserver.BaseRequestHandler):
                     break
                 # Count and immediately discard; never store or forward bytes.
                 bytes_in += len(chunk)
+            else:
+                if not hp._stop.is_set():
+                    outcome = "timeout"
+                    reason = "connection deadline"
             duration_ms = int((time.monotonic() - started) * 1000)
             hp._emit(
                 listener,
@@ -194,6 +225,8 @@ class _Handler(socketserver.BaseRequestHandler):
                 self.request.close()
             except OSError:
                 pass
+            if source_acquired:
+                hp._release_source(peer_ip)
             semaphore.release()
 
 
@@ -241,6 +274,8 @@ class HoneypotServer:
         self._stopped = False
         self._lock = threading.Lock()
         self._semaphores: dict[str, threading.BoundedSemaphore] = {}
+        self._active_sources: dict[str, int] = {}
+        self._source_lock = threading.Lock()
         self._state = {
             "status": "starting",
             "listeners": [],
@@ -252,6 +287,22 @@ class HoneypotServer:
             "updated_at": _now_iso(),
             "last_error": None,
         }
+
+    def _acquire_source(self, peer_ip: str) -> bool:
+        with self._source_lock:
+            active = self._active_sources.get(peer_ip, 0)
+            if active >= MAX_ACTIVE_PER_SOURCE:
+                return False
+            self._active_sources[peer_ip] = active + 1
+            return True
+
+    def _release_source(self, peer_ip: str) -> None:
+        with self._source_lock:
+            active = self._active_sources.get(peer_ip, 0)
+            if active <= 1:
+                self._active_sources.pop(peer_ip, None)
+            else:
+                self._active_sources[peer_ip] = active - 1
 
     def _listener_state(self, listener: HoneypotListenerConfig, status: str) -> dict:
         return {

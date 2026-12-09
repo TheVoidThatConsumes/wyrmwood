@@ -12,7 +12,7 @@ from typing import Callable, Iterable
 
 from .alerts import append_alerts
 from .config import Config
-from .detector import Alert, process_pcap_full
+from .detector import Alert, Detector, process_pcap_full
 from .devices import DeviceStore, build_device_events, device_store_path
 from .outbox import Outbox
 from .rf import process_pcap as process_rf_pcap
@@ -168,7 +168,9 @@ def _safe_mtime(path: Path) -> float:
         return 0.0
 
 
-def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
+def process_once(
+    config: Config, *, force: bool = False, detector: Detector | None = None
+) -> tuple[int, int]:
     spool = Path(config.spool_dir)
     if not spool.exists():
         return 0, 0
@@ -212,6 +214,7 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
                 default_channel=config.channel,
                 known_devices=known_devices,
                 state_dir=config.state_dir,
+                detector=detector,
             )
             frames = result["frames"]
         except Exception as exc:  # corrupt/partial pcap: retry, then quarantine
@@ -354,8 +357,21 @@ def run_watchdog(config: Config, *, interval: float = 2.0, once: bool = False) -
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    def new_detector() -> Detector:
+        try:
+            known = DeviceStore(device_store_path(config)).devices
+        except Exception:
+            known = {}
+        return Detector(
+            config.detection,
+            default_channel=config.channel,
+            known_devices=known,
+        )
+
     if once:
-        processed, alerts = process_once(config, force=True)
+        processed, alerts = process_once(
+            config, force=True, detector=new_detector()
+        )
         print(f"processed={processed} alerts={alerts}")
         return 0
 
@@ -365,10 +381,11 @@ def run_watchdog(config: Config, *, interval: float = 2.0, once: bool = False) -
         interval,
         config.detection.window_seconds,
     )
+    detector = new_detector()
     try:
         while True:
             try:
-                process_once(config)
+                process_once(config, detector=detector)
             except Exception:
                 LOG.exception("watchdog pass failed; retrying")
             time.sleep(interval)

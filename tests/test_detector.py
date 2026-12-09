@@ -145,7 +145,12 @@ def test_emit_single_reports_one_deauth():
 
 def test_emit_single_is_rate_limited_per_window():
     """Audit W-10: a sub-threshold burst must not emit one alert per frame."""
-    cfg = DetectionConfig(window_seconds=10, deauth_threshold=10, emit_single=True)
+    cfg = DetectionConfig(
+        window_seconds=10,
+        deauth_threshold=10,
+        deauth_slow_threshold=100,
+        emit_single=True,
+    )
     packets = [deauth(ts=1000 + i) for i in range(5)]
     singles = [a for a in detect_packets(packets, cfg) if a.type == "DEAUTH"]
     assert len(singles) == 1
@@ -812,3 +817,35 @@ def test_device_summary_enriches_client_only_vendor(tmp_path):
     entry = detector.device_summary()[mac]
     assert entry["kind"] == "device"
     assert entry["vendor"] == "MediaTek Inc"
+
+
+def test_slow_deauth_is_surfaced_at_low_severity():
+    cfg = DetectionConfig(
+        window_seconds=10,
+        deauth_threshold=100,
+        deauth_slow_threshold=5,
+        emit_single=False,
+    )
+    packets = [deauth(ts=1000 + i * 10) for i in range(5)]
+    alerts = [a for a in detect_packets(packets, cfg) if a.type == "DEAUTH"]
+    assert alerts
+    assert alerts[0].severity == "low"
+    assert alerts[0].bssid == AP
+
+
+def test_random_bssid_beacon_flood_is_detected():
+    cfg = DetectionConfig(
+        window_seconds=10,
+        beacon_threshold=1000,
+        beacon_bssid_threshold=20,
+    )
+    packets = []
+    for i in range(20):
+        src = f"66:00:00:00:01:{i:02x}"
+        packets.append(
+            beacon(f"fake-{i}", src=src, bssid=src, ts=1000 + i * 0.1)
+        )
+    alerts = [a for a in detect_packets(packets, cfg) if a.type == "BEACON_FLOOD"]
+    assert alerts
+    assert alerts[0].bssid is None
+    assert alerts[0].count >= 20

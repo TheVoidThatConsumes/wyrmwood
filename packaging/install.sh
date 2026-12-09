@@ -217,7 +217,8 @@ fi
 echo "[3/7] creating Python virtualenv"
 python3 -m venv "$VENV"
 "$VENV/bin/pip" install --upgrade pip
-"$VENV/bin/pip" install --no-cache-dir "$SCRIPT_DIR"
+"$VENV/bin/pip" install --no-cache-dir \
+  --constraint "$SCRIPT_DIR/requirements.lock" "$SCRIPT_DIR"
 
 echo "[4/7] writing config"
 if [ ! -f "$CONFIG" ]; then
