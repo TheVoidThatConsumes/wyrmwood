@@ -11,7 +11,13 @@ from scapy.all import Dot11, Dot11Elt, PcapReader, RadioTap
 
 from .config import Config, DetectionConfig
 from .contracts import SCHEMA_VERSION, SOURCE_IDS, alert_identity, stable_id
-from .util import freq_to_channel, mac_norm, ts_to_iso
+from .util import freq_to_channel, mac_norm, safe_text, ts_to_iso
+
+
+MAX_DEV_COUNTERS = 20_000
+MAX_BSSID_TABLES = 20_000
+MAX_WINDOWS = 50_000
+MAX_PROBE_FINGERPRINTS = 10_000
 
 
 def _normalize_ssid(value: str) -> str:
@@ -114,8 +120,8 @@ def _ssid(pkt) -> str | None:
         if getattr(elt, "ID", None) == 0:
             info = getattr(elt, "info", b"")
             if isinstance(info, bytes):
-                return info.decode("utf-8", "replace")
-            return str(info)
+                return safe_text(info.decode("utf-8", "replace"))
+            return safe_text(info)
         payload = getattr(elt, "payload", None)
         nxt = payload.getlayer(Dot11Elt) if payload is not None else None
         if nxt is elt:
@@ -372,6 +378,34 @@ class Detector:
             signal = entry.get("signal_mean_dbm")
             if isinstance(signal, (int, float)):
                 self._signals[mac].append(int(signal))
+
+    def _bound_tables(self) -> None:
+        """Hard caps for attacker-inflated per-MAC/per-BSSID state.
+
+        Time-based pruning is not enough during a randomized-MAC flood: one
+        rotation window can create hundreds of thousands of keys before the
+        next prune. Bound the tables every frame.
+        """
+        limits = (
+            (self._dev_counters, MAX_DEV_COUNTERS),
+            (self._fingerprints, MAX_BSSID_TABLES),
+            (self._rsn_digests, MAX_BSSID_TABLES),
+            (self._signals, MAX_BSSID_TABLES),
+            (self._channels, MAX_BSSID_TABLES),
+            (self._beacons, MAX_BSSID_TABLES),
+            (self._bssid_windows, MAX_BSSID_TABLES),
+            (self._bssid_activity, MAX_BSSID_TABLES),
+            (self._windows, MAX_WINDOWS),
+            (self._last_alert, MAX_WINDOWS),
+            (self._pmf_state, MAX_BSSID_TABLES),
+            (self._kick_events, MAX_BSSID_TABLES),
+            (self._probe_fingerprints, MAX_PROBE_FINGERPRINTS),
+        )
+        for table, limit in limits:
+            excess = len(table) - limit
+            if excess > 0:
+                for key in list(table)[:excess]:
+                    table.pop(key, None)
 
     def _prune_state(self, ts: float) -> None:
         """Bound memory when randomized MACs create many short-lived keys."""
@@ -1197,6 +1231,7 @@ class Detector:
         return summary
 
     def feed(self, pkt, frame_no: int) -> list[Alert]:
+        self._bound_tables()
         d11 = pkt.getlayer(Dot11)
         if d11 is None or int(getattr(d11, "type", -1)) != 0:
             return []

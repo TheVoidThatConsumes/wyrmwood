@@ -11,6 +11,7 @@ import argparse
 import json
 import logging
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -199,9 +200,30 @@ class Supervisor:
         self._control_server = None
         self._fleet_agent = None
 
-    def _default_spawn(self, argv: Sequence[str]) -> object:
+    @staticmethod
+    def _drop_caps_argv(argv: Sequence[str]) -> list[str]:
+        """Run a non-capture child without ambient/inheritable capabilities."""
+        setpriv = shutil.which("setpriv")
+        if not setpriv:
+            LOG.warning(
+                "setpriv not found; detector/outbox children may inherit "
+                "ambient capabilities"
+            )
+            return list(argv)
+        return [
+            setpriv,
+            "--ambient-caps=-all",
+            "--inh-caps=-all",
+            "--",
+            *argv,
+        ]
+
+    def _default_spawn(
+        self, argv: Sequence[str], *, drop_caps: bool = False
+    ) -> object:
+        command = self._drop_caps_argv(argv) if drop_caps else list(argv)
         return subprocess.Popen(
-            list(argv),
+            command,
             env=self._env,
             stdin=subprocess.DEVNULL,
             start_new_session=True,
@@ -215,7 +237,10 @@ class Supervisor:
     def _start_runtime(self, runtime: _Runtime) -> None:
         now = self._clock()
         try:
-            proc = self._spawn(runtime.component.argv)
+            proc = self._spawn(
+                runtime.component.argv,
+                drop_caps=runtime.component.name not in {"capture", "mirror"},
+            )
         except Exception as exc:  # a missing executable must not kill the daemon
             runtime.state = "restarting"
             runtime.restarts += 1
@@ -357,7 +382,9 @@ class Supervisor:
             LOG.warning("health emit still running; skipping this interval")
         else:
             try:
-                self._health_proc = self._spawn(self.health_command)
+                self._health_proc = self._spawn(
+                    self.health_command, drop_caps=True
+                )
                 self._health_last_started_at = now_iso()
                 self._health_last_error = None
             except Exception as exc:

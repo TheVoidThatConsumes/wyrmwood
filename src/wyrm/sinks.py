@@ -7,7 +7,12 @@ import ssl
 from logging.handlers import SysLogHandler
 from typing import Iterable
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import (
+    HTTPRedirectHandler,
+    HTTPSHandler,
+    Request,
+    build_opener,
+)
 
 from .alerts import append_jsonl
 from .config import Config, OutputConfig
@@ -15,6 +20,13 @@ from .contracts import OCELLI_SEVERITY, SEVERITY_LABEL, SIGNATURE_IDS, alert_env
 from .detector import Alert
 
 LOG = logging.getLogger("wyrm.sinks")
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    """Never forward a bearer/API-key request to a redirect target."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 EVE_SEVERITY = {"critical": 1, "high": 1, "medium": 2, "low": 3, "info": 3}
 
@@ -67,6 +79,15 @@ def _post_json(
     parsed = urlparse(url)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise ValueError(f"refusing non-HTTP sink URL: {url!r}")
+    if parsed.scheme == "http" and headers and any(
+        key.lower() == "authorization" for key in headers
+    ):
+        host = (parsed.hostname or "").lower()
+        if host not in {"127.0.0.1", "::1", "localhost"}:
+            raise ValueError(
+                "refusing to send credentials over plain HTTP; use HTTPS "
+                "or a loopback sink"
+            )
     body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
     req = Request(
         url,
@@ -74,9 +95,12 @@ def _post_json(
         headers={"Content-Type": "application/json", **(headers or {})},
         method="POST",
     )
-    # Scheme is validated above; only http(s) URLs reach urlopen.
-    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
-    with urlopen(req, timeout=timeout, context=context) as resp:  # nosec B310
+    handlers = [_NoRedirect()]
+    if context is not None:
+        handlers.append(HTTPSHandler(context=context))
+    opener = build_opener(*handlers)
+    # Scheme/host are validated above; redirects are refused.
+    with opener.open(req, timeout=timeout) as resp:
         raw = resp.read()
         if not raw:
             return {}

@@ -745,6 +745,16 @@ def _check_vpn_network(config: Config) -> list[Check]:
                 "restart wyrmd or run sudo wyrm vpn apply",
             )
         )
+    if config.vpn.enabled and state.get("firewall") is None:
+        checks.append(
+            Check(
+                "vpn firewall",
+                "WARN",
+                "no nftables input chain managed; LAN-only UDP 500/4500 "
+                "scoping is not enforced",
+                "use nftables or verify the host firewall allows only the LAN",
+            )
+        )
     endpoint = config.vpn.endpoint_name or config.vpn.public_endpoint
     if config.vpn.public_endpoint:
         checks.append(Check("vpn endpoint", "PASS", str(config.vpn.public_endpoint)))

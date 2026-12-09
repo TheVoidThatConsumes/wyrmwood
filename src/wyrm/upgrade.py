@@ -42,6 +42,15 @@ def _backup_path(path: Path) -> Path:
     return candidate
 
 
+def _prune_backups(path: Path, keep: int = 5) -> None:
+    backups = sorted(path.parent.glob(path.name + ".bak-*"))
+    for old in backups[:-keep]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
+
+
 def _copy_preserving_owner(source: Path, target: Path) -> None:
     shutil.copy2(source, target)
     st = source.stat()
@@ -50,7 +59,9 @@ def _copy_preserving_owner(source: Path, target: Path) -> None:
             os.chown(target, st.st_uid, st.st_gid)
         except OSError:
             pass
-    os.chmod(target, stat.S_IMODE(st.st_mode))
+    # Backups carry the same SIEM token as the live config; never leave them
+    # group/world-readable.
+    os.chmod(target, 0o600)
 
 
 def upgrade_config(path: str | Path, *, check: bool = False) -> dict:
@@ -70,6 +81,7 @@ def upgrade_config(path: str | Path, *, check: bool = False) -> dict:
 
     backup = _backup_path(p)
     _copy_preserving_owner(p, backup)
+    _prune_backups(p)
     config.save(p)
     return {
         "path": str(p),

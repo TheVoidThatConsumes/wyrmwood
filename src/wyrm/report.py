@@ -118,6 +118,16 @@ def build_markdown(
     return "\n".join(lines)
 
 
+def _csv_safe(value):
+    text = str(value) if value is not None else ""
+    text = "".join(
+        ch for ch in text if ord(ch) >= 32 and not 127 <= ord(ch) <= 159
+    )
+    if text.startswith(("=", "+", "-", "@")):
+        return "'" + text
+    return text
+
+
 def build_csv(alerts: Iterable[dict], *, redact: bool = False, salt: str = "") -> str:
     rows = _rows(alerts, redact, salt)
     fields = [
@@ -139,5 +149,5 @@ def build_csv(alerts: Iterable[dict], *, redact: bool = False, salt: str = "") -
     writer = csv.DictWriter(buf, fieldnames=fields, extrasaction="ignore")
     writer.writeheader()
     for row in rows:
-        writer.writerow({k: row.get(k, "") for k in fields})
+        writer.writerow({k: _csv_safe(row.get(k, "")) for k in fields})
     return buf.getvalue()

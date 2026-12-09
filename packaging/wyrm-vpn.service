@@ -25,6 +25,13 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 # The sealed PSK credential (LoadCredentialEncrypted=wyrm-psk:...) is added
 # through a drop-in by `wyrm vpn enable-ikev2 --psk` so that WireGuard and
 # pubkey deployments never fail on a missing .cred file.
+MemoryHigh=768M
+MemoryMax=1G
+TasksMax=256
+RestrictNamespaces=yes
+ProtectClock=yes
+ProtectKernelLogs=yes
+ProtectProc=invisible
 RuntimeDirectory=wyrm
 RuntimeDirectoryMode=0700
 ReadWritePaths=/etc/wireguard /etc/swanctl /var/lib/wyrm/state /run/wyrm

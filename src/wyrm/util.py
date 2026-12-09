@@ -161,3 +161,16 @@ def read_jsonl(path: str | os.PathLike[str]) -> list[dict]:
             if isinstance(obj, dict):
                 rows.append(obj)
     return rows
+
+
+def safe_text(value: object, limit: int = 512) -> str:
+    """Printable single-line text for terminal/CSV/UI contexts.
+
+    Wi-Fi SSIDs are arbitrary bytes. Strip C0/C1 controls so a crafted SSID
+    cannot inject terminal escapes or spreadsheet control characters.
+    """
+    text = str(value or "")
+    cleaned = "".join(
+        ch for ch in text if ord(ch) >= 32 and not 127 <= ord(ch) <= 159
+    )
+    return cleaned[:limit]

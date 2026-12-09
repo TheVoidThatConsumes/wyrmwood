@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import ipaddress
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -29,7 +31,7 @@ from .system import (
     service_action,
     status,
 )
-from .util import is_root, now_iso, run, which
+from .util import is_root, now_iso, run, safe_text, which
 from .watchdog import run_watchdog
 
 
@@ -1031,11 +1033,29 @@ def _install_strongswan() -> bool:
     return which("swanctl") is not None
 
 
+def _write_private_file(path: Path, data: bytes, uid: int | None) -> None:
+    """Create/overwrite a 0600 file without following symlinks."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        if uid is not None:
+            try:
+                os.fchown(fd, uid, -1)
+            except PermissionError:
+                pass
+        os.write(fd, data)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def _write_vpn_setup(content: str, qr: bool) -> Path | None:
     """Write the phone-enrollment file (0600) to a runtime tmpfs path.
 
     The raw PSK/password is never printed; callers print only the returned
-    path. Returns None when no runtime path is writable.
+    path. The file is opened O_NOFOLLOW and written through the descriptor so
+    a user-controlled runtime directory cannot race a symlink.
     """
     uid_env = os.environ.get("SUDO_UID")
     candidates: list[tuple[Path, int | None]] = []
@@ -1047,27 +1067,22 @@ def _write_vpn_setup(content: str, qr: bool) -> Path | None:
             if uid is not None:
                 base.mkdir(mode=0o700, parents=True, exist_ok=True)
             path = base / "wyrm-vpn-setup.txt"
-            path.write_text(content, encoding="utf-8")
-            os.chmod(path, 0o600)
-            if uid is not None:
-                try:
-                    os.chown(path, uid, -1)
-                except PermissionError:
-                    pass
+            _write_private_file(path, content.encode("utf-8"), uid)
             if qr:
                 try:
+                    import io
+
                     import qrcode
 
-                    qr_path = base / "wyrm-vpn-setup.png"
-                    qrcode.make(content).save(str(qr_path))
-                    os.chmod(qr_path, 0o600)
-                    if uid is not None:
-                        try:
-                            os.chown(qr_path, uid, -1)
-                        except PermissionError:
-                            pass
-                except Exception:
-                    pass
+                    buffer = io.BytesIO()
+                    qrcode.make(content).save(buffer, format="PNG")
+                    _write_private_file(
+                        base / "wyrm-vpn-setup.png", buffer.getvalue(), uid
+                    )
+                except Exception as exc:
+                    print(
+                        f"wyrm: QR generation failed: {exc}", file=sys.stderr
+                    )
             return path
         except OSError:
             continue
@@ -1564,12 +1579,32 @@ def cmd_vpn(args) -> int:
             _make_wyrm_readable_dir(private_dir)
             key_file = str(private_dir / "server.key")
             cert_file = str(x509_dir / "server.pem")
-            host = config.outputs.ocelli_host or socket_module.gethostname()
+            host = (config.outputs.ocelli_host or socket_module.gethostname()).strip()
+            if not re.fullmatch(r"[A-Za-z0-9.-]{1,253}", host):
+                host = "wyrm.local"
+            from .vpn import lan_ip
+
+            lan = lan_ip()
+            sans = []
+            try:
+                ipaddress.ip_address(host)
+                sans.append(f"IP:{host}")
+            except ValueError:
+                sans.append(f"DNS:{host}")
+            if lan and lan not in host:
+                try:
+                    ipaddress.ip_address(lan)
+                    sans.append(f"IP:{lan}")
+                except ValueError:
+                    pass
             proc = run(
                 [
                     "openssl", "req", "-x509", "-newkey", "rsa:2048",
                     "-keyout", key_file, "-out", cert_file,
-                    "-days", "3650", "-nodes", "-subj", f"/CN={host}",
+                    "-days", "825", "-nodes", "-subj", f"/CN={host}",
+                    "-addext", f"subjectAltName={','.join(sans)}",
+                    "-addext", "extendedKeyUsage=serverAuth",
+                    "-addext", "keyUsage=critical,digitalSignature,keyEncipherment",
                 ],
                 timeout=60,
             )
@@ -2404,7 +2439,7 @@ def cmd_location(args) -> int:
                 f"{entry['bssid']:18} "
                 f"{entry['x'] if located else '-':>8} "
                 f"{entry['y'] if located else '-':>8} "
-                f"{entry['anchors']:>7}  {','.join(entry['ssids']) or '-'}"
+                f"{entry['anchors']:>7}  {safe_text(','.join(entry['ssids'])) or '-'}"
             )
         return 0
     if args.action == "gps":
@@ -2476,7 +2511,7 @@ def cmd_devices(args) -> int:
         counters = entry.get("counters") or {}
         print(
             f"{mac:18} {entry.get('kind', '?'):8} {entry.get('vendor') or '-':14} "
-            f"{','.join(sorted(entry['ssids'])) or '-':24} {counters.get('frames', 0):>7}  "
+            f"{safe_text(','.join(sorted(entry['ssids']))) or '-':24} {counters.get('frames', 0):>7}  "
             f"{entry.get('last_seen') or '-'}"
         )
     return 0

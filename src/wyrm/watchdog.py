@@ -248,7 +248,9 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
 
         # Per-type rate/burst buckets keep any detection loop from flooding
         # the local JSONL and sinks (audit §2.2 component 6).
-        throttle = TypeThrottle()
+        throttle = TypeThrottle(
+            allow_bssids=set(config.detection.rogue_ap_allowlist)
+        )
         alerts = throttle.filter(alerts)
         devices_seen = len(result["devices"])
         device_events: list[dict] = []
@@ -309,6 +311,9 @@ def process_once(config: Config, *, force: bool = False) -> tuple[int, int]:
                     "alerts": written,
                     "frames": frames,
                     "throttled": throttle.dropped,
+                    "throttled_entities": dict(
+                        throttle.dropped_by_entity.most_common(20)
+                    ),
                     "devices_seen": devices_seen,
                     "devices_queued": device_queued,
                     "outbox_queued": queued,

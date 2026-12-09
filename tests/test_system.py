@@ -34,6 +34,7 @@ def test_capture_cmd_contains_radiotap_and_rotation():
     assert "-i wlan2" in text
     assert "IEEE802_11_RADIO" in text
     assert "-G 300" in text
+    assert "-C 128" in text
     assert "-B 131072" in text
     assert "wlan2-live-%Y%m%d-%H%M%S.pcap" in text
 
@@ -175,6 +176,7 @@ def test_mirror_capture_cmd():
     text = " ".join(cmd)
     assert "-i eth1" in text
     assert "-G 300" in text
+    assert "-C 128" in text
     assert "mirror-eth1-%Y%m%d-%H%M%S.pcap" in text
     assert "IEEE802_11_RADIO" not in text
 

@@ -86,10 +86,20 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VENV="/opt/wyrm/venv"
 CONFIG="/etc/wyrm/config.json"
+TMP_TOKEN=""
+TMP_UPGRADE=""
+cleanup() {
+  rm -f "${TMP_TOKEN:-}" "${TMP_UPGRADE:-}"
+}
+trap cleanup EXIT
 
 echo "[1/7] installing system packages"
 if [ "$SKIP_PACKAGES" -eq 1 ]; then
   echo "  skipped (deb dependencies already installed)"
+  if [ "$WITH_IKEV2" = "1" ] && ! command -v swanctl >/dev/null 2>&1; then
+    echo "wyrm: --with-ikev2 needs strongswan-swanctl; install it before using --skip-packages" >&2
+    exit 2
+  fi
 else
   if command -v apt-get >/dev/null 2>&1; then
   export DEBIAN_FRONTEND=noninteractive
@@ -184,15 +194,17 @@ install -d -m 0700 -o root -g root /etc/wireguard
 # Keep NetworkManager away from the monitor interface. If this is your only
 # Wi-Fi card, monitor mode will disconnect it; use a second adapter.
 DEFAULT_IFACE="$(ip route 2>/dev/null | awk '/default/ {print $5; exit}' || true)"
-if command -v nmcli >/dev/null 2>&1; then
-  if [ -n "$DEFAULT_IFACE" ] && [ "$IFACE" = "$DEFAULT_IFACE" ]; then
-    if [ "$ALLOW_DEFAULT" -ne 1 ]; then
-      echo "wyrm: $IFACE carries the default route; monitor mode will disconnect you." >&2
-      echo "      Use a second adapter, or re-run with --allow-default-interface." >&2
-      exit 1
-    fi
-    echo "  warning: $IFACE carries the default route; monitor mode will disconnect it"
+# This guard must not depend on NetworkManager; minimal images and iwd servers
+# do not have nmcli but still disconnect if the uplink is put in monitor mode.
+if [ -n "$DEFAULT_IFACE" ] && [ "$IFACE" = "$DEFAULT_IFACE" ]; then
+  if [ "$ALLOW_DEFAULT" -ne 1 ]; then
+    echo "wyrm: $IFACE carries the default route; monitor mode will disconnect you." >&2
+    echo "      Use a second adapter, or re-run with --allow-default-interface." >&2
+    exit 1
   fi
+  echo "  warning: $IFACE carries the default route; monitor mode will disconnect it"
+fi
+if command -v nmcli >/dev/null 2>&1; then
   install -d -m 0755 /etc/NetworkManager/conf.d
   cat > /etc/NetworkManager/conf.d/99-wyrm.conf <<EOF
 [keyfile]
@@ -220,13 +232,13 @@ chown root:wyrm "$CONFIG"
 chmod 0640 "$CONFIG"
 # Normalize old configs in place; upgrade keeps a timestamped backup and
 # preserves the existing mode/owner.
-"$VENV/bin/wyrm" config-migrate --config "$CONFIG" >/tmp/wyrm-upgrade.json
+TMP_UPGRADE="$(mktemp /tmp/wyrm-upgrade.XXXXXX.json)"
+"$VENV/bin/wyrm" config-migrate --config "$CONFIG" >"$TMP_UPGRADE"
 # Optional one-shot wiring: Ocelli sink + stable sensor identity.
 if [ -n "$OCELLI_URL" ] && [ -n "$OCELLI_TOKEN" ]; then
   # The bearer token never goes through argv: write it to a 0600 temp file
   # and hand the path to `config ocelli` (process listings/history safe).
   TMP_TOKEN="$(mktemp /tmp/wyrm-ocelli-token.XXXXXX)"
-  trap 'rm -f "${TMP_TOKEN:-}"' EXIT
   printf '%s\n' "$OCELLI_TOKEN" > "$TMP_TOKEN"
   chmod 0600 "$TMP_TOKEN"
   OCELLI_ARGS=(--url "$OCELLI_URL" --token-file "$TMP_TOKEN")

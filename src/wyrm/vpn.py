@@ -2078,34 +2078,38 @@ def _forward_chain() -> tuple[str, str, str]:
     return "inet", "wyrmnat", "forward"
 
 
-def _apply_forward_accept(subnets: list[str]) -> str:
-    """Accept forwarded tunnel traffic in both directions.
+def _apply_forward_accept(
+    subnets: list[str], interface: str | None = None
+) -> str:
+    """Accept forwarded tunnel traffic with interface/conntrack scoping.
 
     A separate nft base chain with ``policy accept`` cannot override a
     later drop in Docker's/iptables' FORWARD chain (accept is not final
     across base chains), so insert the rules into the chain that already
     owns forwarding. Comment-tag them for idempotent re-apply.
+
+    New connections from the tunnel are accepted only on the tunnel
+    interface. Return traffic to the tunnel must be established/related, so
+    an ingress interface cannot initiate connections to tunnel addresses.
     """
     family, table, chain = _forward_chain()
     comment = "wyrm-vpn-forward"
     _nft_delete_commented(family, table, chain, comment)
     for subnet in subnets:
-        for direction in ("saddr", "daddr"):
-            _run_nft(
-                [
-                    "insert",
-                    "rule",
-                    family,
-                    table,
-                    chain,
-                    "ip",
-                    direction,
-                    subnet,
-                    "accept",
-                    "comment",
-                    comment,
-                ]
-            )
+        outbound = ["insert", "rule", family, table, chain]
+        if interface:
+            outbound += ["iifname", interface]
+        outbound += ["ip", "saddr", subnet, "accept", "comment", comment]
+        _run_nft(outbound)
+        inbound = ["insert", "rule", family, table, chain]
+        if interface:
+            inbound += ["oifname", interface]
+        inbound += [
+            "ip", "daddr", subnet,
+            "ct", "state", "established,related",
+            "accept", "comment", comment,
+        ]
+        _run_nft(inbound)
     return f"{family} {table} {chain}"
 
 
@@ -2286,7 +2290,12 @@ def apply_nat(config: Config) -> dict:
         _run_nft(
             ["add", "rule", chain, "ip", "saddr", subnet, "masquerade"]
         )
-    forward_chain = _apply_forward_accept(subnets)
+    tunnel_iface = (
+        config.vpn.interface
+        if config.vpn.provider == "wireguard"
+        else config.vpn.suricata_interface
+    )
+    forward_chain = _apply_forward_accept(subnets, tunnel_iface)
     _apply_mss_clamp(subnets)
     return {
         "ip_forward": True,

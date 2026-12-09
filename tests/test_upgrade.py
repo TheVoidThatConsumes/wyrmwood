@@ -37,7 +37,7 @@ def test_config_migration_adds_version_and_defaults(tmp_path):
     assert result["changed"] is True
     assert result["backup"]
     assert stat.S_IMODE(path.stat().st_mode) == 0o640
-    assert stat.S_IMODE(Path(result["backup"]).stat().st_mode) == 0o640
+    assert stat.S_IMODE(Path(result["backup"]).stat().st_mode) == 0o600
 
     cfg = Config.load(path)
     assert cfg.schema_version == CONFIG_SCHEMA_VERSION

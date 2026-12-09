@@ -84,6 +84,20 @@ convenience, not a trust anchor:
   serves it.
 - No cross-network or public-resolution claim is made.
 
+### IKEv2 credential model
+
+PSK road-warrior mode uses one PSK for all clients. EAP mode uses one shared
+username/password with `unique=replace`. Neither provides per-device
+revocation; use per-peer public-key connections for that. The generated
+self-signed certificate now carries a SAN and `serverAuth` EKU, but clients
+must still trust it explicitly or through a local CA.
+
+### Forwarding and coverage limits
+
+`vpn.nat` is opt-in. It permits tunnel clients to reach routes the host can
+reach; scope destinations with the host firewall. Capture follows one channel
+at a time; a single-radio sensor does not cover every channel simultaneously.
+
 ### Update trust anchor
 
 `wyrm update` verifies releases with the Ed25519 key pinned at

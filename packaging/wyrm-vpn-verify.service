@@ -17,6 +17,14 @@ ProtectControlGroups=yes
 RestrictRealtime=yes
 LockPersonality=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+MemoryHigh=768M
+MemoryMax=1G
+TasksMax=256
+RestrictNamespaces=yes
+ProtectClock=yes
+ProtectKernelLogs=yes
+ProtectProc=invisible
+SystemCallFilter=@system-service
 ReadWritePaths=/var/lib/wyrm/state
 Environment=PYTHONDONTWRITEBYTECODE=1
 TimeoutStartSec=20

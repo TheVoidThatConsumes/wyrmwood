@@ -163,7 +163,6 @@ class HandshakeWatcher:
                 fh.flush()
                 os.fsync(fh.fileno())
             os.replace(tmp, self.state_path)
-            os.chmod(self.state_path, 0o600)
         except Exception:
             try:
                 tmp.unlink()

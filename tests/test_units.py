@@ -103,7 +103,8 @@ def test_logrotate_policy_is_bounded():
     text = (PACKAGING / "wyrm.logrotate").read_text(encoding="utf-8")
     assert "/var/log/wyrm/*.log" in text
     assert "rotate 7" in text
-    assert "size 10M" in text
+    assert "daily" in text
+    assert "size 10M" not in text
     assert "create 0640 wyrm wyrm" in text
 
 
@@ -294,3 +295,17 @@ def test_git_hooks_are_bundled_and_installable():
     assert "sigma-lint" in text
     assert "SKIP_PREPUSH" in text
     assert "core.hooksPath" in install.read_text(encoding="utf-8")
+
+
+def test_units_have_resource_and_syscall_bounds():
+    for name in (
+        "wyrmd.service",
+        "wyrm-detector.service",
+        "wyrm-outbox.service",
+        "wyrm-vpn-verify.service",
+    ):
+        text = unit_text(name)
+        assert "MemoryMax=1G" in text
+        assert "TasksMax=256" in text
+        assert "SystemCallFilter=@system-service" in text
+        assert "ProtectProc=invisible" in text

@@ -114,3 +114,12 @@ def test_outbox_posts_envelope(tmp_path):
     assert received["payload"]["source"] == "wyrm-ids"
     assert received["payload"]["host"] == "sensor-1"
     assert received["payload"]["data"]["alert"]["signature"] == "WYRM DEAUTH_FLOOD"
+
+
+def test_post_json_refuses_credentials_over_plain_http():
+    with pytest.raises(ValueError, match="plain HTTP"):
+        _post_json(
+            "http://192.0.2.10/ingest",
+            {"x": 1},
+            headers={"Authorization": "Bearer secret"},
+        )

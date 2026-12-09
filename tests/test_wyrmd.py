@@ -67,7 +67,7 @@ class FakeSpawner:
         self.calls: list[tuple[str, ...]] = []
         self.processes: list[FakeProcess] = []
 
-    def __call__(self, argv):
+    def __call__(self, argv, **kwargs):
         proc = FakeProcess(argv)
         self.calls.append(tuple(argv))
         self.processes.append(proc)
@@ -381,3 +381,16 @@ def test_default_components_include_mirror_when_enabled(tmp_path):
     cfg.mirror.interface = "eth1"
     names = [c.name for c in default_components(str(tmp_path / "c.json"), config=cfg)]
     assert names == ["outbox", "detector", "capture", "mirror"]
+
+
+def test_non_capture_spawn_drops_ambient_capabilities(monkeypatch):
+    from wyrm import wyrmd as wyrmd_module
+
+    monkeypatch.setattr(
+        wyrmd_module.shutil, "which", lambda name: "/usr/bin/setpriv"
+    )
+    argv = Supervisor._drop_caps_argv(("wyrm", "watchdog"))
+    assert argv[:3] == [
+        "/usr/bin/setpriv", "--ambient-caps=-all", "--inh-caps=-all"
+    ]
+    assert argv[-2:] == ["wyrm", "watchdog"]

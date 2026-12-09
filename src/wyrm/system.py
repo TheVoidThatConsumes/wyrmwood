@@ -136,6 +136,9 @@ def capture_interfaces(config: Config) -> list[str]:
     return list(dict.fromkeys(i for i in ifaces if i))
 
 
+CAPTURE_MAX_FILE_MB = 128
+
+
 def capture_cmd(config: Config, interface: str) -> list[str]:
     tcpdump = which("tcpdump") or "tcpdump"
     pattern = str(Path(config.spool_dir) / f"{interface}-live-%Y%m%d-%H%M%S.pcap")
@@ -150,6 +153,8 @@ def capture_cmd(config: Config, interface: str) -> list[str]:
         "-B",
         str(config.capture.buffer_kib),
         "-U",
+        "-C",
+        str(CAPTURE_MAX_FILE_MB),
         "-G",
         str(config.capture.rotate_seconds),
         "-w",
@@ -441,6 +446,8 @@ def mirror_capture_cmd(config: Config) -> list[str]:
         "-s",
         str(config.mirror.snaplen or 0),
         "-U",
+        "-C",
+        str(CAPTURE_MAX_FILE_MB),
         "-G",
         str(config.mirror.rotate_seconds),
         "-w",

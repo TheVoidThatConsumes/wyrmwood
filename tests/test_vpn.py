@@ -708,6 +708,8 @@ def test_apply_nat_sets_forwarding_and_masquerade(monkeypatch, tmp_path):
     # Forwarding must be accepted in the host's real forward chain (Docker
     # sets FORWARD policy drop), and repeated applies must flush old rules.
     assert any("insert" in c and "accept" in " ".join(c) for c in calls)
+    assert any("iifname" in c and "wg0" in c for c in calls)
+    assert any("ct" in c and "established,related" in " ".join(c) for c in calls)
     assert any("flush" in c for c in calls)
     assert any("maxseg" in " ".join(c) for c in calls)
     assert any("gt" in c and "1200" in c for c in calls)

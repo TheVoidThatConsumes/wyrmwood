@@ -89,6 +89,27 @@ exit 0
 EOF
 chmod 0755 "$STAGE/DEBIAN/prerm"
 
+cat > "$STAGE/DEBIAN/postrm" <<'EOF'
+#!/bin/sh
+set -e
+if [ "$1" = "purge" ]; then
+  systemctl disable --now wyrmd.service wyrm-vpn-verify.timer 2>/dev/null || true
+  rm -rf /opt/wyrm /etc/wyrm /var/lib/wyrm /var/log/wyrm
+  rm -f /etc/systemd/system/wyrm*.service /etc/systemd/system/wyrm*.timer
+  rm -f /etc/systemd/system/wyrm-vpn.service.d/10-wyrm-psk.conf
+  rmdir /etc/systemd/system/wyrm-vpn.service.d 2>/dev/null || true
+  rm -f /etc/NetworkManager/conf.d/99-wyrm.conf
+  rm -f /etc/sysctl.d/99-wyrm-capture.conf
+  rm -f /etc/logrotate.d/wyrm
+  rm -f /etc/swanctl/wyrm.conf /etc/swanctl/wyrm-secrets.conf
+  systemctl daemon-reload 2>/dev/null || true
+  userdel wyrm 2>/dev/null || true
+  groupdel wyrm 2>/dev/null || true
+fi
+exit 0
+EOF
+chmod 0755 "$STAGE/DEBIAN/postrm"
+
 mkdir -p "$DIST"
 OUT="$DIST/wyrmwood_${VERSION}_all.deb"
 dpkg-deb --root-owner-group --build "$STAGE" "$OUT"

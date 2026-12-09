@@ -48,3 +48,26 @@ def test_unlisted_types_use_default_bucket():
     alerts = [make_alert("EVIL_TWIN") for _ in range(15)]
     kept = throttle.filter(alerts)
     assert len(kept) == 10
+
+
+def test_buckets_are_per_entity_not_global():
+    throttle = TypeThrottle(clock=lambda: 1000.0)
+    decoys = [make_alert() for _ in range(10)]
+    for index, alert in enumerate(decoys):
+        alert.bssid = f"bb:bb:bb:bb:bb:{index:02x}"
+    real = [make_alert() for _ in range(3)]
+    for alert in real:
+        alert.bssid = "cc:cc:cc:cc:cc:cc"
+    kept = throttle.filter(decoys + real)
+    kept_bssids = {alert.bssid for alert in kept}
+    assert "cc:cc:cc:cc:cc:cc" in kept_bssids
+    assert throttle.dropped == 1
+    assert throttle.dropped_by_entity["cc:cc:cc:cc:cc:cc"] == 1
+
+
+def test_allowlisted_bssid_bypasses_throttle():
+    throttle = TypeThrottle(
+        clock=lambda: 1000.0, allow_bssids={"BB:BB:BB:BB:BB:BB"}
+    )
+    assert len(throttle.filter([make_alert() for _ in range(5)])) == 5
+    assert throttle.dropped == 0

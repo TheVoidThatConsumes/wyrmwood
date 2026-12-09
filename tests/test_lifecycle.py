@@ -318,3 +318,20 @@ def test_sbom_generator_has_no_network_imports():
         "urlopen",
     ):
         assert token not in source
+
+
+def test_csv_escapes_formula_and_control_characters():
+    from wyrm.report import build_csv
+
+    csv_text = build_csv(
+        [
+            {
+                "timestamp": "2026-12-09T00:00:00Z",
+                "type": "BEACON_FLOOD",
+                "severity": "medium",
+                "ssid": "=HYPERLINK(\"http://evil\")\x1b[2J",
+            }
+        ]
+    )
+    assert "\x1b" not in csv_text
+    assert "'=HYPERLINK" in csv_text
