@@ -1005,3 +1005,16 @@ def test_vpn_live_state_round_trip_and_staleness(tmp_path, monkeypatch):
     stale = vpn_mod.read_vpn_live_state(cfg)
     assert stale["live_state"] == "unknown"
     assert stale["error"] == "live verification stale"
+
+
+def test_strongswan_psk_road_warrior_needs_no_global_secret(tmp_path):
+    from wyrm.vpn import StrongSwanProvider
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.vpn.enabled = True
+    cfg.vpn.provider = "strongswan"
+    cfg.vpn.strongswan.psk_file = None
+    cfg.vpn.strongswan.psk_credential = None
+    text = StrongSwanProvider(cfg).render_config()
+    assert "auth = psk" in text
+    assert "auth = pubkey" not in text

@@ -248,6 +248,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_config(vsync)
     vsync.add_argument("--json", action="store_true")
+    vrecover = vsub.add_parser(
+        "recover",
+        help="clear an unusable sealed global PSK and start per-device PSK mode",
+    )
+    _add_config(vrecover)
+    vrecover.add_argument("--json", action="store_true")
     vadd = vsub.add_parser("add-peer")
     _add_config(vadd)
     vadd.add_argument("--name", required=True)
@@ -1193,6 +1199,68 @@ def cmd_vpn(args) -> int:
 
     if args.action == "profile":
         return cmd_vpn_profile(args)
+
+    if args.action == "recover":
+        from .vpn import StrongSwanProvider
+
+        if not is_root():
+            print("wyrm: vpn recover requires root", file=sys.stderr)
+            return 2
+        config = _load(args)
+        strong = config.vpn.strongswan
+        if config.vpn.provider != "strongswan" or not config.vpn.enabled:
+            print("wyrm: vpn recover requires enabled strongSwan", file=sys.stderr)
+            return 2
+        if strong.eap_username:
+            print("wyrm: vpn recover is for PSK mode, not EAP", file=sys.stderr)
+            return 2
+        strong.psk_credential = None
+        strong.psk_file = None
+        # PSK road-warrior mode does not use a server certificate; clearing
+        # these avoids a stale self-signed cert from an earlier EAP attempt.
+        strong.private_key_file = None
+        strong.certificate_file = None
+        strong.ca_file = None
+        strong.remote_gateway = None
+        config.save(args.config)
+        dropin = Path(
+            "/etc/systemd/system/wyrm-vpn.service.d/10-wyrm-psk.conf"
+        )
+        try:
+            if dropin.is_file() and "LoadCredentialEncrypted=wyrm-psk" in dropin.read_text():
+                dropin.unlink()
+        except OSError as exc:
+            print(f"wyrm: cannot remove stale credential drop-in: {exc}", file=sys.stderr)
+            return 2
+        secrets = Path(strong.config_dir) / "wyrm-secrets.conf"
+        try:
+            if secrets.is_symlink():
+                secrets.unlink()
+        except OSError as exc:
+            print(f"wyrm: cannot remove stale secrets link: {exc}", file=sys.stderr)
+            return 2
+        subprocess.run(["systemctl", "daemon-reload"], check=False)
+        try:
+            result = StrongSwanProvider(config).apply()
+        except Exception as exc:
+            print(f"wyrm: vpn apply failed: {exc}", file=sys.stderr)
+            return 1
+        subprocess.run(
+            ["systemctl", "restart", "wyrm-vpn.service"], check=False
+        )
+        print(
+            json.dumps(
+                {
+                    "global_psk": "cleared",
+                    "mode": "per-device-psk",
+                    "apply": result,
+                    "service": "wyrm-vpn.service",
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 0
 
     if args.action == "secrets-sync":
         from . import ike_peers

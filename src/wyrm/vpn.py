@@ -953,11 +953,12 @@ class StrongSwanProvider(VpnProvider):
         if strong.eap_username:
             return self._render_eap_road_warrior(strong)
         if (
-            (strong.psk_file or strong.psk_credential or ike_peers.has_peers(self.config))
-            and not strong.private_key_file
+            not strong.private_key_file
             and not strong.certificate_file
             and not strong.remote_gateway
         ):
+            # PSK road-warrior mode, including per-device PSKs. A global PSK is
+            # optional; the root profile-sync timer owns per-device secrets.
             return self._render_psk_road_warrior(strong)
         lines = [
             self.marker,
