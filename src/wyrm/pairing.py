@@ -142,10 +142,15 @@ def discover_ocelli_config(explicit: str | None = None) -> Path:
     )
 
 
-def _free_loopback_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
+def _free_loopback_port(preferred: int = 6666) -> int:
+    for port in (preferred, 0):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            try:
+                sock.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return int(sock.getsockname()[1])
+    raise PairingError("no loopback port available")
 
 
 def _default_token_file(ocelli_config: Path, explicit: str | None) -> Path:

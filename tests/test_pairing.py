@@ -45,6 +45,30 @@ def test_pair_ocelli_writes_token_and_both_configs(tmp_path, monkeypatch):
     )
 
 
+def test_free_loopback_port_prefers_6666(monkeypatch):
+    seen = []
+
+    class FakeSocket:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def bind(self, address):
+            seen.append(address)
+
+        def getsockname(self):
+            return ("127.0.0.1", 6666)
+
+    monkeypatch.setattr(pairing.socket, "socket", FakeSocket)
+    assert pairing._free_loopback_port() == 6666
+    assert seen == [("127.0.0.1", 6666)]
+
+
 def test_cmd_control_does_not_print_token(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(pairing, "_ocelli_process_owner", lambda: None)
     monkeypatch.setattr(pairing, "ocelli_running", lambda uid=None: True)

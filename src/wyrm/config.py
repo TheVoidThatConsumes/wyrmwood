@@ -400,7 +400,7 @@ class ControlConfig:
 
     enabled: bool = False
     bind: str = "127.0.0.1"
-    port: int = 8787
+    port: int = 6666
     token: str | None = None
 
 
