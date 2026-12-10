@@ -243,6 +243,11 @@ def build_parser() -> argparse.ArgumentParser:
     _add_config(vverify)
     vverify.add_argument("--write-state", action="store_true", help=argparse.SUPPRESS)
     vverify.add_argument("--json", action="store_true")
+    vsync = vsub.add_parser(
+        "secrets-sync", help="sync per-device IKEv2 secrets (root timer)"
+    )
+    _add_config(vsync)
+    vsync.add_argument("--json", action="store_true")
     vadd = vsub.add_parser("add-peer")
     _add_config(vadd)
     vadd.add_argument("--name", required=True)
@@ -1101,11 +1106,22 @@ def cmd_vpn_profile(args) -> int:
         print(json.dumps(store.list(), indent=2, sort_keys=True))
         return 0
     if args.profile_action == "revoke":
+        entry = next(
+            (item for item in store.list() if item.get("id") == args.id),
+            None,
+        )
         try:
             store.revoke(args.id)
         except ProfileError as exc:
             print(f"wyrm: {exc}", file=sys.stderr)
             return 2
+        if entry and entry.get("name"):
+            from . import ike_peers
+
+            try:
+                ike_peers.remove(config, str(entry["name"]))
+            except OSError:
+                pass
         print(f"profile {args.id} revoked")
         return 0
     if args.profile_action == "rotate":
@@ -1177,6 +1193,18 @@ def cmd_vpn(args) -> int:
 
     if args.action == "profile":
         return cmd_vpn_profile(args)
+
+    if args.action == "secrets-sync":
+        from . import ike_peers
+
+        config = _load(args)
+        try:
+            result = ike_peers.sync(config)
+        except ike_peers.IkePeerError as exc:
+            print(f"wyrm: {exc}", file=sys.stderr)
+            return 1
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 0
 
     if args.action == "verify":
         from .vpn import (
