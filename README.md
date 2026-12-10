@@ -77,12 +77,13 @@ a fingerprint change usually means AP replacement or an evil twin, a signal
 deviation means a same-BSSID beacon from a different location/power (hopping
 captures can misattribute mid-retune frames), and a security downgrade means
 a WPA BSSID started beaconing open. Flood detection keys on the BSSID in
-addition to the source, so floods with randomised or spoofed source MACs
-still alert.
+addition to the source for deauth, disassoc, auth, assoc and probe frames, so
+floods with randomised or spoofed source MACs still alert.
 
-Per-alert-type throttle buckets (Kismet-style rate/burst limits, e.g.
-`DEAUTH_FLOOD` 5/min burst 2) cap the production pipeline; `wyrm detect`
-stays unfiltered for forensics. The watchdog also maintains a bounded
+Per-entity throttle buckets (Kismet-style rate/burst limits, e.g.
+`DEAUTH_FLOOD` burst 2 per processed pcap) cap the production pipeline;
+throttled alerts are counted in the watchdog status but are not written to
+`alerts.jsonl`. `wyrm detect` stays unfiltered for forensics. The watchdog also maintains a bounded
 device-timeline store (`/var/lib/wyrm/state/devices.json`, 0600): per-BSSID
 SSIDs, channels and PMF state, pruned by retention and exposed in the health
 heartbeat as `devices_tracked`. Vendor names use the packaged IEEE OUI table
@@ -278,6 +279,11 @@ HTTP API inside `wyrmd`. It binds loopback by default; a private LAN address is
 allowed only with a bearer token. There is no public ingress, relay or cloud
 dependency. The token is write-only and redacted from `wyrm config show`; every
 request needs `Authorization: Bearer <token>`.
+
+Each IKEv2 PSK profile gets its own identity and secret. A root timer syncs
+the identities into strongSwan; revoking or rotating a profile removes/rotates
+that identity and terminates its SA. The server-side PSK map lives at
+`/var/lib/wyrm/state/ikev2-peers.json` (0600) and is not delivered to Ocelli.
 
 Profile endpoints:
 
@@ -475,7 +481,8 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "watcher_state_max_peers": 1000,
     "devices_days": 30,
     "devices_max": 10000,
-    "mirror_days": 7
+    "mirror_days": 7,
+    "mirror_max_gb": 20
   },
   "outputs": {
     "eve_file": null,
@@ -616,6 +623,7 @@ sudo wyrm doctor
 | `retention.devices_days` | 30 | device-timeline entries unseen for this long |
 | `retention.devices_max` | 10000 | device-timeline store size cap |
 | `retention.mirror_days` | 7 | AP mirror-port / SPAN pcaps |
+| `retention.mirror_max_gb` | 20 | Size cap for mirror pcaps, applied after age pruning |
 
 Pending/inflight outbox rows are never pruned by age, but a stuck sink can
 never fill the disk: the pending cap promotes the oldest pending rows to dead
@@ -1153,9 +1161,11 @@ Enable the bundled pre-push checks with `bash scripts/install-hooks.sh`
 
 ## Security audit
 
-Every release is audited before shipping: SAST, dependency scan, secret
-scanning, unit/integration tests, and live validation on the sensor host. All
-findings are closed before the release is published.
+Releases are checked with SAST, dependency scanning, secret scanning,
+unit/integration tests, and live validation on the sensor host. Findings and
+their disposition are recorded in `docs/SECURITY-REVIEW.md`; not every
+architectural limitation is closed before a release, and the release notes
+must not claim otherwise.
 
 ## Legal and ethical use
 
@@ -1168,9 +1178,16 @@ control.
 
 - 802.11 management frames only; no IP-level IDS.
 - Channel hopping visits one channel at a time per adapter; it is not
-  concurrent full-band capture.
+  concurrent full-band capture. The default plan is regulatory-aware
+  (1/6/11 in FCC, 1/5/9/13 in ETSI), but duty cycle is shared across channels.
+- Alerts are produced from rotated pcap files; at the default 300 s rotation
+  the detection latency is at least one rotation plus watchdog interval.
 - PMF/802.11w support is detection-only (`require_pmf`); no bypass/decryption.
 - Alert quality depends on thresholds and your environment; tune them.
+- `MAC_ROTATION` detects multi-SSID probe-scanner fingerprints, not all
+  privacy-MAC randomization.
+- `FINGERPRINT_CHANGE` uses a bounded set of stable IE fingerprints; volatile
+  vendor/HT elements are excluded by default.
 - The live test requires `aireplay-ng` and root.
 - No built-in web UI; use EveBox, Ocelli/Gossamer Web, or the Markdown/CSV report.
   The container image is for the parser/capture, not a browser dashboard.
@@ -1180,8 +1197,8 @@ control.
 ## Roadmap
 
 - signed container images
-- richer rogue-AP policy (SSID allowlists, vendor OUI rules)
-- channel-hop schedules per band
+- richer rogue-AP policy (additional allowlist dimensions)
+- channel-hop schedules per band and per-radio coordination
 - optional built-in web UI (currently delegated to EveBox/Ocelli)
 - more PMF/802.11w analytics
 

@@ -1,6 +1,7 @@
 """Map real strongSwan/charon log lines to the approved wyrm-vpn v1 events."""
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -63,6 +64,10 @@ def parse_strongswan_line(
     if not text:
         return None
     lower = text.lower()
+    # Require a charon component tag. Attacker-controlled identity text in a
+    # log line must not be able to manufacture an event without the tag.
+    if not re.search(r"\[(?:ike|chd|lib)\]", lower):
+        return None
     event: str | None = None
     if re.search(r"authentication of .* (?:failed|not found|no matching)", lower):
         event = "ike_auth_failure"
@@ -71,18 +76,24 @@ def parse_strongswan_line(
     elif re.search(r"no (?:shared|matching) key found", lower):
         event = "ike_auth_failure"
     elif "child_sa" in lower and any(
-        token in lower for token in ("established", "installed", "up")
-    ):
-        event = "child_sa_up"
-    elif "child_sa" in lower and any(
-        token in lower for token in ("deleted", "closed", "down", "terminated")
+        token in lower for token in ("deleted", "closed", "down", "terminated", "deleting", "closing")
     ):
         event = "child_sa_down"
+    elif "child_sa" in lower and (
+        "established" in lower
+        or "installed" in lower
+        or re.search(r"\bup\b", lower)
+    ):
+        event = "child_sa_up"
     elif "ike_sa" in lower and "established" in lower:
         event = "ike_sa_established"
-    elif any(token in lower for token in ("loaded private key", "loaded psk", "loaded certificate")):
+    elif "[lib]" in lower and any(
+        token in lower for token in ("loaded private key", "loaded psk", "loaded certificate")
+    ):
         event = "key_added"
-    elif any(token in lower for token in ("deleted private key", "deleted psk", "unloaded certificate")):
+    elif "[lib]" in lower and any(
+        token in lower for token in ("deleted private key", "deleted psk", "unloaded certificate")
+    ):
         event = "key_revoked"
     if event is None:
         return None
@@ -118,15 +129,39 @@ class StrongSwanLogTail:
         self.remote_gateway = remote_gateway
         self.peer = peer
         self.offset = 0
+        self._inode = None
+        self._offset_path = path.with_name(Path(path).name + ".offset")
         self._partial = ""
+        try:
+            data = json.loads(self._offset_path.read_text(encoding="utf-8"))
+            self.offset = int(data.get("offset", 0))
+            self._inode = data.get("inode")
+        except (OSError, ValueError, TypeError):
+            pass
 
     def read_new(self, timestamp: str) -> list[dict]:
         if not self.path.exists():
             return []
+        try:
+            stat = self.path.stat()
+        except OSError:
+            return []
+        if stat.st_size < self.offset or (
+            self._inode is not None and stat.st_ino != self._inode
+        ):
+            self.offset = 0
+        self._inode = stat.st_ino
         with self.path.open("r", encoding="utf-8", errors="replace") as fh:
             fh.seek(self.offset)
             chunk = fh.read()
             self.offset = fh.tell()
+        try:
+            self._offset_path.write_text(
+                json.dumps({"offset": self.offset, "inode": self._inode}),
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
         if not chunk:
             return []
         data = self._partial + chunk

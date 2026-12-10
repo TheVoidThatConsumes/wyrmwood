@@ -251,6 +251,7 @@ done
 install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/mirror
 systemctl daemon-reload
 systemctl enable --now wyrm-vpn-verify.timer >/dev/null 2>&1 || true
+systemctl enable --now wyrm-vpn-secrets.timer >/dev/null 2>&1 || true
 
 if [ "$WITH_VPN_SURICATA" = "1" ]; then
   install -m 0644 "$STAGE"/packaging/suricata-wg0.yaml /etc/suricata/suricata-wg0.yaml

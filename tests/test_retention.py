@@ -158,3 +158,24 @@ def test_retention_includes_outbox_and_watcher(tmp_path):
     assert result["outbox"]["remaining_terminal"] == 0
     assert result["watcher"]["removed"] == 0
     assert (tmp_path / "state" / "outbox.db").exists()
+
+
+def test_retention_caps_mirror_capture_size(tmp_path):
+    from wyrm.config import Config
+    from wyrm.system import retention
+
+    mirror = tmp_path / "mirror"
+    mirror.mkdir()
+    cfg = Config(
+        spool_dir=str(tmp_path / "spool"),
+        alert_file=str(tmp_path / "alerts.jsonl"),
+        state_dir=str(tmp_path / "state"),
+    )
+    cfg.mirror.spool_dir = str(mirror)
+    cfg.retention.mirror_days = 3650
+    cfg.retention.mirror_max_gb = 0
+    (mirror / "mirror-a.pcap").write_bytes(b"a" * 1024)
+    (mirror / "mirror-b.pcap").write_bytes(b"b" * 1024)
+    result = retention(cfg)
+    assert result["mirror_pcaps_removed"] == 2
+    assert not list(mirror.glob("*.pcap"))

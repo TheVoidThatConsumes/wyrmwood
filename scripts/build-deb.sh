@@ -32,6 +32,9 @@ git -C "$SRC_REPO" archive --format=tar HEAD -- \
   | tar -x -C "$STAGE/opt/wyrm/wyrm-src"
 chmod -R u=rwX,go=rX "$STAGE/opt"
 rm -rf "$STAGE/opt/wyrm/wyrm-src/packaging/deb"
+if [ -d "$SRC_REPO/dist/wheelhouse" ]; then
+  cp -a "$SRC_REPO/dist/wheelhouse" "$STAGE/opt/wyrm/wyrm-src/wheelhouse"
+fi
 for forbidden in research tests docs scripts build dist; do
   if [ -e "$STAGE/opt/wyrm/wyrm-src/$forbidden" ]; then
     echo "build-deb: refusing to package $forbidden" >&2

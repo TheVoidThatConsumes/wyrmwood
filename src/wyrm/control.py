@@ -19,6 +19,7 @@ from urllib.parse import urlparse
 from . import __version__
 from .config import Config
 from .health import collect_health
+from . import ike_peers
 from .profiles import ProfileError, ProfileStore, build_configured_profile
 from .vpn import read_vpn_live_state
 
@@ -254,6 +255,12 @@ class _ControlHandler(BaseHTTPRequestHandler):
                 except ProfileError as exc:
                     self._json(_error_status(exc), {"error": str(exc)})
                     return
+                name = str(entry.get("name") or "")
+                if name:
+                    try:
+                        ike_peers.remove(self.config, name)
+                    except OSError:
+                        pass
                 self._json(200, {"id": profile_id, "revoked": True})
                 return
         self._json(404, {"error": "not found"})

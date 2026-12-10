@@ -23,7 +23,7 @@ DEFAULT_STATE_DIR = str(platform_paths.state_dir())
 DEFAULT_LOG_DIR = str(platform_paths.log_dir())
 DEFAULT_MIRROR_SPOOL_DIR = str(platform_paths.mirror_spool_dir())
 CONFIG_SCHEMA_VERSION = 1
-_IFACE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,32}$")
+_IFACE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,14}$")
 _HOSTNAME_RE = re.compile(
     r"^(?=.{1,253}\.?$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*"
     r"[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.?$"
@@ -170,7 +170,7 @@ class DetectionConfig:
     detect_security_downgrade: bool = False
     # IE-value fingerprinting: these IE IDs contribute their full payload to
     # the beacon fingerprint (all other IEs contribute their ID only).
-    fingerprint_ie_ids: list[int] = field(default_factory=lambda: [48, 50, 61, 74, 221])
+    fingerprint_ie_ids: list[int] = field(default_factory=lambda: [48, 50, 74])
     # OUI rules: an allowlisted SSID beaconed by a BSSID whose vendor is not
     # in allowed_vendors is a VENDOR_MISMATCH (evil twin on foreign hardware).
     detect_vendor_mismatch: bool = False
@@ -245,6 +245,7 @@ class RetentionConfig:
     devices_max: int = 10000
     # Mirror (AP mirror-port / SPAN) pcaps, separate from the radio spool.
     mirror_days: int = 7
+    mirror_max_gb: int = 20
 
 
 @dataclass
@@ -868,6 +869,10 @@ class Config:
         check(
             _is_int(ret.mirror_days) and 0 <= ret.mirror_days <= 3650,
             "retention.mirror_days must be 0..3650",
+        )
+        check(
+            _is_int(ret.mirror_max_gb) and 0 <= ret.mirror_max_gb <= 10000,
+            "retention.mirror_max_gb must be 0..10000",
         )
         check(
             _is_int(ret.outbox_days) and 1 <= ret.outbox_days <= 3650,

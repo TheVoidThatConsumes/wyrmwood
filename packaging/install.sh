@@ -217,8 +217,19 @@ fi
 echo "[3/7] creating Python virtualenv"
 python3 -m venv "$VENV"
 "$VENV/bin/pip" install --upgrade pip
-"$VENV/bin/pip" install --no-cache-dir \
-  --constraint "$SCRIPT_DIR/requirements.lock" "$SCRIPT_DIR"
+WHEELHOUSE="${WYRM_WHEELHOUSE:-}"
+if [ -z "$WHEELHOUSE" ]; then
+  if [ -d "$SCRIPT_DIR/wheelhouse" ]; then
+    WHEELHOUSE="$SCRIPT_DIR/wheelhouse"
+  elif [ -d "$SCRIPT_DIR/dist/wheelhouse" ]; then
+    WHEELHOUSE="$SCRIPT_DIR/dist/wheelhouse"
+  fi
+fi
+PIP_INSTALL=(--no-cache-dir --constraint "$SCRIPT_DIR/requirements.lock")
+if [ -n "$WHEELHOUSE" ]; then
+  PIP_INSTALL+=(--no-index --find-links "$WHEELHOUSE")
+fi
+"$VENV/bin/pip" install "${PIP_INSTALL[@]}" "$SCRIPT_DIR"
 
 echo "[4/7] writing config"
 if [ ! -f "$CONFIG" ]; then
@@ -283,6 +294,8 @@ install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-retention.service /etc/systemd/syst
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-retention.timer /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-vpn-verify.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-vpn-verify.timer /etc/systemd/system/
+install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-vpn-secrets.service /etc/systemd/system/
+install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-vpn-secrets.timer /etc/systemd/system/
 ln -sf "$VENV/bin/wyrm" /usr/local/bin/wyrm
 install -d -m 0755 /etc/logrotate.d
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm.logrotate /etc/logrotate.d/wyrm
@@ -295,6 +308,7 @@ systemctl enable --now wyrm-monitor.timer
 systemctl start wyrm-monitor.service || true
 systemctl enable --now wyrm-retention.timer
 systemctl enable --now wyrm-vpn-verify.timer
+systemctl enable --now wyrm-vpn-secrets.timer
 if [ "$LEGACY_UNITS" = "1" ]; then
   echo "  starting legacy unit model (capture/detector/outbox/health)"
   systemctl enable wyrm-detector.service

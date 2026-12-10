@@ -20,6 +20,8 @@ DEVICES_SCHEMA_VERSION = 1
 # Identified devices refresh their SIEM enrichment snapshot at most this
 # often; material changes (including vendor) still ship immediately.
 DEVICE_REFRESH_HOURS = 6.0
+MAX_DEVICE_SSIDS = 32
+MAX_DEVICE_COUNTERS = 32
 
 
 def device_store_path(config: Config) -> Path:
@@ -100,7 +102,11 @@ class DeviceStore:
                 for field in ("beacon_fingerprint", "rsn_digest", "vendor")
             }
             entry["ssids"].update(str(s) for s in (obs.get("ssids") or []) if s)
+            if len(entry["ssids"]) > MAX_DEVICE_SSIDS:
+                entry["ssids"] = set(sorted(entry["ssids"])[:MAX_DEVICE_SSIDS])
             entry["channels"].update(int(c) for c in (obs.get("channels") or []))
+            if len(entry["channels"]) > 64:
+                entry["channels"] = set(sorted(entry["channels"])[:64])
             for field in ("beacon_fingerprint", "rsn_digest", "signal_mean_dbm", "vendor"):
                 if field in obs:
                     entry[field] = obs[field]
@@ -109,6 +115,9 @@ class DeviceStore:
                 for key, value in obs["counters"].items():
                     if isinstance(value, int):
                         merged[str(key)] = int(merged.get(str(key), 0)) + int(value)
+                if len(merged) > MAX_DEVICE_COUNTERS:
+                    for key in sorted(merged)[: len(merged) - MAX_DEVICE_COUNTERS]:
+                        merged.pop(key, None)
                 self._dirty = True
             if obs.get("pmf") is not None:
                 entry["pmf"] = bool(obs["pmf"])
@@ -300,9 +309,11 @@ def build_device_events(
     sensor_id = f"{base}-wifi" if base else None
     events: list[dict] = []
     for mac in sorted(selected):
-        if _is_locally_administered(mac):
-            continue
         entry = store.devices.get(mac)
+        # A locally administered address is usually a rotating client, but a
+        # legitimate multi-BSSID AP or a rogue AP can also use one. Keep APs.
+        if _is_locally_administered(mac) and (entry or {}).get("kind") != "ap":
+            continue
         if entry is None:
             continue
         events.append(

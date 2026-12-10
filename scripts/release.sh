@@ -95,7 +95,7 @@ fi
 # --- passphrase -------------------------------------------------------------
 PASS_FILE=""
 PASS_TEMP=""
-trap 'if [ -n "${PASS_TEMP:-}" ]; then rm -f "$PASS_TEMP"; fi' EXIT
+trap 'if [ -n "${PASS_TEMP:-}" ]; then rm -f "$PASS_TEMP"; fi; if [ -n "${STAGE:-}" ]; then rm -rf "$STAGE"; fi' EXIT
 if [ -n "${WYRM_SIGN_PASS_FILE:-}" ]; then
   [ -f "$WYRM_SIGN_PASS_FILE" ] || {
     echo "release: passphrase file not found: $WYRM_SIGN_PASS_FILE" >&2
@@ -131,10 +131,15 @@ REF="$(git -C "$SRC_REPO" rev-parse HEAD)"
 mkdir -p "$DIST"
 OUT="$DIST/wyrmwood-$VERSION.tar.gz"
 
-git -C "$SRC_REPO" archive --format=tar --prefix="wyrmwood-$VERSION/" "$REF" \
+STAGE="$(mktemp -d /tmp/wyrm-release.XXXXXX)"
+git -C "$SRC_REPO" archive --format=tar "$REF" \
   -- pyproject.toml README.md LICENSE MANIFEST.in requirements.lock packaging \
-  ':(exclude)packaging/deb' src \
-  | gzip -n > "$OUT"
+  ':(exclude)packaging/deb' src | tar -x -C "$STAGE"
+if [ -d "$DIST/wheelhouse" ]; then
+  cp -a "$DIST/wheelhouse" "$STAGE/wheelhouse"
+fi
+tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \
+  -C "$STAGE" -cf - . | gzip -n > "$OUT"
 
 # A signed manifest covers the tarball and convenience artifacts. New releases
 # do not create minisign signatures; remove stale ones for this version.

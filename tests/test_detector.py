@@ -2,10 +2,13 @@ from __future__ import annotations
 
 from scapy.all import (
     Dot11,
+    Dot11AssoReq,
+    Dot11Auth,
     Dot11Beacon,
     Dot11Deauth,
     Dot11Disas,
     Dot11Elt,
+    Dot11ProbeReq,
     Dot11ProbeResp,
     Ether,
     IP,
@@ -654,7 +657,7 @@ def test_fingerprint_scheme_upgrade_is_quiet():
 def test_fingerprint_covers_full_ie_values():
     from wyrm.detector import _beacon_fingerprint
 
-    cfg = DetectionConfig()
+    cfg = DetectionConfig(fingerprint_ie_ids=[221])
 
     def pkt_with_vendor_ie(tail: bytes):
         info = b"\x00\x50\xf2\x04" + b"\x00" * 60 + tail
@@ -849,3 +852,21 @@ def test_random_bssid_beacon_flood_is_detected():
     assert alerts
     assert alerts[0].bssid is None
     assert alerts[0].count >= 20
+
+
+def test_random_source_auth_flood_is_aggregated():
+    cfg = DetectionConfig(window_seconds=10, auth_threshold=20)
+    packets = []
+    for i in range(30):
+        src = f"66:00:00:00:02:{i:02x}"
+        pkt = (
+            RadioTap()
+            / Dot11(type=0, subtype=11, addr1=AP, addr2=src, addr3=AP)
+            / Dot11Auth()
+        )
+        pkt.time = 1000 + i * 0.1
+        packets.append(pkt)
+    alerts = [a for a in detect_packets(packets, cfg) if a.type == "AUTH_FLOOD"]
+    assert alerts
+    assert alerts[0].src_mac is None
+    assert alerts[0].bssid == AP

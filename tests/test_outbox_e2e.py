@@ -225,8 +225,11 @@ def test_permanent_reject_goes_dead_and_auth_goes_blocked(tmp_path):
             outbox.enqueue([make_alert(15)], cfg)
             fake.mode = "401"
             result = outbox.run_once(cfg, force=True)
-            assert result["status"] == "blocked"
-            assert outbox.stats()["blocked"] == 1
+            # Auth outages are retryable, not dead events.
+            assert result["status"] == "retry"
+            assert result["http_status"] == 401
+            assert outbox.stats()["blocked"] == 0
+            assert outbox.stats()["pending"] == 1
         finally:
             outbox.close()
     finally:

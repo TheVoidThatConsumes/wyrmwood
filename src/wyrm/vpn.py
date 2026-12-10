@@ -948,10 +948,12 @@ class StrongSwanProvider(VpnProvider):
         strong = self.config.vpn.strongswan
         if peers is None:
             peers = self.store.list_peers()
+        from . import ike_peers
+
         if strong.eap_username:
             return self._render_eap_road_warrior(strong)
         if (
-            (strong.psk_file or strong.psk_credential)
+            (strong.psk_file or strong.psk_credential or ike_peers.has_peers(self.config))
             and not strong.private_key_file
             and not strong.certificate_file
             and not strong.remote_gateway

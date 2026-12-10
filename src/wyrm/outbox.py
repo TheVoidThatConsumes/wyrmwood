@@ -403,8 +403,34 @@ class Outbox:
             "vacuumed": vacuumed,
         }
 
+    def _meta_get(self, key: str) -> str | None:
+        row = self._conn.execute(
+            "SELECT value FROM outbox_meta WHERE key=?", (key,)
+        ).fetchone()
+        return str(row["value"]) if row else None
+
+    def _meta_set(self, key: str, value: str) -> None:
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO outbox_meta (key, value) VALUES (?, ?)
+                ON CONFLICT(key) DO UPDATE SET value=excluded.value
+                """,
+                (key, value),
+            )
+
+    def _clear_auth_block(self) -> None:
+        with self._conn:
+            self._conn.execute(
+                "DELETE FROM outbox_meta WHERE key='auth_blocked_until'"
+            )
+
     def claim_due(self, *, force: bool = False) -> dict | None:
         now = _now()
+        if not force:
+            blocked = self._meta_get("auth_blocked_until")
+            if blocked and blocked > now:
+                return None
         lease = (datetime.now(timezone.utc) + timedelta(seconds=30)).isoformat().replace("+00:00", "Z")
         with self._conn:
             self._conn.execute("BEGIN IMMEDIATE")
@@ -414,7 +440,13 @@ class Outbox:
                     SELECT * FROM outbox
                     WHERE (state='pending' AND (? OR next_attempt_at IS NULL OR next_attempt_at <= ?))
                        OR (state='inflight' AND lease_until IS NOT NULL AND lease_until <= ?)
-                    ORDER BY created_at
+                    ORDER BY CASE json_extract(payload, '$.severity')
+                        WHEN 'critical' THEN 0
+                        WHEN 'high' THEN 1
+                        WHEN 'medium' THEN 2
+                        WHEN 'low' THEN 3
+                        ELSE 4 END,
+                        created_at
                     LIMIT 1
                     """,
                     (1 if force else 0, now, now),
@@ -486,8 +518,21 @@ class Outbox:
         except HTTPError as exc:
             status = int(exc.code)
             if status in (401, 403):
-                self._finish(row["id"], "blocked", error=f"HTTP {status}", status=status)
-                return {"id": row["id"], "status": "blocked", "http_status": status}
+                # Token rotation / WAF hiccup is an outage, not a dead event.
+                # Keep the row pending and trip a short circuit breaker so a
+                # batch loop cannot consume the queue one row per pass.
+                delay = 300.0
+                self._retry_with_delay(row, delay, f"HTTP {status}", status)
+                until = (
+                    datetime.now(timezone.utc) + timedelta(seconds=delay)
+                ).isoformat().replace("+00:00", "Z")
+                self._meta_set("auth_blocked_until", until)
+                return {
+                    "id": row["id"],
+                    "status": "retry",
+                    "http_status": status,
+                    "retry_after_s": delay,
+                }
             if status in (400, 422):
                 self._finish(row["id"], "dead", error=f"HTTP {status}", status=status)
                 return {"id": row["id"], "status": "dead", "http_status": status}
@@ -529,9 +574,11 @@ class Outbox:
         duplicates = int(result.get("duplicates", 0) or 0)
         rejected = result.get("rejected") or []
         if accepted:
+            self._clear_auth_block()
             self._finish(row["id"], "accepted", status=200)
             return {"id": row["id"], "status": "accepted"}
         if duplicates:
+            self._clear_auth_block()
             self._finish(row["id"], "duplicate", status=200)
             return {"id": row["id"], "status": "duplicate"}
         if rejected:

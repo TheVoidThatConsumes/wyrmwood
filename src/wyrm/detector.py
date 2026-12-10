@@ -345,7 +345,7 @@ class Detector:
         self._probe_fingerprints: dict[tuple, dict[str, float]] = defaultdict(dict)
         # M8 layer-4 state, seeded from the persistent device store so
         # detections work across pcaps and restarts.
-        self._fingerprints: dict[str, str] = {}
+        self._fingerprints: dict[str, set[str]] = {}
         self._rsn_digests: dict[str, str | None] = {}
         self._signals: dict[str, deque] = defaultdict(
             lambda: deque(maxlen=20)
@@ -379,7 +379,9 @@ class Detector:
             if not isinstance(mac, str) or not isinstance(entry, dict):
                 continue
             if entry.get("beacon_fingerprint"):
-                self._fingerprints[mac] = str(entry["beacon_fingerprint"])
+                self._fingerprints.setdefault(mac, set()).add(
+                    str(entry["beacon_fingerprint"])
+                )
             if "rsn_digest" in entry:
                 self._rsn_digests[mac] = entry.get("rsn_digest")
             signal = entry.get("signal_mean_dbm")
@@ -815,6 +817,7 @@ class Detector:
         threshold: int,
         type_: str,
         channel: int | None,
+        severity: str = "high",
     ) -> Alert | None:
         """Aggregate deauth/disassoc window keyed on BSSID alone.
 
@@ -823,7 +826,7 @@ class Detector:
         and never duplicated here. This catches floods with randomised or
         spoofed source MACs, which per-source windows cannot see (CRIT-1).
         """
-        key = ("DEAUTH_BSSID", bssid) if subtype == 12 else ("DISASSOC_BSSID", bssid)
+        key = (type_, bssid)
         dq = self._bssid_windows[key]
         counts = self._bssid_sources[key]
         src_key = src or "unknown"
@@ -847,10 +850,10 @@ class Detector:
         first_ts, first_frame, _ = dq[0]
         return self._make_alert(
             type_=type_,
-            severity="high",
+            severity=severity,
             src=None,
             dst=None,
-            bssid=bssid,
+            bssid=None if bssid == "*" else bssid,
             ssid=None,
             channel=channel,
             count=len(dq),
@@ -1192,21 +1195,26 @@ class Detector:
     def _fingerprint_alert(
         self, *, bssid: str, fingerprint: str, ts: float, frame_no: int, channel: int | None
     ) -> Alert | None:
-        previous = self._fingerprints.get(bssid)
-        self._fingerprints[bssid] = fingerprint
-        # Scheme-guarded: fingerprints written by older schemes never match,
-        # so a scheme upgrade rebuilds state quietly instead of alerting once
-        # per device.
-        if (
-            not previous
-            or not previous.startswith(f"{_FINGERPRINT_SCHEME}:")
-            or previous == fingerprint
-        ):
+        known = self._fingerprints.setdefault(bssid, set())
+        # Keep a set, not a single overwritten baseline: a twin seen in one
+        # pass must not become the new "legit" fingerprint.
+        stable = {
+            value
+            for value in known
+            if value.startswith(f"{_FINGERPRINT_SCHEME}:")
+        }
+        if fingerprint in known or not stable:
+            known.add(fingerprint)
+            if len(known) > 8:
+                known.pop()
             return None
         key = ("FINGERPRINT", bssid)
         last = self._last_alert.get(key)
         if last is not None and ts - last < self.config.window_seconds:
             return None
+        known.add(fingerprint)
+        if len(known) > 8:
+            known.pop()
         self._last_alert[key] = ts
         return self._make_alert(
             type_="FINGERPRINT_CHANGE",
@@ -1343,10 +1351,16 @@ class Detector:
         if not self.config.detect_kick_loop:
             return None
         if client is None or client in {"ff:ff:ff:ff:ff:ff", "00:00:00:00:00:00"}:
-            return None
+            # Broadcast kicks cannot be keyed to one client; use the BSSID so
+            # a broadcast deauth/assoc pattern still has a stable key.
+            client = f"broadcast:{bssid}" if bssid else None
+            if client is None:
+                return None
         events = self._kick_events[client]
         events.append((kind, ts))
-        cutoff = ts - self.config.window_seconds
+        # A 5-6 s kick cadence is effectively unusable but does not fit the
+        # short flood window; use a longer 60 s loop window.
+        cutoff = ts - max(60, self.config.window_seconds * 6)
         while events and events[0][1] < cutoff:
             events.popleft()
         assocs = sum(1 for k, _ in events if k == "assoc")
@@ -1401,11 +1415,11 @@ class Detector:
             if ssid:
                 entry["ssids"].add(ssid)
             entry["pmf"] = bool(state["mfpc"])
-        for bssid, fingerprint in self._fingerprints.items():
+        for bssid, fingerprints in self._fingerprints.items():
             entry = summary.setdefault(
                 bssid, {"ssids": set(), "channels": set(), "pmf": None, "kind": "ap"}
             )
-            entry["beacon_fingerprint"] = fingerprint
+            entry["beacon_fingerprint"] = sorted(fingerprints)[0] if fingerprints else None
         for bssid, digest in self._rsn_digests.items():
             entry = summary.setdefault(
                 bssid, {"ssids": set(), "channels": set(), "pmf": None, "kind": "ap"}
@@ -1591,6 +1605,20 @@ class Detector:
                 )
                 if wps:
                     result.append(wps)
+            if bssid is not None:
+                aggregate = self._bssid_window_alert(
+                    subtype=subtype,
+                    bssid=bssid,
+                    src=src,
+                    ts=ts,
+                    frame_no=frame_no,
+                    threshold=self.config.assoc_threshold,
+                    type_="ASSOC_FLOOD",
+                    channel=channel,
+                    severity="medium",
+                )
+                if aggregate:
+                    result.append(aggregate)
             kick = self._kick_loop_alert(
                 client=src, bssid=bssid, kind="assoc", ts=ts, frame_no=frame_no, channel=channel
             )
@@ -1613,7 +1641,22 @@ class Detector:
                 channel=channel,
                 protected=protected,
             )
-            return [alert] if alert else []
+            result = [alert] if alert else []
+            if bssid is not None:
+                aggregate = self._bssid_window_alert(
+                    subtype=subtype,
+                    bssid=bssid,
+                    src=src,
+                    ts=ts,
+                    frame_no=frame_no,
+                    threshold=self.config.auth_threshold,
+                    type_="AUTH_FLOOD",
+                    channel=channel,
+                    severity="medium",
+                )
+                if aggregate:
+                    result.append(aggregate)
+            return result
 
         if subtype == 4:  # probe request
             alert = self._window_alert(
@@ -1632,6 +1675,19 @@ class Detector:
             )
             if alert:
                 alerts.append(alert)
+            aggregate = self._bssid_window_alert(
+                subtype=subtype,
+                bssid=f"*:{channel}",
+                src=src,
+                ts=ts,
+                frame_no=frame_no,
+                threshold=self.config.probe_threshold,
+                type_="PROBE_FLOOD",
+                channel=channel,
+                severity="low",
+            )
+            if aggregate:
+                alerts.append(aggregate)
             if self.config.detect_wps and _has_wps_ie(pkt):
                 wps = self._window_alert(
                     key=("WPS", src, bssid),

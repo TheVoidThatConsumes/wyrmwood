@@ -52,6 +52,8 @@ def band_for_channel(channel: int) -> str:
 def _frequency_to_channel(frequency: int | None) -> int | None:
     if frequency is None:
         return None
+    if frequency == 2484:
+        return 14
     if 2412 <= frequency <= 2484:
         return (frequency - 2407) // 5
     if 5000 <= frequency <= 5900:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import signal
@@ -15,6 +16,8 @@ from pathlib import Path
 from .config import Config
 from .outbox import Outbox
 from .util import has_cap_net_admin, human_age, now_iso, parse_link_flags, run, which
+
+LOG = logging.getLogger("wyrm.system")
 
 
 def _iw_info(interface: str) -> str:
@@ -752,14 +755,37 @@ def retention(config: Config) -> dict:
     mirror_spool = Path(config.mirror.spool_dir)
     if mirror_spool.exists():
         mirror_cutoff = now - config.retention.mirror_days * 86400
+        mirror_files = []
         for pattern in ("*.pcap", "*.cap"):
             for path in mirror_spool.glob(pattern):
                 try:
-                    if path.stat().st_mtime < mirror_cutoff:
+                    stat = path.stat()
+                except OSError as exc:
+                    LOG.warning("cannot stat mirror pcap %s: %s", path, exc)
+                    continue
+                mirror_files.append((stat.st_mtime, stat.st_size, path))
+                if stat.st_mtime < mirror_cutoff:
+                    try:
                         path.unlink()
                         removed_mirror += 1
-                except OSError:
-                    pass
+                    except OSError as exc:
+                        LOG.warning("cannot remove mirror pcap %s: %s", path, exc)
+        # Age alone is not enough: full-packet mirror captures can fill the
+        # filesystem before mirror_days, taking spool/alerts/outbox with them.
+        cap_bytes = max(0, int(config.retention.mirror_max_gb)) * 1024**3
+        remaining = [
+            item for item in mirror_files if item[2].exists()
+        ]
+        total = sum(size for _, size, _ in remaining)
+        for _, size, path in sorted(remaining, key=lambda item: item[0]):
+            if total <= cap_bytes:
+                break
+            try:
+                path.unlink()
+                total -= size
+                removed_mirror += 1
+            except OSError as exc:
+                LOG.warning("cannot cap mirror pcap %s: %s", path, exc)
 
     removed_alerts = 0
     alert_path = Path(config.alert_file)

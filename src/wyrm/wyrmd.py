@@ -570,7 +570,9 @@ def read_status(
     if not isinstance(data, dict) or data.get("schema_version") != STATUS_SCHEMA_VERSION:
         return None
     pid = data.get("pid")
-    if not isinstance(pid, int) or pid <= 0:
+    if not isinstance(pid, int) or pid <= 1:
+        # pid 1 is never the supervised worker; a forged file must not be
+        # able to claim the init process as a healthy sensor.
         return None
     try:
         os.kill(pid, 0)

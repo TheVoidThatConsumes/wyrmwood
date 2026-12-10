@@ -11,10 +11,13 @@ import hashlib
 import json
 import os
 import plistlib
+import secrets
 import uuid
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+from . import ike_peers
 
 PROFILE_SCHEMA_VERSION = 1
 DEFAULT_TTL_SECONDS = 24 * 3600
@@ -235,10 +238,17 @@ def build_configured_profile(config, name: str, kind: str) -> tuple[bytes, str]:
     if kind == "ikev2-psk":
         if config.vpn.provider != "strongswan":
             raise ProfileError("ikev2-psk profile requires vpn.provider=strongswan")
+        if config.vpn.strongswan.eap_username:
+            raise ProfileError(
+                "per-device PSK profiles require PSK mode, not EAP"
+            )
+        # Per-device identity: the server learns this profile's PSK through a
+        # root-owned swanctl secrets sync; revoke removes exactly this identity.
+        psk = secrets.token_urlsafe(32)
         try:
-            psk = StrongSwanProvider(config)._resolve_psk_secret()
-        except VpnError as exc:
-            raise ProfileError(f"cannot resolve PSK: {exc}") from exc
+            ike_peers.upsert(config, name, psk)
+        except ike_peers.IkePeerError as exc:
+            raise ProfileError(str(exc)) from exc
         return (
             ikev2_psk_mobileconfig(endpoint=endpoint, psk=psk, name=name),
             endpoint,

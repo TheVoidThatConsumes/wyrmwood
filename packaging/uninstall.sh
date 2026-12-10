@@ -27,6 +27,8 @@ UNITS=(
   wyrm-vpn-watch.service
   wyrm-vpn-verify.service
   wyrm-vpn-verify.timer
+  wyrm-vpn-secrets.service
+  wyrm-vpn-secrets.timer
   wyrm-honeypot.service
   suricata-xfrmi.service
   suricata-wg0.service

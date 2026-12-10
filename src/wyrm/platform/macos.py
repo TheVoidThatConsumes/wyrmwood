@@ -30,14 +30,24 @@ def parse_airport_scan(text: str) -> list[ScanObservation]:
     spaces, so the BSSID token anchors the parse.
     """
     observations: list[ScanObservation] = []
-    for line in text.splitlines():
-        tokens = line.split()
-        bssid_index = next((i for i, token in enumerate(tokens) if _MAC_RE.match(token)), None)
-        if bssid_index is None or bssid_index == 0:
+    lines = text.splitlines()
+    header = next(
+        (line for line in lines if "BSSID" in line and "SSID" in line), None
+    )
+    if header is None:
+        return observations
+    bssid_pos = header.index("BSSID")
+    for line in lines:
+        if line is header or len(line) <= bssid_pos:
             continue
-        ssid = " ".join(tokens[:bssid_index]) or None
-        bssid = tokens[bssid_index].lower()
-        rest = tokens[bssid_index + 1 :]
+        # Parse by column positions, not by the first MAC-shaped token: a
+        # spoofed scan row can put a MAC inside its SSID.
+        bssid_text = line[bssid_pos:].split()
+        if not bssid_text or not _MAC_RE.match(bssid_text[0]):
+            continue
+        bssid = bssid_text[0].lower()
+        ssid = line[:bssid_pos].strip() or None
+        rest = bssid_text[1:]
         rssi = None
         channel = None
         if rest:
@@ -46,9 +56,9 @@ def parse_airport_scan(text: str) -> list[ScanObservation]:
             except ValueError:
                 pass
         if len(rest) > 1:
-            m = re.match(r"(\d+)", rest[1])
-            if m:
-                channel = int(m.group(1))
+            match = re.match(r"(\d+)", rest[1])
+            if match:
+                channel = int(match.group(1))
         security = " ".join(rest[4:]) if len(rest) > 4 else None
         observations.append(
             ScanObservation(

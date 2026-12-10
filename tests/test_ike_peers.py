@@ -1,0 +1,65 @@
+from __future__ import annotations
+
+import json
+import plistlib
+import stat
+import subprocess
+from pathlib import Path
+
+from wyrm import ike_peers
+from wyrm.config import Config
+from wyrm.profiles import build_configured_profile
+
+
+def _config(tmp_path):
+    cfg = Config(
+        state_dir=str(tmp_path / "state"),
+        spool_dir=str(tmp_path / "spool"),
+    )
+    cfg.vpn.provider = "strongswan"
+    cfg.vpn.enabled = True
+    cfg.vpn.endpoint_name = "wyrm.local"
+    cfg.vpn.strongswan.config_dir = str(tmp_path / "swanctl")
+    return cfg
+
+
+def test_profile_issue_assigns_unique_per_device_psk(tmp_path):
+    cfg = _config(tmp_path)
+    first, _ = build_configured_profile(cfg, "tablet-a", "ikev2-psk")
+    second, _ = build_configured_profile(cfg, "tablet-b", "ikev2-psk")
+    first_secret = plistlib.loads(first)["PayloadContent"][0]["IKEv2"]["SharedSecret"]
+    second_secret = plistlib.loads(second)["PayloadContent"][0]["IKEv2"]["SharedSecret"]
+    assert first_secret != second_secret
+    peers = ike_peers.load(cfg)
+    assert len(peers) == 2
+    assert peers["tablet-a"]["secret"] == first_secret.decode()
+    assert peers["tablet-b"]["secret"] == second_secret.decode()
+    raw = (Path(cfg.state_dir) / "ikev2-peers.json").read_text()
+    assert first_secret.decode() in raw
+    assert stat.S_IMODE((Path(cfg.state_dir) / "ikev2-peers.json").stat().st_mode) == 0o600
+
+
+def test_sync_writes_managed_secrets_and_terminates_removed(tmp_path, monkeypatch):
+    cfg = _config(tmp_path)
+    build_configured_profile(cfg, "tablet", "ikev2-psk")
+    calls = []
+    monkeypatch.setattr(ike_peers.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(ike_peers.shutil, "which", lambda name: "/usr/bin/swanctl")
+    monkeypatch.setattr(
+        ike_peers.subprocess,
+        "run",
+        lambda cmd, *a, **k: calls.append(list(cmd))
+        or subprocess.CompletedProcess(cmd, 0, "", ""),
+    )
+    result = ike_peers.sync(cfg)
+    assert result["peers"] == 1
+    path = Path(cfg.vpn.strongswan.config_dir) / "wyrm-profile-secrets.conf"
+    text = path.read_text()
+    assert "id = tablet" in text
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert any("--load-all" in c for c in calls)
+    ike_peers.remove(cfg, "tablet")
+    result = ike_peers.sync(cfg)
+    assert result["removed"] == ["tablet"]
+    assert "id = tablet" not in path.read_text()
+    assert any("--terminate" in c and "tablet" in c for c in calls)
