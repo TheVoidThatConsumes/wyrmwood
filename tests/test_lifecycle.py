@@ -106,7 +106,7 @@ def test_content_pack_link_and_pack_hash():
     manifest = load(SIGMA_PACK)
 
     assert compatibility["name"] == manifest["name"] == "wyrmwood-sigma"
-    assert compatibility["version"] == manifest["version"] == "1.0.0"
+    assert compatibility["version"] == manifest["version"] == "1.0.1"
     assert compatibility["pack_id"] == manifest["pack_id"]
     assert compatibility["pack_sha256"] == manifest["pack_sha256"]
     assert compatibility["event_schema"] == manifest["event_schema_version"] == 1

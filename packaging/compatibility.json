@@ -41,7 +41,7 @@
   },
   "content_pack": {
     "name": "wyrmwood-sigma",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "pack_id": "4f0ecdbf-f58d-4dec-92e9-f5ef6b0ff215",
     "pack_sha256": "614e64ff1771b4b897341180319624bc34ea86675d5a7cd7f17e459414aef135",
     "event_schema": 1,
