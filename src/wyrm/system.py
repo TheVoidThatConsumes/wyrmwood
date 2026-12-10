@@ -70,7 +70,7 @@ def expected_monitor_channel(config: Config) -> int | None:
         uplink = uplink_interface()
         if uplink and uplink != config.interface:
             channel = _channel_from_iw_info(_iw_info(uplink))
-            if channel is not None and 1 <= channel <= 14:
+            if channel is not None and 1 <= channel <= 233:
                 return channel
     return config.channel
 
@@ -181,6 +181,36 @@ def _hop_loop(config: Config, interface: str, stop: threading.Event, channels: l
             stop.wait(interval)
 
 
+_ETSI_COUNTRIES = {
+    "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE",
+    "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT",
+    "RO", "SK", "SI", "ES", "SE", "GB", "CH", "NO", "IS", "LI", "TR",
+}
+
+
+def _regulatory_country() -> str | None:
+    if not which("iw"):
+        return None
+    try:
+        proc = run(["iw", "reg", "get"], timeout=5)
+    except Exception:
+        return None
+    match = re.search(r"^country\s+([A-Z0-9]{2}):", proc.stdout, re.MULTILINE)
+    return match.group(1) if match else None
+
+
+def default_hop_channels() -> list[int]:
+    """Portable 2.4 GHz plan: 1/6/11 in FCC, 1/5/9/13 in ETSI.
+
+    The FCC 1–11 band cannot use channel 13, so 1/6/11 is the universal
+    fallback. An operator can still set capture.hop_channels explicitly.
+    """
+    country = _regulatory_country()
+    if country in _ETSI_COUNTRIES:
+        return [1, 5, 9, 13]
+    return [1, 6, 11]
+
+
 def hop_plan_for(config: Config, interface: str) -> list[int]:
     """Channel plan for one adapter.
 
@@ -189,8 +219,10 @@ def hop_plan_for(config: Config, interface: str) -> list[int]:
     global hop_channels list applies.
     """
     if interface in config.capture.channel_plans:
+        # An explicit empty per-interface plan is the fixed-channel sentinel.
         return [c for c in config.capture.channel_plans[interface] if c]
-    return [c for c in config.capture.hop_channels if c]
+    configured = [c for c in config.capture.hop_channels if c]
+    return configured or default_hop_channels()
 
 
 _DROP_RE = re.compile(r"(\d+)\s+packets dropped by (kernel|interface)")

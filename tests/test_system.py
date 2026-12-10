@@ -61,7 +61,7 @@ def test_expected_monitor_channel_follows_uplink(monkeypatch):
     assert expected_monitor_channel(cfg) == 1
 
 
-def test_expected_monitor_channel_falls_back_on_5ghz(monkeypatch):
+def test_expected_monitor_channel_follows_5ghz(monkeypatch):
     cfg = Config(interface="wlan1", channel=6)
     cfg.capture.follow_uplink = True
     monkeypatch.setattr(system, "uplink_interface", lambda: "wlan0")
@@ -70,7 +70,7 @@ def test_expected_monitor_channel_falls_back_on_5ghz(monkeypatch):
         "_iw_info",
         lambda iface: "channel 36 (5180 MHz)\n" if iface == "wlan0" else "",
     )
-    assert expected_monitor_channel(cfg) == 6
+    assert expected_monitor_channel(cfg) == 36
 
 
 def test_hop_plan_for_global_plan():
@@ -202,3 +202,14 @@ def test_mirror_interface_must_not_be_radio_interface():
     cfg.mirror.interface = "wlan1"
     with pytest.raises(ValueError, match="radio capture interface"):
         cfg.validate()
+
+
+def test_default_hop_plan_is_regulatory(monkeypatch):
+    from wyrm import system
+
+    monkeypatch.setattr(system, "_regulatory_country", lambda: "US")
+    assert system.default_hop_channels() == [1, 6, 11]
+    monkeypatch.setattr(system, "_regulatory_country", lambda: "GB")
+    assert system.default_hop_channels() == [1, 5, 9, 13]
+    monkeypatch.setattr(system, "_regulatory_country", lambda: None)
+    assert system.default_hop_channels() == [1, 6, 11]

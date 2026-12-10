@@ -366,6 +366,7 @@ def run_watchdog(config: Config, *, interval: float = 2.0, once: bool = False) -
             config.detection,
             default_channel=config.channel,
             known_devices=known,
+            state_path=Path(config.state_dir) / "detector-state.json",
         )
 
     if once:

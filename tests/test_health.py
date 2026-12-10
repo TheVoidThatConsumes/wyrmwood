@@ -331,6 +331,7 @@ def test_capture_coverage_uses_followed_uplink_channel(tmp_path):
     cfg.interface = "wlan1"
     cfg.channel = 6
     cfg.capture.follow_uplink = True
+    cfg.capture.channel_plans = {"wlan1": []}
 
     coverage = health._capture_coverage(cfg, 1)
     by_iface = {r["interface"]: r for r in coverage["radios"]}

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from pathlib import Path
 from collections import Counter, defaultdict, deque
 from dataclasses import asdict, dataclass
 from typing import Iterable, Iterator
@@ -314,10 +315,12 @@ class Detector:
         default_channel: int | None = None,
         evidence: str | None = None,
         known_devices: dict | None = None,
+        state_path: str | "os.PathLike[str]" | None = None,
     ) -> None:
         self.config = config
         self.default_channel = default_channel
         self.evidence = evidence
+        self.state_path = Path(state_path) if state_path is not None else None
         self._windows: dict[tuple, deque] = defaultdict(deque)
         self._last_alert: dict[tuple, float] = {}
         self._beacons: dict[str, dict[str, float]] = defaultdict(dict)
@@ -370,6 +373,8 @@ class Detector:
         # Counts every management frame once, independent of per-source
         # windows, and tracks which client MACs were visible this pass.
         self._bssid_activity: dict[str, dict] = {}
+        if self.state_path is not None:
+            self.load_state()
         for mac, entry in (known_devices or {}).items():
             if not isinstance(mac, str) or not isinstance(entry, dict):
                 continue
@@ -380,6 +385,120 @@ class Detector:
             signal = entry.get("signal_mean_dbm")
             if isinstance(signal, (int, float)):
                 self._signals[mac].append(int(signal))
+
+    def _snapshot(self) -> dict:
+        return {
+            "version": 1,
+            "windows": [
+                [list(key), [[ts, frame] for ts, frame in values]]
+                for key, values in self._windows.items()
+            ],
+            "bssid_windows": [
+                [list(key), [[ts, frame, src] for ts, frame, src in values]]
+                for key, values in self._bssid_windows.items()
+            ],
+            "bssid_sources": [
+                [list(key), dict(counts)]
+                for key, counts in self._bssid_sources.items()
+            ],
+            "beacons": {key: dict(value) for key, value in self._beacons.items()},
+            "pmf_state": [[list(key), value] for key, value in self._pmf_state.items()],
+            "channels": {
+                bssid: {str(channel): ts for channel, ts in values.items()}
+                for bssid, values in self._channels.items()
+            },
+            "probe_fingerprints": [
+                [list(key), dict(value)]
+                for key, value in self._probe_fingerprints.items()
+            ],
+            "kick_events": {
+                client: [[kind, ts] for kind, ts in events]
+                for client, events in self._kick_events.items()
+            },
+            "slow_deauth": {
+                bssid: list(events) for bssid, events in self._slow_deauth.items()
+            },
+            "beacon_bssids": [[ts, bssid] for ts, bssid in self._beacon_bssids],
+            "last_prune": self._last_prune,
+        }
+
+    def save_state(self) -> None:
+        if self.state_path is None:
+            return
+        import tempfile
+        import threading
+
+        self._bound_tables()
+        self.state_path.parent.mkdir(parents=True, exist_ok=True)
+        fd, name = tempfile.mkstemp(
+            dir=str(self.state_path.parent), prefix=".detector.", suffix=".tmp"
+        )
+        tmp = Path(name)
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(self._snapshot(), handle, separators=(",", ":"))
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp, self.state_path)
+        except Exception:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+            raise
+
+    def load_state(self) -> None:
+        if self.state_path is None:
+            return
+        try:
+            data = json.loads(self.state_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if not isinstance(data, dict) or data.get("version") != 1:
+            return
+        try:
+            for key, values in data.get("windows", []):
+                self._windows[tuple(key)] = deque(
+                    (float(ts), int(frame)) for ts, frame in values
+                )
+            for key, values in data.get("bssid_windows", []):
+                self._bssid_windows[tuple(key)] = deque(
+                    (float(ts), int(frame), str(src)) for ts, frame, src in values
+                )
+            for key, counts in data.get("bssid_sources", []):
+                self._bssid_sources[tuple(key)] = Counter(
+                    {str(k): int(v) for k, v in counts.items()}
+                )
+            for key, value in data.get("beacons", {}).items():
+                self._beacons[str(key)] = {
+                    str(k): float(v) for k, v in value.items()
+                }
+            for key, value in data.get("pmf_state", []):
+                self._pmf_state[tuple(key)] = dict(value)
+            for bssid, values in data.get("channels", {}).items():
+                self._channels[str(bssid)] = {
+                    int(channel): float(ts) for channel, ts in values.items()
+                }
+            for key, value in data.get("probe_fingerprints", []):
+                self._probe_fingerprints[tuple(key)] = {
+                    str(k): float(v) for k, v in value.items()
+                }
+            for client, events in data.get("kick_events", {}).items():
+                self._kick_events[str(client)] = deque(
+                    (str(kind), float(ts)) for kind, ts in events
+                )
+            for bssid, events in data.get("slow_deauth", {}).items():
+                self._slow_deauth[str(bssid)] = deque(float(ts) for ts in events)
+            self._beacon_bssids = deque(
+                (float(ts), str(bssid))
+                for ts, bssid in data.get("beacon_bssids", [])
+            )
+            self._last_prune = float(data.get("last_prune", 0.0))
+        except (TypeError, ValueError, KeyError):
+            # A corrupt snapshot is ignored; live detection must not fail.
+            return
+        self._bound_tables()
 
     def _bound_tables(self) -> None:
         """Hard caps for attacker-inflated per-MAC/per-BSSID state.
@@ -1807,6 +1926,7 @@ def process_pcap(
         default_channel=default_channel,
         state_dir=state_dir,
         now=now,
+        persist_state=False,
     )
     return result["alerts"]
 
@@ -1826,6 +1946,7 @@ def process_pcap_counting(
         default_channel=default_channel,
         state_dir=state_dir,
         now=now,
+        persist_state=False,
     )
     return result["alerts"], result["frames"]
 
@@ -1839,6 +1960,7 @@ def process_pcap_full(
     state_dir: str | os.PathLike[str] | None = None,
     now: float | None = None,
     detector: "Detector | None" = None,
+    persist_state: bool = True,
 ) -> dict:
     """Parse one pcap and return alerts, frame count, device observations,
     and per-BSSID activity for behavioral baselines.
@@ -1855,6 +1977,11 @@ def process_pcap_full(
     detection = getattr(config, "detection", None)
     if isinstance(detection, DetectionConfig):
         config = detection
+    state_path = (
+        Path(state_directory) / "detector-state.json"
+        if state_directory is not None and persist_state
+        else None
+    )
     reader = PcapReader(str(path))
     try:
         alerts: list[Alert] = []
@@ -1864,6 +1991,7 @@ def process_pcap_full(
                 default_channel=default_channel,
                 evidence=str(path),
                 known_devices=known_devices,
+                state_path=state_path,
             )
         else:
             detector.evidence = str(path)
@@ -1872,6 +2000,7 @@ def process_pcap_full(
             alerts.extend(detector.feed(pkt, frame_no))
             frames = frame_no
         alerts.extend(detector.finish())
+        detector.save_state()
         result = {
             "alerts": alerts,
             "frames": frames,

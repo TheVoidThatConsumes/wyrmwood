@@ -256,7 +256,9 @@ class OutputConfig:
     webhook_timeout: float = 5.0
     syslog_address: str | None = None
     syslog_port: int = 514
-    syslog_protocol: str = "udp"
+    syslog_protocol: str = "udp"  # udp | tcp | tls
+    syslog_ca: str | None = None
+    syslog_verify_tls: bool = True
     elastic_url: str | None = None
     elastic_index: str = "wyrm-alerts"
     elastic_api_key: str | None = None
@@ -916,7 +918,10 @@ class Config:
         if out.syslog_address:
             check(isinstance(out.syslog_address, str), "outputs.syslog_address must be a string")
             check(_is_int(out.syslog_port) and 1 <= out.syslog_port <= 65535, "outputs.syslog_port must be 1..65535")
-            check(out.syslog_protocol in {"udp", "tcp"}, "outputs.syslog_protocol must be udp or tcp")
+            check(
+                out.syslog_protocol in {"udp", "tcp", "tls"},
+                "outputs.syslog_protocol must be udp, tcp or tls",
+            )
         if out.elastic_url:
             check(_is_http_url(out.elastic_url), "outputs.elastic_url must be http(s)")
             check(

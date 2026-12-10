@@ -22,6 +22,19 @@ from .detector import Alert
 LOG = logging.getLogger("wyrm.sinks")
 
 
+class _TlsSysLogHandler(SysLogHandler):
+    """SysLogHandler over an already-established TLS stream."""
+
+    def __init__(self, tls_socket, address):
+        self._tls_socket = tls_socket
+        self.unixsocket = False
+        super().__init__(address=address, socktype=socket.SOCK_STREAM)
+
+    def createSocket(self):
+        self.socket = self._tls_socket
+        self.socktype = socket.SOCK_STREAM
+
+
 class _NoRedirect(HTTPRedirectHandler):
     """Never forward a bearer/API-key request to a redirect target."""
 
@@ -142,8 +155,30 @@ def _emit_webhook(alerts: list[Alert], cfg: OutputConfig) -> int:
 def _emit_syslog(alerts: list[Alert], cfg: OutputConfig) -> int:
     if not cfg.syslog_address:
         return 0
-    socktype = socket.SOCK_STREAM if cfg.syslog_protocol.lower() == "tcp" else socket.SOCK_DGRAM
-    handler = SysLogHandler(address=(cfg.syslog_address, cfg.syslog_port), socktype=socktype)
+    protocol = cfg.syslog_protocol.lower()
+    tls_sock = None
+    if protocol == "tls":
+        raw = socket.create_connection(
+            (cfg.syslog_address, cfg.syslog_port), timeout=3.0
+        )
+        context = ssl.create_default_context(cafile=cfg.syslog_ca)
+        if not cfg.syslog_verify_tls:
+            context.check_hostname = False
+            context.verify_mode = ssl.CERT_NONE
+        tls_sock = context.wrap_socket(
+            raw, server_hostname=cfg.syslog_address
+        )
+        tls_sock.settimeout(2.0)
+        handler = _TlsSysLogHandler(
+            tls_sock, (cfg.syslog_address, cfg.syslog_port)
+        )
+    else:
+        socktype = (
+            socket.SOCK_STREAM if protocol == "tcp" else socket.SOCK_DGRAM
+        )
+        handler = SysLogHandler(
+            address=(cfg.syslog_address, cfg.syslog_port), socktype=socktype
+        )
     if getattr(handler, "socket", None) is not None:
         handler.socket.settimeout(2.0)
     logger = logging.getLogger("wyrm.syslog")
@@ -156,6 +191,11 @@ def _emit_syslog(alerts: list[Alert], cfg: OutputConfig) -> int:
     finally:
         logger.removeHandler(handler)
         handler.close()
+        if tls_sock is not None:
+            try:
+                tls_sock.close()
+            except OSError:
+                pass
     return len(alerts)
 
 
