@@ -938,6 +938,50 @@
               "vendor": null
             }
           }
+        },
+        {
+          "schema_version": 1,
+          "id": "wyrm-ids:churn-pos-b",
+          "source": "wyrm-ids",
+          "event_type": "alert",
+          "timestamp": "2026-12-07T12:02:00Z",
+          "host": "fixture-sensor",
+          "sensor_id": "sensor-fixture",
+          "severity": "high",
+          "entities": {
+            "user": null,
+            "peer": null,
+            "src_ip": null,
+            "mac": "02:00:00:00:00:01",
+            "bssid": "02:00:00:00:00:03",
+            "session_id": null
+          },
+          "data": {
+            "alert": {
+              "signature_id": 910028,
+              "signature": "WYRM 910028",
+              "category": "wireless-ids",
+              "severity": 2,
+              "severity_label": "HIGH",
+              "metadata": {
+                "signature_severity": [
+                  "High"
+                ],
+                "wyrm_type": [
+                  "FIXTURE"
+                ]
+              }
+            },
+            "wifi": {
+              "src_mac": "02:00:00:00:00:01",
+              "dest_mac": "02:00:00:00:00:02",
+              "bssid": "02:00:00:00:00:03",
+              "ssid": "FixtureNet",
+              "channel": 1,
+              "protected": false,
+              "vendor": null
+            }
+          }
         }
       ],
       "negative_events": [
@@ -1150,12 +1194,12 @@
       "events": [
         {
           "schema_version": 1,
-          "id": "wyrm-vpn:vpn-auth-pos",
+          "id": "wyrm-vpn:vpn-auth-pos-a",
           "source": "wyrm-vpn",
           "event_type": "alert",
           "timestamp": "2026-12-07T12:00:00Z",
-          "host": "fixture-sensor",
-          "sensor_id": "sensor-fixture",
+          "host": "fixture-sensor-a",
+          "sensor_id": "sensor-fixture-a",
           "severity": "high",
           "entities": {
             "user": null,
@@ -1176,12 +1220,12 @@
         },
         {
           "schema_version": 1,
-          "id": "wyrm-vpn:vpn-down-pos",
+          "id": "wyrm-vpn:vpn-down-pos-b",
           "source": "wyrm-vpn",
           "event_type": "alert",
-          "timestamp": "2026-12-07T12:00:00Z",
-          "host": "fixture-sensor",
-          "sensor_id": "sensor-fixture",
+          "timestamp": "2026-12-07T12:04:00Z",
+          "host": "fixture-sensor-b",
+          "sensor_id": "sensor-fixture-b",
           "severity": "low",
           "entities": {
             "user": null,
@@ -1196,7 +1240,33 @@
               "provider": "strongswan",
               "event": "peer_disconnected",
               "connection": "wyrm",
-              "remote_gateway": "192.0.2.10"
+              "remote_gateway": "192.0.2.11"
+            }
+          }
+        },
+        {
+          "schema_version": 1,
+          "id": "wyrm-vpn:vpn-auth-pos-c",
+          "source": "wyrm-vpn",
+          "event_type": "alert",
+          "timestamp": "2026-12-07T12:08:00Z",
+          "host": "fixture-sensor-c",
+          "sensor_id": "sensor-fixture-c",
+          "severity": "high",
+          "entities": {
+            "user": null,
+            "peer": "peer-1",
+            "src_ip": null,
+            "mac": null,
+            "bssid": null,
+            "session_id": null
+          },
+          "data": {
+            "vpn": {
+              "provider": "strongswan",
+              "event": "auth_failure",
+              "connection": "wyrm",
+              "remote_gateway": "192.0.2.12"
             }
           }
         }
@@ -1298,7 +1368,7 @@
           "id": "wyrm-nids:exploit-pos",
           "source": "wyrm-nids",
           "event_type": "alert",
-          "timestamp": "2026-12-07T12:00:00Z",
+          "timestamp": "2026-12-07T12:01:00Z",
           "host": "fixture-sensor",
           "sensor_id": "sensor-fixture",
           "severity": "high",
@@ -1370,7 +1440,7 @@
           "id": "wyrm-nids:scan-pos",
           "source": "wyrm-nids",
           "event_type": "alert",
-          "timestamp": "2026-12-07T12:00:00Z",
+          "timestamp": "2026-12-07T12:01:00Z",
           "host": "fixture-sensor",
           "sensor_id": "sensor-fixture",
           "severity": "medium",

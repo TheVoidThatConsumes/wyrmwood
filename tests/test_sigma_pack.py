@@ -194,6 +194,67 @@ def test_registry_pins_every_rule_correlation_and_fixture():
         assert len(pair["negative_events"]) >= 2
 
 
+def _field(event: dict, path: str):
+    value = event
+    for part in path.split("."):
+        if not isinstance(value, dict):
+            return None
+        value = value.get(part)
+    return value
+
+
+def _seconds(timestamp: str) -> float:
+    from datetime import datetime
+
+    return datetime.fromisoformat(timestamp.replace("Z", "+00:00")).timestamp()
+
+
+def _timespan_seconds(value: str) -> int:
+    unit = value[-1]
+    return int(value[:-1]) * {"s": 1, "m": 60, "h": 3600}[unit]
+
+
+def test_correlation_count_fixtures_satisfy_condition():
+    _, correlations = _split_documents()
+    fixtures = json.loads((PACK / "fixtures" / "events.json").read_text())[
+        "correlations"
+    ]
+    for correlation in correlations:
+        spec = correlation["correlation"]
+        if spec["type"] not in {"event_count", "value_count"}:
+            continue
+        events = fixtures[correlation["id"]]["events"]
+        window = _timespan_seconds(spec["timespan"])
+        groups: dict[tuple, list[dict]] = {}
+        for event in events:
+            key = tuple(_field(event, path) for path in spec["group-by"])
+            groups.setdefault(key, []).append(event)
+        satisfied = False
+        for group in groups.values():
+            ordered = sorted(group, key=lambda event: _seconds(event["timestamp"]))
+            for index, start in enumerate(ordered):
+                start_at = _seconds(start["timestamp"])
+                inside = [
+                    event
+                    for event in ordered[index:]
+                    if _seconds(event["timestamp"]) - start_at <= window
+                ]
+                if spec["type"] == "event_count":
+                    count = len(inside)
+                else:
+                    count = len(
+                        {
+                            _field(event, spec["condition"]["field"])
+                            for event in inside
+                        }
+                    )
+                if count >= spec["condition"]["gte"]:
+                    satisfied = True
+        assert satisfied, (
+            f"{correlation['name']} fixture cannot satisfy {spec['condition']}"
+        )
+
+
 def test_registry_ownership_and_deprecation_contract():
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     assert manifest["content_owner"] == "wyrmwood"

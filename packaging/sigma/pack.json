@@ -245,7 +245,7 @@
     }
   ],
   "fixtures": "fixtures/events.json",
-  "fixtures_sha256": "e5851e7fdc20c0c5ae860b3a1a12b7a8029faf47e4ef1fb0062dd3943daf20f6",
+  "fixtures_sha256": "db669b5c75502f1613b3b08a58373f8325ba6457e157a86e0e43b7b6141d3e89",
   "deprecated": [],
-  "pack_sha256": "d55e5c7ede84ab0e3fec7302d90b23aa8bc1b68116653724e8e770a2ac2fd6bc"
+  "pack_sha256": "614e64ff1771b4b897341180319624bc34ea86675d5a7cd7f17e459414aef135"
 }
