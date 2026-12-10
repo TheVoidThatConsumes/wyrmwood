@@ -1433,7 +1433,13 @@ class StrongSwanProvider(VpnProvider):
             first = ""
         if first != self.marker:
             raise VpnError("refusing to remove a non-Wyrm strongSwan config file")
-        self._run_swanctl(["--terminate", "--ike", cfg.strongswan.connection])
+        try:
+            self._run_swanctl(["--terminate", "--ike", cfg.strongswan.connection])
+        except VpnError as exc:
+            # `swanctl --terminate` exits non-zero when no SA matches. `down`
+            # is idempotent: a clean shutdown with no tunnel is success.
+            if "no matching SAs" not in str(exc):
+                raise
         path.unlink()
         secrets_path = self._secrets_path()
         if secrets_path.is_symlink():

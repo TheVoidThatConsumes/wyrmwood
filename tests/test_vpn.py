@@ -1018,3 +1018,52 @@ def test_strongswan_psk_road_warrior_needs_no_global_secret(tmp_path):
     text = StrongSwanProvider(cfg).render_config()
     assert "auth = psk" in text
     assert "auth = pubkey" not in text
+
+
+def test_strongswan_down_ignores_no_matching_sas(tmp_path, monkeypatch):
+    from wyrm.vpn import StrongSwanProvider
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.vpn.enabled = True
+    cfg.vpn.provider = "strongswan"
+    cfg.vpn.strongswan.config_dir = str(tmp_path / "swanctl")
+    config_dir = tmp_path / "swanctl"
+    config_dir.mkdir()
+    conf = config_dir / "wyrm.conf"
+    conf.write_text(StrongSwanProvider.marker + "\n", encoding="utf-8")
+    monkeypatch.setattr(vpn_mod.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(StrongSwanProvider, "_remove_xfrmi", lambda self: None)
+
+    def terminate(self, args):
+        raise VpnError(
+            "swanctl --terminate failed (exit 1): terminate failed: "
+            "no matching SAs to terminate found"
+        )
+
+    monkeypatch.setattr(StrongSwanProvider, "_run_swanctl", terminate)
+    result = StrongSwanProvider(cfg).down()
+    assert result["status"] == "down"
+    assert not conf.exists()
+
+
+def test_strongswan_down_surfaces_other_terminate_errors(tmp_path, monkeypatch):
+    from wyrm.vpn import StrongSwanProvider
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.vpn.enabled = True
+    cfg.vpn.provider = "strongswan"
+    cfg.vpn.strongswan.config_dir = str(tmp_path / "swanctl")
+    config_dir = tmp_path / "swanctl"
+    config_dir.mkdir()
+    (config_dir / "wyrm.conf").write_text(
+        StrongSwanProvider.marker + "\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(vpn_mod.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(StrongSwanProvider, "_remove_xfrmi", lambda self: None)
+
+    def terminate(self, args):
+        raise VpnError("swanctl --terminate failed (exit 1): permission denied")
+
+    monkeypatch.setattr(StrongSwanProvider, "_run_swanctl", terminate)
+    with pytest.raises(VpnError):
+        StrongSwanProvider(cfg).down()
