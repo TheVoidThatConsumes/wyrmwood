@@ -286,6 +286,14 @@ fi
 # Restart the standalone opt-in workers too — but only those that are active
 # OR enabled (try-restart alone skips a crashed/cleanly-exited unit, which is
 # exactly the version-skew failure mode seen on the host).
+# Start opt-in services when the live config enables them, even if the
+# previous deploy left the unit disabled.
+if "$VENV/bin/python" -c 'import json,sys; cfg=json.load(open(sys.argv[1])); sys.exit(0 if cfg.get("vpn", {}).get("enabled") else 1)' "$CONFIG" 2>/dev/null; then
+  systemctl enable --now wyrm-vpn.service || true
+fi
+if "$VENV/bin/python" -c 'import json,sys; cfg=json.load(open(sys.argv[1])); sys.exit(0 if cfg.get("honeypot", {}).get("enabled") else 1)' "$CONFIG" 2>/dev/null; then
+  systemctl enable --now wyrm-honeypot.service || true
+fi
 for unit in wyrm-vpn-watch.service wyrm-vpn.service wyrm-honeypot.service; do
   if systemctl is-active "$unit" >/dev/null 2>&1 || systemctl is-enabled "$unit" >/dev/null 2>&1; then
     systemctl restart "$unit" || true

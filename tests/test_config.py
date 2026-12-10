@@ -307,3 +307,23 @@ def test_vpn_suricata_interface_validation():
     cfg = Config.from_dict({"vpn": {"suricata_interface": "bad iface!"}})
     with pytest.raises(ValueError, match="suricata_interface"):
         cfg.validate()
+
+
+def test_per_device_psk_strongswan_config_is_valid():
+    cfg = Config()
+    cfg.vpn.enabled = True
+    cfg.vpn.provider = "strongswan"
+    cfg.vpn.strongswan.per_device_psk = True
+    cfg.validate()
+
+
+def test_per_device_psk_rejects_global_secret():
+    import pytest as _pytest
+
+    cfg = Config()
+    cfg.vpn.enabled = True
+    cfg.vpn.provider = "strongswan"
+    cfg.vpn.strongswan.per_device_psk = True
+    cfg.vpn.strongswan.psk_file = "/etc/swanctl/wyrm.psk"
+    with _pytest.raises(ValueError):
+        cfg.validate()

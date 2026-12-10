@@ -269,9 +269,9 @@ The control API is off by default. Pair it with a local Ocelli in one action:
 sudo wyrm control
 ```
 
-This generates a random bearer token without printing it, enables the loopback
-API on `127.0.0.1:8787`, writes Ocelli's `wyrm` block and a `0600` token file,
-and restarts `wyrmd`. Restart Ocelli once to load the token; it is the only
+This generates a random bearer token without printing it, chooses a free
+loopback port (no fixed 8787 assumption), writes Ocelli's `wyrm` block and a
+`0600` token file, and restarts `wyrmd`. Restart Ocelli once to load the token; it is the only
 remaining action and is reported by the command.
 
 For a non-Ocelli integration, `control.enabled=true` starts the authenticated

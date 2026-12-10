@@ -1216,6 +1216,7 @@ def cmd_vpn(args) -> int:
             return 2
         strong.psk_credential = None
         strong.psk_file = None
+        strong.per_device_psk = True
         # PSK road-warrior mode does not use a server certificate; clearing
         # these avoids a stale self-signed cert from an earlier EAP attempt.
         strong.private_key_file = None
@@ -2719,7 +2720,7 @@ def cmd_control(args) -> int:
     if getattr(args, "json", False):
         print(json.dumps(result, indent=2, sort_keys=True))
     else:
-        print("control API: enabled on 127.0.0.1:8787")
+        print(f"control API: enabled on 127.0.0.1:{result['port']}")
         print(f"Ocelli config: {result['ocelli_config']}")
         print(f"Ocelli token file: {result['ocelli_token_file']} (0600)")
         print("wyrmd: restarted")

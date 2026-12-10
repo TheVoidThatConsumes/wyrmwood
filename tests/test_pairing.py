@@ -40,7 +40,9 @@ def test_pair_ocelli_writes_token_and_both_configs(tmp_path, monkeypatch):
     data = json.loads(ocelli.read_text())
     assert data["wyrm"]["enabled"] is True
     assert data["wyrm"]["token_file"] == str(token_file)
-    assert data["wyrm"]["base_url"].startswith("http://127.0.0.1:8787")
+    assert data["wyrm"]["base_url"] == (
+        f"http://127.0.0.1:{result['port']}/api/v1"
+    )
 
 
 def test_cmd_control_does_not_print_token(tmp_path, monkeypatch, capsys):

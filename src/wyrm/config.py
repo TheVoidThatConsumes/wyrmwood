@@ -289,6 +289,9 @@ class StrongSwanConfig:
     ca_file: str | None = None
     private_key_file: str | None = None
     psk_file: str | None = None
+    # Per-device PSK road-warrior mode: profiles carry unique identities;
+    # no global PSK/file is required.
+    per_device_psk: bool = False
     # Sealed at rest via systemd-creds; the credential name is resolved at
     # apply time from $CREDENTIALS_DIRECTORY (see vpn.py).
     psk_credential: str | None = None
@@ -1078,7 +1081,11 @@ class Config:
                     )
             if vpn.enabled:
                 psk_road_warrior = bool(
-                    (strong.psk_file or strong.psk_credential)
+                    (
+                        strong.psk_file
+                        or strong.psk_credential
+                        or strong.per_device_psk
+                    )
                     and not strong.private_key_file
                     and not strong.certificate_file
                     and not strong.remote_gateway
@@ -1127,12 +1134,20 @@ class Config:
                             bool(strong.local_ts) and bool(strong.remote_ts),
                             "vpn.strongswan.local_ts and remote_ts are required when enabled",
                         )
-                    check(
-                        bool(strong.private_key_file)
-                        ^ bool(strong.psk_file or strong.psk_credential),
-                        "vpn.strongswan requires exactly one of "
-                        "private_key_file or psk_file/psk_credential",
-                    )
+                    if strong.per_device_psk:
+                        check(
+                            not strong.private_key_file
+                            and not (strong.psk_file or strong.psk_credential),
+                            "vpn.strongswan.per_device_psk cannot be combined "
+                            "with a global private key or PSK",
+                        )
+                    else:
+                        check(
+                            bool(strong.private_key_file)
+                            ^ bool(strong.psk_file or strong.psk_credential),
+                            "vpn.strongswan requires exactly one of "
+                            "private_key_file or psk_file/psk_credential",
+                        )
                     check(
                         strong.psk_credential is None
                         or (

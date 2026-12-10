@@ -10,6 +10,7 @@ import json
 import os
 import pwd
 import secrets
+import socket
 import stat
 from pathlib import Path
 
@@ -141,6 +142,12 @@ def discover_ocelli_config(explicit: str | None = None) -> Path:
     )
 
 
+def _free_loopback_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
 def _default_token_file(ocelli_config: Path, explicit: str | None) -> Path:
     if explicit:
         return Path(explicit).expanduser()
@@ -187,7 +194,10 @@ def pair_ocelli(
     wyrm = ocelli_data.get("wyrm")
     if not isinstance(wyrm, dict):
         wyrm = {}
-    wyrm.setdefault("base_url", "http://127.0.0.1:8787/api/v1")
+    # Do not impose a prototype port. Pick a free loopback port now and
+    # persist it in both configs; the port is stable across restarts.
+    port = _free_loopback_port()
+    wyrm["base_url"] = f"http://127.0.0.1:{port}/api/v1"
     wyrm["enabled"] = True
     wyrm["token_file"] = str(token_file)
     wyrm.setdefault("timeout", 10)
@@ -203,14 +213,14 @@ def pair_ocelli(
 
     config.control.enabled = True
     config.control.bind = "127.0.0.1"
-    config.control.port = 8787
+    config.control.port = port
     config.control.token = token
     config.save(config_path)
 
     return {
         "control_enabled": True,
         "bind": "127.0.0.1",
-        "port": 8787,
+        "port": port,
         "ocelli_config": str(ocelli_path),
         "ocelli_token_file": str(token_file),
         "ocelli_user_uid": uid,
