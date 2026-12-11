@@ -216,7 +216,6 @@ fi
 
 echo "[3/7] creating Python virtualenv"
 python3 -m venv "$VENV"
-"$VENV/bin/pip" install --upgrade pip
 WHEELHOUSE="${WYRM_WHEELHOUSE:-}"
 if [ -z "$WHEELHOUSE" ]; then
   if [ -d "$SCRIPT_DIR/wheelhouse" ]; then
@@ -224,6 +223,11 @@ if [ -z "$WHEELHOUSE" ]; then
   elif [ -d "$SCRIPT_DIR/dist/wheelhouse" ]; then
     WHEELHOUSE="$SCRIPT_DIR/dist/wheelhouse"
   fi
+fi
+# A bundled wheelhouse means an offline install; do not try to upgrade pip
+# from PyPI (the venv already has a working pip from ensurepip).
+if [ -z "$WHEELHOUSE" ]; then
+  "$VENV/bin/pip" install --upgrade pip
 fi
 PIP_INSTALL=(--no-cache-dir --constraint "$SCRIPT_DIR/requirements.lock")
 if [ -n "$WHEELHOUSE" ]; then

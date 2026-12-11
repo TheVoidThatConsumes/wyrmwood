@@ -215,7 +215,13 @@ echo "[2/6] recording current version for rollback"
 echo "[3/6] installing code into $VENV"
 # --force-reinstall: a rebuilt same-version 0.3.0 must replace an existing
 # 0.3.0 install; --upgrade alone can leave the old CLI in place.
-"$VENV/bin/pip" install --no-cache-dir --upgrade --force-reinstall --no-deps "$STAGE" | tail -3
+PIP_INSTALL=(--no-cache-dir --upgrade --force-reinstall --no-deps)
+if [ -d "$STAGE/wheelhouse" ]; then
+  # A deploy must work offline. The bundled wheelhouse supplies the build
+  # backend (setuptools/wheel) as well as runtime wheels; never contact PyPI.
+  PIP_INSTALL+=(--no-index --find-links "$STAGE/wheelhouse")
+fi
+"$VENV/bin/pip" install "${PIP_INSTALL[@]}" "$STAGE" | tail -3
 STAGE_VERSION="$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["project"]["version"])' "$STAGE/pyproject.toml")"
 INSTALLED_VERSION="$("$VENV/bin/wyrm" --version | awk '{print $2}')"
 if [ "$INSTALLED_VERSION" != "$STAGE_VERSION" ]; then

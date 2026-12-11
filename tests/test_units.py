@@ -346,3 +346,14 @@ def test_platform_service_templates_use_shared_paths():
     assert "gui/$(id -u)" in mac_install
     assert "%BASE%\\wyrm.exe" in windows
     assert "WYRM_HOME" in windows
+
+
+def test_deploy_installs_code_from_the_bundled_wheelhouse_offline():
+    deploy = (PACKAGING / "deploy-host.sh").read_text(encoding="utf-8")
+    assert "--no-index --find-links \"$STAGE/wheelhouse\"" in deploy
+    assert 'PIP_INSTALL+=(--no-index --find-links "$STAGE/wheelhouse")' in deploy
+
+
+def test_installer_does_not_upgrade_pip_when_offline_wheelhouse_is_bundled():
+    installer = (PACKAGING / "install.sh").read_text(encoding="utf-8")
+    assert 'if [ -z "$WHEELHOUSE" ]; then\n  "$VENV/bin/pip" install --upgrade pip\nfi' in installer
