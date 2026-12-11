@@ -788,6 +788,7 @@ def retention(config: Config) -> dict:
                 LOG.warning("cannot cap mirror pcap %s: %s", path, exc)
 
     removed_alerts = 0
+    malformed_alerts = 0
     alert_path = Path(config.alert_file)
     if alert_path.exists():
         kept = []
@@ -799,7 +800,12 @@ def retention(config: Config) -> dict:
                 try:
                     row = json.loads(line)
                     ts = datetime.fromisoformat(str(row.get("timestamp", "")).replace("Z", "+00:00"))
-                except Exception:
+                except Exception as exc:
+                    # Do not destroy an unparseable row: it may be the only
+                    # copy of an alert. Keep it and surface the count.
+                    malformed_alerts += 1
+                    LOG.warning("retention kept malformed alert row: %s", exc)
+                    kept.append(line)
                     continue
                 if ts >= alert_cutoff:
                     kept.append(line)
@@ -838,6 +844,7 @@ def retention(config: Config) -> dict:
         "pcaps_removed": removed_pcaps,
         "mirror_pcaps_removed": removed_mirror,
         "alerts_removed": removed_alerts,
+        "alerts_malformed": malformed_alerts,
         "outbox": outbox_result,
         "watcher": watcher_result,
         "devices": devices_result,

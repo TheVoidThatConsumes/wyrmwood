@@ -84,13 +84,18 @@ def _make_wyrm_readable_dir(path: Path) -> None:
         import grp
 
         os.chown(path, 0, grp.getgrnam("wyrm").gr_gid)
-    except (KeyError, PermissionError, OSError):
-        pass
+    except (KeyError, PermissionError, OSError) as exc:
+        print(
+            f"wyrm: cannot make {path} group-readable by wyrm: {exc}",
+            file=sys.stderr,
+        )
+        raise
     # Group-writable dir for the wyrm service; not world-accessible.
     try:
         os.chmod(path, 0o750)  # nosec B103
-    except OSError:
-        pass
+    except OSError as exc:
+        print(f"wyrm: cannot set permissions on {path}: {exc}", file=sys.stderr)
+        raise
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -756,17 +761,51 @@ def cmd_capabilities(args) -> int:
 
 def cmd_scan(args) -> int:
     from .platform import ScanError
-    from .scan import deliver, format_text, scan_once
+    from .scan import (
+        deliver,
+        deliver_health,
+        format_text,
+        scan_health_event,
+        scan_once,
+    )
 
     config = _load_or_default(args)
     seen: dict[tuple[str, str | None, str | None], float] = {}
     cooldown = 3600.0
+    interval = max(5.0, args.interval)
+    failures = 0
     while True:
+        cycle_start = now_iso()
         try:
             result = scan_once(config, interface=args.interface)
         except ScanError as exc:
+            failures += 1
             print(f"wyrm: {exc}", file=sys.stderr)
-            return 2
+            deliver_health(
+                scan_health_event(
+                    None,
+                    config,
+                    error=str(exc),
+                    consecutive_failures=failures,
+                    interval_start=cycle_start,
+                    heartbeat_interval_s=int(interval),
+                ),
+                config,
+            )
+            if not args.loop:
+                return 2
+            time.sleep(interval)
+            continue
+        failures = 0
+        deliver_health(
+            scan_health_event(
+                result,
+                config,
+                interval_start=cycle_start,
+                heartbeat_interval_s=int(interval),
+            ),
+            config,
+        )
 
         now = time.monotonic()
         seen = {key: when for key, when in seen.items() if now - when < cooldown}
@@ -789,7 +828,7 @@ def cmd_scan(args) -> int:
                 print(f"delivered: {delivered}")
         if not args.loop:
             return 0
-        time.sleep(max(5.0, args.interval))
+        time.sleep(interval)
 
 
 def cmd_detect(args) -> int:
@@ -1051,10 +1090,7 @@ def _write_private_file(path: Path, data: bytes, uid: int | None) -> None:
     try:
         os.fchmod(fd, 0o600)
         if uid is not None:
-            try:
-                os.fchown(fd, uid, -1)
-            except PermissionError:
-                pass
+            os.fchown(fd, uid, -1)
         os.write(fd, data)
         os.fsync(fd)
     finally:

@@ -86,3 +86,34 @@ def test_chip_states():
     assert "●" in ui.chip("active")
     assert "▲" in ui.chip("degraded")
     assert "✖" in ui.chip("critical")
+
+
+def test_dashboard_blocked_sink_is_not_idle():
+    import copy
+
+    health = copy.deepcopy(HEALTH)
+    health["health"]["sink"] = {
+        "pending": 0,
+        "accepted": 0,
+        "dead": 0,
+        "blocked": 3,
+    }
+    text = ui.render_dashboard(
+        STATUS, health, version="0.1.2", host="sensor", enabled=False, width=90
+    )
+    assert "ocelli     configured" in text
+
+
+def test_dashboard_narrow_width_does_not_wrap_panels():
+    text = ui.render_dashboard(
+        STATUS, HEALTH, version="0.1.2", host="sensor", enabled=False, width=40
+    )
+    assert max(len(line) for line in text.splitlines()) <= 40
+
+
+def test_truncate_visible_keeps_ansi_and_counts_visible_text():
+    text = "\x1b[31mabcdef\x1b[0m"
+    truncated = ui._truncate_visible(text, 4)
+    assert truncated.startswith("\x1b[31m")
+    assert "…" in truncated
+    assert ui._visible_len(truncated) == 4

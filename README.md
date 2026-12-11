@@ -195,9 +195,22 @@ passthrough, add a `devices:` entry.
 
 `wyrm capabilities` reports the active tier, adapter, capture backend, and the
 exact missing piece. `wyrm scan --once` gives the cross-platform base check;
-`wyrm scan --loop --interval 60` runs it continuously. Packaging templates for a
-Windows service and a macOS launchd job are under `packaging/windows/` and
-`packaging/macos/`.
+`wyrm scan --loop --interval 60` runs it continuously. Each scan cycle queues a
+`wyrm-health` heartbeat, so a failed scan or a host with no APs is visible in
+Ocelli instead of looking like silence; `--loop` keeps retrying after a scan
+error rather than exiting into a service restart loop.
+
+Install the scan loop as a per-user service:
+
+- **macOS:** `packaging/macos/install-scan-agent.sh` resolves the actual
+  Homebrew/Intel `wyrm` path, creates `~/Library/Logs/Wyrm`, and loads the
+  `com.wyrm.scan` LaunchAgent. It runs as the logged-in user, matching the CLI
+  config/data paths.
+- **Windows:** install WinSW, put `packaging/windows/wyrm-scan-service.xml`
+  next to `wyrm.exe` in the Python `Scripts` directory, then `winsw install`
+  and `winsw start`. The service and CLI must share `WYRM_HOME`; the template
+  sets `C:\ProgramData\Wyrm`, so run the CLI with
+  `set WYRM_HOME=C:\ProgramData\Wyrm` when inspecting the same state.
 
 ## Prove it works
 
@@ -906,6 +919,12 @@ stable endpoint and the allowed IPs; `--full-tunnel` switches to `0.0.0.0/0`.
 For client-supplied keys it prints the summary fields instead — nothing private
 is stored to embed. Set `vpn.endpoint_name` or pass `--endpoint`; an IP-pinned
 profile is refused by default.)
+
+The opt-in VPN Suricata units run as the unprivileged `suricata` user with only
+the capture capabilities they need. Their eve output is metadata-only by
+default (`payload: no`); flow/DNS/TLS/HTTP metadata is still shipped for
+correlation. Enable payload capture explicitly only if your retention and
+privacy policy allow it.
 
 The wg0 instance writes its own `/var/log/suricata/wg0-eve.json`
 (never the main instance's eve.json) with community-id, event-time

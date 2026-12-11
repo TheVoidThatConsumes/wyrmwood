@@ -32,6 +32,8 @@ vars:
     MODBUS_PORTS: 502
 
 default-rule-path: /var/lib/suricata/rules
+classification-file: /etc/suricata/classification.config
+reference-config-file: /etc/suricata/reference.config
 rule-files:
   - suricata.rules
 
@@ -72,9 +74,11 @@ outputs:
       filetype: regular
       filename: /var/log/suricata/wg0-eve.json
       types:
+        # Header/metadata-only by default: no packet payloads and no
+        # credentials are written to the SIEM. Operators who need payload
+        # forensics can enable it explicitly for this opt-in instance.
         - alert:
-            payload: yes
-            payload-buffer-size: 4kb
+            payload: no
             metadata: no
         - flow
         - dns
@@ -86,6 +90,18 @@ outputs:
       enabled: yes
       filename: /var/log/suricata/wg0-fast.log
       append: yes
+
+app-layer:
+  protocols:
+    dns:
+      enabled: yes
+    http:
+      enabled: yes
+    tls:
+      enabled: yes
+
+threading:
+  set-cpu-affinity: no
 
 stats:
   enabled: yes

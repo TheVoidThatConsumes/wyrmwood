@@ -63,3 +63,44 @@ def test_sync_writes_managed_secrets_and_terminates_removed(tmp_path, monkeypatc
     assert result["removed"] == ["tablet"]
     assert "id = tablet" not in path.read_text()
     assert any("--terminate" in c and "tablet" in c for c in calls)
+
+
+def test_sync_is_noop_when_secret_set_is_unchanged(tmp_path, monkeypatch):
+    cfg = _config(tmp_path)
+    build_configured_profile(cfg, "tablet", "ikev2-psk")
+    calls = []
+    monkeypatch.setattr(ike_peers.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(ike_peers.shutil, "which", lambda name: "/usr/bin/swanctl")
+    monkeypatch.setattr(
+        ike_peers.subprocess,
+        "run",
+        lambda cmd, *a, **k: calls.append(list(cmd))
+        or subprocess.CompletedProcess(cmd, 0, "", ""),
+    )
+    first = ike_peers.sync(cfg)
+    assert first["reloaded"] is True
+    calls.clear()
+    second = ike_peers.sync(cfg)
+    assert second["reloaded"] is False
+    assert calls == []
+
+
+def test_sync_reloads_and_terminates_when_secret_changes(tmp_path, monkeypatch):
+    cfg = _config(tmp_path)
+    build_configured_profile(cfg, "tablet", "ikev2-psk")
+    calls = []
+    monkeypatch.setattr(ike_peers.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(ike_peers.shutil, "which", lambda name: "/usr/bin/swanctl")
+    monkeypatch.setattr(
+        ike_peers.subprocess,
+        "run",
+        lambda cmd, *a, **k: calls.append(list(cmd))
+        or subprocess.CompletedProcess(cmd, 0, "", ""),
+    )
+    ike_peers.sync(cfg)
+    calls.clear()
+    ike_peers.upsert(cfg, "tablet", "b" * 32)
+    result = ike_peers.sync(cfg)
+    assert result["reloaded"] is True
+    assert any("--load-all" in c for c in calls)
+    assert any("--terminate" in c and "tablet" in c for c in calls)

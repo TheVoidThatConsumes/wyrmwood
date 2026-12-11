@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import stat
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 from wyrm.config import Config
@@ -154,7 +155,15 @@ def test_retention_includes_outbox_and_watcher(tmp_path):
     )
     (tmp_path / "spool").mkdir()
     result = retention(cfg)
-    assert set(result) == {"pcaps_removed", "mirror_pcaps_removed", "alerts_removed", "outbox", "watcher", "devices"}
+    assert set(result) == {
+        "pcaps_removed",
+        "mirror_pcaps_removed",
+        "alerts_removed",
+        "alerts_malformed",
+        "outbox",
+        "watcher",
+        "devices",
+    }
     assert result["outbox"]["remaining_terminal"] == 0
     assert result["watcher"]["removed"] == 0
     assert (tmp_path / "state" / "outbox.db").exists()
@@ -179,3 +188,18 @@ def test_retention_caps_mirror_capture_size(tmp_path):
     result = retention(cfg)
     assert result["mirror_pcaps_removed"] == 2
     assert not list(mirror.glob("*.pcap"))
+
+
+def test_retention_keeps_unparseable_alert_rows(tmp_path):
+    from wyrm.system import retention
+
+    cfg = Config(
+        state_dir=str(tmp_path / "state"),
+        spool_dir=str(tmp_path / "spool"),
+        alert_file=str(tmp_path / "alerts.jsonl"),
+    )
+    cfg.retention.alert_days = 1
+    Path(cfg.alert_file).write_text('{"timestamp": "2000-01-01T00:00:00Z"}\nnot-json\n')
+    result = retention(cfg)
+    assert result["alerts_malformed"] == 1
+    assert "not-json" in Path(cfg.alert_file).read_text()

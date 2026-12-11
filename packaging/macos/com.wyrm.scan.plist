@@ -7,7 +7,7 @@
   <string>com.wyrm.scan</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/usr/local/bin/wyrm</string>
+    <string>__WYRM_BIN__</string>
     <string>scan</string>
     <string>--loop</string>
     <string>--interval</string>
@@ -17,11 +17,13 @@
   <true/>
   <key>KeepAlive</key>
   <true/>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
   <key>ProcessType</key>
   <string>Background</string>
   <key>StandardOutPath</key>
-  <string>/Library/Logs/Wyrm/scan.log</string>
+  <string>__LOG_DIR__/scan.log</string>
   <key>StandardErrorPath</key>
-  <string>/Library/Logs/Wyrm/scan.err</string>
+  <string>__LOG_DIR__/scan.err</string>
 </dict>
 </plist>

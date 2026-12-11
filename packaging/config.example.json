@@ -27,7 +27,7 @@
     "detect_malformed_ie": false,
     "detect_multichannel": false,
     "detect_pmf_downgrade": false,
-    "detect_rogue_ap": false,
+    "detect_rogue_ap": true,
     "detect_security_downgrade": false,
     "detect_signal_deviation": false,
     "detect_vendor_mismatch": false,

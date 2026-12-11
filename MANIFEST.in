@@ -1,6 +1,8 @@
 include README.md
 include LICENSE
 include pyproject.toml
+include Dockerfile
+include docker-compose.yml
 recursive-include src *.py
 recursive-include packaging *
 prune packaging/deb

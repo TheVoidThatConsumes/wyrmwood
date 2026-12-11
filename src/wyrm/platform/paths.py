@@ -10,6 +10,12 @@ import sys
 from pathlib import Path
 
 
+def _home_override() -> Path | None:
+    """Shared service/CLI root, e.g. WYRM_HOME=%ProgramData%\\Wyrm."""
+    value = os.environ.get("WYRM_HOME")
+    return Path(value).expanduser() if value else None
+
+
 def _windows_base() -> Path:
     root = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
     if root:
@@ -22,6 +28,9 @@ def _macos_base() -> Path:
 
 
 def config_path() -> Path:
+    override = _home_override()
+    if override is not None:
+        return override / "config.json"
     if os.name == "nt":
         root = os.environ.get("APPDATA")
         return (Path(root) if root else Path.home() / "AppData" / "Roaming") / "Wyrm" / "config.json"
@@ -31,6 +40,9 @@ def config_path() -> Path:
 
 
 def data_dir() -> Path:
+    override = _home_override()
+    if override is not None:
+        return override
     if os.name == "nt":
         return _windows_base()
     if sys.platform == "darwin":
@@ -39,6 +51,9 @@ def data_dir() -> Path:
 
 
 def log_dir() -> Path:
+    override = _home_override()
+    if override is not None:
+        return override / "logs"
     if os.name == "nt":
         return _windows_base() / "logs"
     if sys.platform == "darwin":

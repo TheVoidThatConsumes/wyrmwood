@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from .contracts import SOURCE_IDS
 from .detector import Alert
 from .platform import Capability, ScanObservation, probe, scan
-from .util import mac_norm, now_iso
+from .util import mac_norm, now_iso, safe_text
 
 _SEVERITY = {"EVIL_TWIN": "high", "ROGUE_AP": "medium"}
 
@@ -178,6 +178,77 @@ def deliver(alerts: list[Alert], config) -> dict[str, int]:
     return results
 
 
+def scan_health_event(
+    result: ScanResult | None,
+    config,
+    *,
+    error: str | None = None,
+    consecutive_failures: int = 0,
+    interval_start: str | None = None,
+    heartbeat_interval_s: int = 60,
+) -> dict:
+    """Heartbeat for scan-only hosts, which have no systemd watchdog.
+
+    A successful scan with no APs is degraded, not healthy: on macOS/Windows
+    that usually means Wi-Fi permissions or the adapter failed. A dead scan
+    therefore produces a visible heartbeat with an error rather than silence.
+    """
+    from .contracts import health_event
+
+    timestamp = now_iso()
+    host = config.outputs.ocelli_host or socket.gethostname()
+    if error:
+        status, severity, reason_codes = "degraded", "warning", ["scan.error"]
+    elif result is None or not result.observations:
+        status, severity, reason_codes = (
+            "degraded",
+            "warning",
+            ["scan.no_access_points"],
+        )
+    else:
+        status, severity, reason_codes = "ok", "info", []
+    health = {
+        "scan": {
+            "state": "error" if error else "ok",
+            "tier": result.capability.tier if result else "unknown",
+            "service_manager": result.capability.service_manager if result else None,
+            "access_points": len(result.observations) if result else 0,
+            "consecutive_failures": consecutive_failures,
+            "last_error": error,
+            "checked_at": timestamp,
+        }
+    }
+    return health_event(
+        host=host,
+        timestamp=timestamp,
+        interval_start=interval_start or timestamp,
+        status=status,
+        health=health,
+        severity=severity,
+        reason_codes=reason_codes,
+        heartbeat_interval_s=max(15, int(heartbeat_interval_s)),
+        stale_after_seconds=max(300, int(heartbeat_interval_s) * 3),
+        sensor_id=config.outputs.sensor_id,
+    )
+
+
+def deliver_health(event: dict, config) -> bool:
+    """Queue one scan heartbeat when Ocelli delivery is configured."""
+    if not config.outputs.ocelli_url:
+        return False
+    from .outbox import Outbox
+
+    outbox = Outbox.from_config(config)
+    try:
+        queued = outbox.enqueue_events([event], config)
+        for _ in range(3):
+            if not outbox.run_once(config, force=False):
+                break
+        return bool(queued)
+    finally:
+        outbox.close()
+
+
 def format_text(result: ScanResult) -> str:
     cap = result.capability
     lines = [
@@ -193,11 +264,11 @@ def format_text(result: ScanResult) -> str:
     ):
         lines.append(
             "  {ssid:<32} {bssid}  ch={channel:<3} rssi={rssi:<5} {security}".format(
-                ssid=(observation.ssid or "<hidden>")[:32],
+                ssid=safe_text(observation.ssid or "<hidden>", 32),
                 bssid=observation.bssid,
                 channel=str(observation.channel or "-"),
                 rssi=str(observation.rssi if observation.rssi is not None else "-"),
-                security=observation.security or "",
+                security=safe_text(observation.security or "", 64),
             ).rstrip()
         )
     if result.alerts:
@@ -205,7 +276,7 @@ def format_text(result: ScanResult) -> str:
         lines.append(f"alerts ({len(result.alerts)})")
         for alert in result.alerts:
             lines.append(
-                f"  {alert.type:<10} {alert.severity:<6} {alert.ssid or '-':<24} "
+                f"  {alert.type:<10} {alert.severity:<6} {safe_text(alert.ssid or '-', 24):<24} "
                 f"{alert.bssid} ch={alert.channel or '-'}"
             )
     for note in result.notes:

@@ -2,17 +2,27 @@
 Description=Suricata on the Wyrmwood IPsec road-warrior tunnel (xfrmi42)
 Documentation=man:suricata(8)
 After=wyrm-vpn.service network-online.target
-Wants=network-online.target
+Wants=network-online.target wyrm-vpn.service
+StartLimitIntervalSec=0
 ConditionPathExists=/etc/suricata/suricata-xfrmi.yaml
-ConditionPathExists=/sys/class/net/xfrmi42
 
 [Service]
 Type=simple
+# The xfrmi netdev is created by wyrm-vpn apply. Wait briefly instead of
+# evaluating a boot-time ConditionPathExists that can race the tunnel.
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 30); do [ -d /sys/class/net/xfrmi42 ] && exit 0; sleep 1; done; exit 1'
 ExecStart=/usr/bin/suricata --af-packet -c /etc/suricata/suricata-xfrmi.yaml
 ExecStop=/usr/bin/suricatasc -c shutdown /var/run/suricata/suricata-xfrmi.socket
 Restart=on-failure
-RestartSec=5
-User=root
+RestartSec=15
+User=suricata
+Group=suricata
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN CAP_SYS_NICE CAP_IPC_LOCK
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN CAP_SYS_NICE CAP_IPC_LOCK
+RuntimeDirectory=suricata
+RuntimeDirectoryMode=0750
+LogsDirectory=suricata
+LogsDirectoryMode=0750
 NoNewPrivileges=yes
 ProtectSystem=full
 ProtectHome=yes

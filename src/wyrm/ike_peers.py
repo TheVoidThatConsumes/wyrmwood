@@ -147,12 +147,34 @@ def sync(config: Config) -> dict:
         if SAFE_ID.fullmatch(name)
         and SAFE_SECRET.fullmatch(str(entry.get("secret") or ""))
     }
+    rendered = render_secrets(peers)
+    new_secrets = {name: str(entry["secret"]) for name, entry in peers.items()}
+    removed = set(old_secrets) - set(new_secrets)
+    changed = {
+        name
+        for name, secret in new_secrets.items()
+        if name in old_secrets and old_secrets[name] != secret
+    }
+    try:
+        current = path.read_text(encoding="utf-8")
+    except OSError:
+        current = None
+    if current == rendered and not removed and not changed:
+        # The timer runs frequently; reloading strongSwan when the secret set
+        # is unchanged creates needless connection churn and can race a
+        # client's IKE_AUTH. A no-op sync is a success.
+        return {
+            "peers": len(peers),
+            "removed": [],
+            "secrets_file": str(path),
+            "reloaded": False,
+        }
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(render_secrets(peers))
+            handle.write(rendered)
             handle.flush()
             os.fsync(handle.fileno())
         os.chmod(tmp, 0o600)
@@ -174,13 +196,6 @@ def sync(config: Config) -> dict:
         raise IkePeerError(
             "swanctl reload failed: " + (proc.stderr or "").strip()[:300]
         )
-    new_secrets = {name: str(entry["secret"]) for name, entry in peers.items()}
-    removed = set(old_secrets) - set(new_secrets)
-    changed = {
-        name
-        for name, secret in new_secrets.items()
-        if name in old_secrets and old_secrets[name] != secret
-    }
     for name in sorted(removed | changed):
         subprocess.run(
             [swanctl, "--terminate", "--ike", name],
@@ -192,4 +207,5 @@ def sync(config: Config) -> dict:
         "peers": len(peers),
         "removed": sorted(removed),
         "secrets_file": str(path),
+        "reloaded": True,
     }

@@ -72,10 +72,40 @@ def logo(enabled: bool = True, width: int | None = None) -> str:
         BANNER_PLAIN,
     )
 
+    if width is not None and width < 64:
+        return paint("WYRMWOOD", CYAN, bold=True, enabled=enabled)
     compact = width is not None and width < 95
     if enabled:
         return BANNER_COMPACT_ANSI if compact else BANNER_ANSI
     return BANNER_COMPACT_PLAIN if compact else BANNER_PLAIN
+
+
+def _truncate_visible(text: str, limit: int) -> str:
+    """Truncate to a visible width without cutting ANSI escape sequences."""
+    if limit <= 0:
+        return ""
+    if _visible_len(text) <= limit:
+        return text
+    out: list[str] = []
+    visible = 0
+    pos = 0
+    for match in _ANSI_RE.finditer(text):
+        segment = text[pos : match.start()]
+        take = min(len(segment), limit - 1 - visible)
+        if take > 0:
+            out.append(segment[:take])
+            visible += take
+        if visible >= limit - 1:
+            break
+        out.append(match.group(0))
+        pos = match.end()
+    else:
+        segment = text[pos:]
+        take = min(len(segment), limit - 1 - visible)
+        if take > 0:
+            out.append(segment[:take])
+    suffix = "…" + (RESET if "\033[" in text else "")
+    return "".join(out) + suffix
 
 
 def _box_lines(title: str, lines: list[str], width: int, enabled: bool) -> list[str]:
@@ -89,7 +119,7 @@ def _box_lines(title: str, lines: list[str], width: int, enabled: bool) -> list[
         text = line
         visible = _visible_len(text)
         if visible > inner - 2:
-            text = text[: inner - 3] + "…"
+            text = _truncate_visible(text, inner - 3)
             visible = _visible_len(text)
         out.append(
             paint("│ ", CYAN, enabled=enabled)
@@ -107,6 +137,10 @@ def _side_by_side(
     width: int,
     enabled: bool,
 ) -> list[str]:
+    if width < 60:
+        return _box_lines(left[0], left[1], width, enabled) + _box_lines(
+            right[0], right[1], width, enabled
+        )
     gap = 1
     left_width = (width - gap) // 2
     right_width = width - gap - left_width
@@ -151,7 +185,7 @@ def render_dashboard(
     width: int | None = None,
 ) -> str:
     width = width or shutil.get_terminal_size((100, 30)).columns
-    width = max(64, min(108, width))
+    width = max(40, min(108, width))
     health = health_data.get("health", {})
     capture = health.get("capture", {})
     detector = health.get("detector", {})
@@ -184,7 +218,16 @@ def render_dashboard(
     sensor_lines = [
         f"capture    {chip(capture.get('state', 'unknown'), enabled=enabled)}",
         f"monitor    {capture.get('interface', '-')}  channel {capture.get('channel', '-')}",
-        f"fresh      {_age(capture.get('last_pcap_age_s'))}  ·  drops {capture.get('drop_pct', 0)}%",
+        f"fresh      {_age(capture.get('last_pcap_age_s'))}  ·  drops "
+        + paint(
+            f"{capture.get('drop_pct', 0)}%",
+            RED
+            if float(capture.get("drop_pct", 0) or 0) >= float(capture.get("drop_budget_pct", 2) or 2)
+            else YELLOW
+            if float(capture.get("drop_pct", 0) or 0) >= float(capture.get("drop_warn_pct", 0.5) or 0.5)
+            else GREEN,
+            enabled=enabled,
+        ),
         f"restarts   {capture.get('restarts', 0)}",
     ]
     detection_lines = [
@@ -204,7 +247,12 @@ def render_dashboard(
         f"suricata   {chip('active' if health.get('vpn_suricata', {}).get('suricata_active') else 'inactive', enabled=enabled)}",
     ]
     sink_lines = [
-        f"ocelli     {('configured' if sink.get('accepted') or sink.get('pending') else 'idle')}",
+        f"ocelli     "
+        + (
+            "configured"
+            if any(sink.get(key) for key in ("accepted", "pending", "blocked", "dead"))
+            else "idle"
+        ),
         f"outbox     {sink.get('pending', 0)} pending  ·  {sink.get('accepted', 0)} accepted",
         f"dead       {sink.get('dead', 0)}  ·  blocked {sink.get('blocked', 0)}",
         f"disk       {disk.get('free_pct', 0)}% free  ·  {round(disk.get('free_bytes', 0) / 1024**3, 1)} GiB",
@@ -224,8 +272,10 @@ def render_dashboard(
         )
     else:
         lines.append(paint("  last alert  none on record", DIM, enabled=enabled))
-    lines += [
-        "",
-        paint("  doctor  ·  alerts  ·  report  ·  status --json", DIM, enabled=enabled),
-    ]
+    footer = (
+        "  doctor · alerts · status"
+        if width < 60
+        else "  doctor  ·  alerts  ·  report  ·  status --json"
+    )
+    lines += ["", paint(footer, DIM, enabled=enabled)]
     return "\n".join(lines)

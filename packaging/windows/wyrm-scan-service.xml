@@ -2,9 +2,14 @@
   <id>wyrm-scan</id>
   <name>Wyrm scan sensor</name>
   <description>Wyrm base-mode 802.11 scan and rogue/evil-twin checks</description>
-  <executable>%BASE%\..\Scripts\wyrm.exe</executable>
+  <!-- Install this file next to wyrm.exe (usually Scripts\). -->
+  <executable>%BASE%\wyrm.exe</executable>
   <arguments>scan --loop --interval 60</arguments>
   <workingdirectory>%BASE%</workingdirectory>
+  <!-- LocalSystem has a different profile than the operator's CLI. Point
+       both the service and CLI at the same machine-wide root:
+       set WYRM_HOME=C:\ProgramData\Wyrm in the operator shell. -->
+  <env name="WYRM_HOME" value="C:\ProgramData\Wyrm" />
   <log mode="roll"></log>
   <onfailure action="restart" delay="10 sec"/>
   <stoptimeout>15 sec</stoptimeout>

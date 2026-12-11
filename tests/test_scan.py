@@ -65,3 +65,70 @@ def test_cli_imports_on_all_platforms():
     import wyrm.cli
 
     assert wyrm.cli is not None
+
+
+def test_scan_text_strips_terminal_controls_from_ssid():
+    from wyrm.platform import Capability
+    from wyrm.scan import ScanResult, format_text
+
+    capability = Capability(
+        os_name="macos",
+        adapter="en0",
+        adapter_type="builtin",
+        monitor_mode=False,
+        scan_mode=True,
+        capture_backend="airport",
+        service_manager="launchd",
+        tier="base",
+    )
+    result = ScanResult(
+        capability=capability,
+        observations=[_obs("66:77:88:99:aa:bb", "Evil\x1b[31mNet")],
+        alerts=[],
+    )
+    text = format_text(result)
+    assert "\x1b" not in text
+    assert "Evil" in text and "Net" in text
+
+
+def test_scan_heartbeat_reports_failure_not_silence():
+    from wyrm.scan import scan_health_event
+
+    config = Config()
+    config.outputs.ocelli_host = "sensor"
+    event = scan_health_event(
+        None,
+        config,
+        error="location permission denied",
+        consecutive_failures=3,
+        heartbeat_interval_s=60,
+    )
+    assert event["source"] == "wyrm-health"
+    assert event["data"]["status"] == "degraded"
+    assert "scan.error" in event["data"]["reason_codes"]
+    scan = event["data"]["health"]["scan"]
+    assert scan["consecutive_failures"] == 3
+    assert "permission denied" in scan["last_error"]
+    assert event["data"]["health"]["stale_after_seconds"] >= 300
+
+
+def test_scan_heartbeat_marks_empty_scan_degraded():
+    from wyrm.platform import Capability
+    from wyrm.scan import ScanResult, scan_health_event
+
+    config = Config()
+    capability = Capability(
+        os_name="windows",
+        adapter="wlan0",
+        adapter_type="builtin",
+        monitor_mode=False,
+        scan_mode=True,
+        capture_backend="netsh",
+        service_manager="winsw",
+        tier="base",
+    )
+    result = ScanResult(capability=capability, observations=[], alerts=[])
+    event = scan_health_event(result, config, heartbeat_interval_s=60)
+    assert event["data"]["status"] == "degraded"
+    assert "scan.no_access_points" in event["data"]["reason_codes"]
+    assert event["data"]["health"]["scan"]["access_points"] == 0

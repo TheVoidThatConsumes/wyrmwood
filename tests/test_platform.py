@@ -73,3 +73,13 @@ def test_linux_probe_monitor(monkeypatch):
 def test_platform_paths_are_absolute():
     assert platform_paths.config_path().is_absolute()
     assert platform_paths.data_dir().is_absolute()
+
+
+def test_wyrm_home_override_is_shared_by_config_data_and_logs(tmp_path, monkeypatch):
+    from wyrm.platform import paths as platform_paths
+
+    root = tmp_path / "shared"
+    monkeypatch.setenv("WYRM_HOME", str(root))
+    assert platform_paths.config_path() == root / "config.json"
+    assert platform_paths.data_dir() == root
+    assert platform_paths.log_dir() == root / "logs"

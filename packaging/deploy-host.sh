@@ -254,6 +254,15 @@ systemctl enable --now wyrm-vpn-verify.timer >/dev/null 2>&1 || true
 systemctl enable --now wyrm-vpn-secrets.timer >/dev/null 2>&1 || true
 
 if [ "$WITH_VPN_SURICATA" = "1" ]; then
+  if ! getent group suricata >/dev/null 2>&1; then
+    groupadd --system suricata
+  fi
+  if ! id suricata >/dev/null 2>&1; then
+    useradd --system --gid suricata --no-create-home \
+      --shell /usr/sbin/nologin suricata
+  fi
+  install -d -m 0750 -o suricata -g suricata /var/log/suricata
+  install -d -m 0750 -o suricata -g suricata /var/run/suricata
   install -m 0644 "$STAGE"/packaging/suricata-wg0.yaml /etc/suricata/suricata-wg0.yaml
   install -m 0644 "$STAGE"/packaging/suricata-wg0.service /etc/systemd/system/
   install -m 0644 "$STAGE"/packaging/suricata-xfrmi.yaml /etc/suricata/suricata-xfrmi.yaml

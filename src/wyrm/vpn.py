@@ -713,7 +713,7 @@ class WireGuardProvider(VpnProvider):
                     pass
             raise
 
-        nat = apply_nat(config) if cfg.nat else None
+        nat = apply_nat(self.config) if cfg.nat else None
         firewall = None
         try:
             firewall = _apply_wireguard_firewall(self.config)

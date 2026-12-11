@@ -1067,3 +1067,13 @@ def test_strongswan_down_surfaces_other_terminate_errors(tmp_path, monkeypatch):
     monkeypatch.setattr(StrongSwanProvider, "_run_swanctl", terminate)
     with pytest.raises(VpnError):
         StrongSwanProvider(cfg).down()
+
+
+def test_wireguard_apply_passes_self_config_to_nat():
+    import inspect
+
+    from wyrm.vpn import WireGuardProvider
+
+    source = inspect.getsource(WireGuardProvider.apply)
+    assert "apply_nat(self.config)" in source
+    assert "apply_nat(config)" not in source

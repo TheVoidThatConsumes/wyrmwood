@@ -261,7 +261,8 @@ def test_suricata_xfrmi_instance_guarded_by_netdev():
     assert "pid-file: /var/run/suricata/suricata-xfrmi.pid" in yaml
     assert "suricata-wg0.pid" not in yaml
     unit = (PACKAGING / "suricata-xfrmi.service").read_text(encoding="utf-8")
-    assert "ConditionPathExists=/sys/class/net/xfrmi42" in unit
+    assert "ConditionPathExists=/sys/class/net/xfrmi42" not in unit
+    assert "ExecStartPre=" in unit
 
 
 def test_deploy_skips_wg0_suricata_for_strongswan():
@@ -309,3 +310,39 @@ def test_units_have_resource_and_syscall_bounds():
         assert "TasksMax=256" in text
         assert "SystemCallFilter=@system-service" in text
         assert "ProtectProc=invisible" in text
+
+
+def test_suricata_units_run_unprivileged_with_only_capture_caps():
+    for name in ("suricata-wg0.service", "suricata-xfrmi.service"):
+        unit = (PACKAGING / name).read_text(encoding="utf-8")
+        assert "User=suricata" in unit
+        assert "Group=suricata" in unit
+        assert "AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN" in unit
+        assert "CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN" in unit
+        assert "User=root" not in unit
+
+
+def test_suricata_xfrmi_waits_for_the_tunnel_interface():
+    unit = (PACKAGING / "suricata-xfrmi.service").read_text(encoding="utf-8")
+    assert "ConditionPathExists=/sys/class/net/xfrmi42" not in unit
+    assert "ExecStartPre=" in unit
+    assert "xfrmi42" in unit
+    assert "StartLimitIntervalSec=0" in unit
+
+
+def test_suricata_eve_payload_is_disabled_by_default():
+    yaml = (PACKAGING / "suricata-wg0.yaml").read_text(encoding="utf-8")
+    assert "payload: no" in yaml
+    assert "classification-file:" in yaml
+    assert "reference-config-file:" in yaml
+
+
+def test_platform_service_templates_use_shared_paths():
+    mac_plist = (PACKAGING / "macos" / "com.wyrm.scan.plist").read_text()
+    mac_install = (PACKAGING / "macos" / "install-scan-agent.sh").read_text()
+    windows = (PACKAGING / "windows" / "wyrm-scan-service.xml").read_text()
+    assert "__WYRM_BIN__" in mac_plist
+    assert "command -v wyrm" in mac_install
+    assert "gui/$(id -u)" in mac_install
+    assert "%BASE%\\wyrm.exe" in windows
+    assert "WYRM_HOME" in windows
