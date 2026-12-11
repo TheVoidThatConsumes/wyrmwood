@@ -327,6 +327,10 @@ class VpnConfig:
     # invalidate an issued profile; resolve this name to the current address
     # (DNS, mDNS or the Ocelli endpoint record).
     endpoint_name: str | None = None
+    # Android's built-in IKEv2 editor does not resolve .local names. Set this
+    # to a literal LAN address or a DNS name the Android resolver can reach;
+    # when unset, the current LAN IPv4 is used for one-time Android sheets.
+    android_endpoint: str | None = None
     endpoint_mode: str = "lan"  # lan | public (relay is not implemented)
     # WiFi-native full-L7 path: when set, this is the tunnel interface a
     # Suricata instance watches (traffic lands decrypted on the concentrator);
@@ -1011,6 +1015,14 @@ class Config:
                 and bool(_HOSTNAME_RE.fullmatch(vpn.endpoint_name)),
                 "vpn.endpoint_name must be 'auto' or a DNS hostname "
                 "(no scheme, path or port)",
+            )
+        if vpn.android_endpoint is not None:
+            check(
+                isinstance(vpn.android_endpoint, str)
+                and bool(_HOSTNAME_RE.fullmatch(vpn.android_endpoint))
+                and not vpn.android_endpoint.lower().endswith(".local"),
+                "vpn.android_endpoint must be a literal address or resolvable "
+                "DNS name (not .local)",
             )
         check(
             vpn.endpoint_mode in {"lan", "public"},

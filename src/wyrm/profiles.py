@@ -1,7 +1,8 @@
 """One-time VPN client profile issuance.
 
-A profile is a 0600 artifact (Apple IKEv2 mobileconfig or WireGuard config)
-stored under ``state_dir/vpn-profiles/``. Metadata records identity, endpoint,
+A profile is a 0600 artifact (Apple IKEv2 mobileconfig, Android IKEv2 setup
+sheet, or WireGuard config) stored under ``state_dir/vpn-profiles/``. Metadata
+records identity, endpoint,
 Opaque non-secret revision and expiry, never the secret. The artifact is delivered once
 and removed; callers never print the PSK/private key.
 """
@@ -21,7 +22,7 @@ from . import ike_peers
 
 PROFILE_SCHEMA_VERSION = 1
 DEFAULT_TTL_SECONDS = 24 * 3600
-PROFILE_KINDS = ("ikev2-psk", "wireguard")
+PROFILE_KINDS = ("ikev2-psk", "ikev2-psk-android", "wireguard")
 
 
 class ProfileError(ValueError):
@@ -224,31 +225,72 @@ def build_configured_profile(config, name: str, kind: str) -> tuple[bytes, str]:
         WireGuardPeerStore,
         build_peer_conf,
         endpoint_for_client,
+        lan_ip,
         server_public_key,
     )
 
     if kind not in PROFILE_KINDS:
         raise ProfileError(f"unknown profile kind: {kind}")
-    endpoint = endpoint_for_client(config, with_port=(kind == "wireguard"))
-    if not endpoint:
-        raise ProfileError(
-            "no stable VPN endpoint; set vpn.endpoint_name to a LAN DNS/mDNS "
-            "name first"
-        )
-    if kind == "ikev2-psk":
+    if kind == "ikev2-psk-android":
+        # Android's built-in client has no profile-import format. It also
+        # cannot resolve the host's .local name in its VPN settings, so the
+        # one-time sheet carries a literal LAN address or an explicitly
+        # configured name the Android resolver can reach.
+        endpoint = (config.vpn.android_endpoint or lan_ip() or "").strip()
+        if not endpoint:
+            raise ProfileError(
+                "no LAN IPv4 address for the Android IKEv2 sheet"
+            )
+        if endpoint.lower().endswith(".local"):
+            raise ProfileError(
+                "Android cannot resolve .local; set vpn.android_endpoint to "
+                "a literal LAN address or resolvable DNS name"
+            )
+    else:
+        endpoint = endpoint_for_client(config, with_port=(kind == "wireguard"))
+        if not endpoint:
+            raise ProfileError(
+                "no stable VPN endpoint; set vpn.endpoint_name to a LAN DNS/mDNS "
+                "name first"
+            )
+    if kind in {"ikev2-psk", "ikev2-psk-android"}:
         if config.vpn.provider != "strongswan":
-            raise ProfileError("ikev2-psk profile requires vpn.provider=strongswan")
+            raise ProfileError(
+                f"{kind} profile requires vpn.provider=strongswan"
+            )
         if config.vpn.strongswan.eap_username:
             raise ProfileError(
                 "per-device PSK profiles require PSK mode, not EAP"
             )
         # Per-device identity: the server learns this profile's PSK through a
         # root-owned swanctl secrets sync; revoke removes exactly this identity.
-        psk = secrets.token_urlsafe(32)
-        try:
-            ike_peers.upsert(config, name, psk)
-        except ike_peers.IkePeerError as exc:
-            raise ProfileError(str(exc)) from exc
+        if kind == "ikev2-psk-android":
+            # The first Android sheet must not rotate a PSK that the operator
+            # may already be testing manually. Reuse the existing identity;
+            # only generate if it is missing or malformed.
+            existing = ike_peers.load(config).get(name) or {}
+            psk = str(existing.get("secret") or "")
+            if not ike_peers.SAFE_SECRET.fullmatch(psk):
+                psk = secrets.token_urlsafe(32)
+                try:
+                    ike_peers.upsert(config, name, psk)
+                except ike_peers.IkePeerError as exc:
+                    raise ProfileError(str(exc)) from exc
+        else:
+            # Upserting the same name rotates that identity rather than
+            # duplicating it.
+            psk = secrets.token_urlsafe(32)
+            try:
+                ike_peers.upsert(config, name, psk)
+            except ike_peers.IkePeerError as exc:
+                raise ProfileError(str(exc)) from exc
+        if kind == "ikev2-psk-android":
+            return (
+                ikev2_psk_android_sheet(
+                    endpoint=endpoint, psk=psk, name=name
+                ),
+                endpoint,
+            )
         return (
             ikev2_psk_mobileconfig(endpoint=endpoint, psk=psk, name=name),
             endpoint,
@@ -270,6 +312,32 @@ def build_configured_profile(config, name: str, kind: str) -> tuple[bytes, str]:
             "peer has a client-generated key; no private key exists to embed"
         )
     return conf.encode("utf-8"), endpoint
+
+
+def ikev2_psk_android_sheet(
+    *, endpoint: str, psk: str, name: str
+) -> bytes:
+    """One-time Android setup sheet for the built-in IKEv2/IPsec PSK client.
+
+    Android has no importable IKEv2 PSK profile format and its built-in VPN
+    editor does not resolve .local names. The operator types these fields once;
+    Ocelli delivers the file directly, so the PSK is never printed or copied
+    through chat.
+    """
+    if not endpoint:
+        raise ProfileError("endpoint is required")
+    if not psk:
+        raise ProfileError("PSK is required")
+    if not name:
+        raise ProfileError("profile name is required")
+    lines = [
+        "Wyrmwood Android IKEv2/IPsec PSK",
+        f"Server: {endpoint}",
+        f"IPsec identifier: {name}",
+        f"PSK: {psk}",
+        "",
+    ]
+    return "\n".join(lines).encode("utf-8")
 
 
 def ikev2_psk_mobileconfig(

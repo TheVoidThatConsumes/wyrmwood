@@ -28,9 +28,14 @@ LOG = logging.getLogger("wyrm.control")
 MAX_BODY = 64 * 1024
 CONTENT_TYPES = {
     "ikev2-psk": "application/x-apple-aspen-config",
+    "ikev2-psk-android": "text/plain; charset=utf-8",
     "wireguard": "text/plain; charset=utf-8",
 }
-EXTENSIONS = {"ikev2-psk": ".mobileconfig", "wireguard": ".conf"}
+EXTENSIONS = {
+    "ikev2-psk": ".mobileconfig",
+    "ikev2-psk-android": ".txt",
+    "wireguard": ".conf",
+}
 
 
 def _error_status(exc: ProfileError) -> int:
@@ -184,7 +189,15 @@ class _ControlHandler(BaseHTTPRequestHandler):
                 self._json(400, {"error": "name is required"})
                 return
             if kind not in CONTENT_TYPES:
-                self._json(400, {"error": "kind must be ikev2-psk or wireguard"})
+                self._json(
+                    400,
+                    {
+                        "error": (
+                            "kind must be ikev2-psk, ikev2-psk-android or "
+                            "wireguard"
+                        )
+                    },
+                )
                 return
             if not isinstance(ttl, int) or not 60 <= ttl <= 7 * 86400:
                 self._json(400, {"error": "ttl_seconds must be 60..604800"})

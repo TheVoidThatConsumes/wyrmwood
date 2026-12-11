@@ -156,6 +156,7 @@
     "private_key_file": "/etc/wireguard/wg0.key",
     "provider": "wireguard",
     "public_endpoint": null,
+    "android_endpoint": null,
     "strongswan": {
       "ca_file": null,
       "certificate_file": null,

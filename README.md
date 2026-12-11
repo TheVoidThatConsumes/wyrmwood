@@ -530,6 +530,7 @@ Scapy parser  →  sliding-window detector  →  alerts.jsonl
     "peer_dir": "/etc/wireguard/peers",
     "public_endpoint": null,
     "endpoint_name": null,
+    "android_endpoint": null,
     "endpoint_mode": "lan",
     "suricata_interface": null,
     "nat": false,
@@ -806,6 +807,16 @@ Set `vpn.endpoint_name` only for an explicit LAN DNS name (or
 `wyrm vpn enable-ikev2` **refuse to generate an IP-pinned profile**;
 `--endpoint` is an explicit override for a fixed-address deployment.
 
+Android's built-in IKEv2 editor has no profile import and does not resolve
+`.local` names. Per-device Android issuance therefore uses
+`vpn.android_endpoint`: set it to a literal same-LAN address or a DNS name the
+Android resolver can reach. It is a separate, deliberate exception to the
+stable-name rule; Apple and WireGuard profiles still use `endpoint_name`. If
+unset, the current LAN IPv4 is used for one-time Android sheets only. The
+configured address must actually be assigned to the sensor (DHCP reservation
+or a secondary interface address); Wyrmwood issues the sheet but does not
+change the host's addressing.
+
 `wyrmd` reconciles the IKE/WireGuard firewall **and** ensures the mDNS name on
 every uplink change (15 s poll, first tick forced). The responder follows the
 current address, so a DHCP or AP change does not strand the VPN or require a
@@ -979,9 +990,13 @@ Suricata instance at `xfrmi42` (deploy with `--with-vpn-suricata`). Use
 `--no-start` for config-only setup.
 
 Android (Settings → VPN → + → **IKEv2/IPsec PSK**): Server = this PC's
-address, **IPsec identifier = anything (e.g. `android-client` — required or
-Save stays greyed; the server does not pin it)**, PSK = from the setup file
-(or the QR with `--qr`).
+literal LAN address, **IPsec identifier = the per-device profile name** (a
+profile named `tablet` must use `tablet`; the legacy single-PSK `--psk` setup
+has no per-device identity, so only there is an arbitrary identifier safe).
+The built-in Android client has no profile-import format, so per-device
+issuance produces a one-time text sheet (`ikev2-psk-android`) instead of the
+Apple `.mobileconfig`; the PSK comes from that sheet, never from a printed
+value.
 iOS (Settings → VPN → Add Configuration → IKEv2): Server, **Remote ID =
 leave blank** (the server identity is its address), User Authentication =
 None, Shared Secret = the PSK from the setup file. No apps, no certs.

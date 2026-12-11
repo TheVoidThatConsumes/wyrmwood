@@ -186,3 +186,94 @@ def test_rotate_revokes_old_and_issues_new_artifact(tmp_path):
     with pytest.raises(ProfileError):
         store.consume(old.id)
     assert store.consume(new.id) == b"new"
+
+
+def _android_config(tmp_path):
+    from wyrm.config import Config
+
+    cfg = Config(
+        state_dir=str(tmp_path / "state"),
+        spool_dir=str(tmp_path / "spool"),
+    )
+    cfg.vpn.provider = "strongswan"
+    cfg.vpn.enabled = True
+    cfg.vpn.endpoint_name = "wyrm.local"
+    cfg.vpn.strongswan.config_dir = str(tmp_path / "swanctl")
+    return cfg
+
+
+def test_android_psk_sheet_uses_lan_ip_and_profile_identity(tmp_path, monkeypatch):
+    from wyrm import ike_peers
+    from wyrm import vpn as vpn_mod
+
+    monkeypatch.setattr(vpn_mod, "lan_ip", lambda: "192.168.1.215")
+    cfg = _android_config(tmp_path)
+    payload, endpoint = profiles.build_configured_profile(
+        cfg, "tablet", "ikev2-psk-android"
+    )
+    text = payload.decode()
+    assert endpoint == "192.168.1.215"
+    assert "Server: 192.168.1.215" in text
+    assert "IPsec identifier: tablet" in text
+    assert "wyrm.local" not in text
+    peer = ike_peers.load(cfg)["tablet"]
+    assert f"PSK: {peer['secret']}" in text
+    assert len(ike_peers.load(cfg)) == 1
+
+
+def test_android_psk_reuses_existing_tablet_secret_without_rotation(
+    tmp_path, monkeypatch
+):
+    from wyrm import ike_peers
+    from wyrm import vpn as vpn_mod
+
+    monkeypatch.setattr(vpn_mod, "lan_ip", lambda: "192.168.1.215")
+    cfg = _android_config(tmp_path)
+    for name, secret in (("tablet", "a" * 32), ("other", "b" * 32)):
+        ike_peers.upsert(cfg, name, secret)
+    first, _ = profiles.build_configured_profile(cfg, "tablet", "ikev2-psk-android")
+    second, _ = profiles.build_configured_profile(cfg, "tablet", "ikev2-psk-android")
+    peers = ike_peers.load(cfg)
+    assert peers["tablet"]["secret"] == "a" * 32
+    assert peers["other"]["secret"] == "b" * 32
+    assert first == second
+    assert b"PSK: " + b"a" * 32 in first
+
+
+def test_android_psk_requires_a_lan_address(tmp_path, monkeypatch):
+    from wyrm import vpn as vpn_mod
+
+    monkeypatch.setattr(vpn_mod, "lan_ip", lambda: None)
+    cfg = _android_config(tmp_path)
+    with pytest.raises(ProfileError, match="no LAN IPv4"):
+        profiles.build_configured_profile(cfg, "tablet", "ikev2-psk-android")
+
+
+def test_android_psk_is_text_and_not_an_apple_profile():
+    from wyrm import control
+
+    assert control.CONTENT_TYPES["ikev2-psk-android"] == "text/plain; charset=utf-8"
+    assert control.EXTENSIONS["ikev2-psk-android"] == ".txt"
+
+
+def test_android_psk_uses_configured_endpoint_override(tmp_path, monkeypatch):
+    from wyrm import vpn as vpn_mod
+
+    monkeypatch.setattr(vpn_mod, "lan_ip", lambda: "192.168.1.215")
+    cfg = _android_config(tmp_path)
+    cfg.vpn.android_endpoint = "192.168.1.50"
+    payload, endpoint = profiles.build_configured_profile(
+        cfg, "tablet", "ikev2-psk-android"
+    )
+    assert endpoint == "192.168.1.50"
+    assert "Server: 192.168.1.50" in payload.decode()
+
+
+def test_android_psk_refuses_dot_local_endpoint(tmp_path, monkeypatch):
+    from wyrm import vpn as vpn_mod
+
+    monkeypatch.setattr(vpn_mod, "lan_ip", lambda: "192.168.1.215")
+    cfg = _android_config(tmp_path)
+    cfg.vpn.android_endpoint = "wyrm.local"
+    with pytest.raises(ProfileError, match="cannot resolve"):
+        profiles.build_configured_profile(cfg, "tablet", "ikev2-psk-android")
