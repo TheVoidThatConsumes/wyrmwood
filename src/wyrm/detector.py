@@ -110,8 +110,8 @@ def _channel(pkt, default: int | None) -> int | None:
                 raw = getattr(rt, "fields", {}).get("Channel")
             if raw:
                 return freq_to_channel(raw) or default
-    except Exception:
-        pass
+    except Exception as exc:
+        LOG.debug("radiotap channel parse failed: %s", exc)
     return default
 
 

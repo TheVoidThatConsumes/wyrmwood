@@ -238,6 +238,11 @@ def test_android_psk_reuses_existing_tablet_secret_without_rotation(
     assert peers["other"]["secret"] == "b" * 32
     assert first == second
     assert b"PSK: " + b"a" * 32 in first
+    rotated, _ = profiles.build_configured_profile(
+        cfg, "tablet", "ikev2-psk-android", rotate_secret=True
+    )
+    assert ike_peers.load(cfg)["tablet"]["secret"] != "a" * 32
+    assert rotated != first
 
 
 def test_android_psk_requires_a_lan_address(tmp_path, monkeypatch):

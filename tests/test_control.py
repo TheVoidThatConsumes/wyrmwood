@@ -35,7 +35,7 @@ def _start(tmp_path, monkeypatch, token="t" * 32):
     monkeypatch.setattr(
         control,
         "build_configured_profile",
-        lambda config, name, kind: (b"artifact-bytes", "sensor.lan"),
+        lambda config, name, kind, **kwargs: (b"artifact-bytes", "sensor.lan"),
     )
     server = control.ControlServer(cfg, port=0)
     base = server.start()

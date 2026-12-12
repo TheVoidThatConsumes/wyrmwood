@@ -201,6 +201,8 @@ def probe() -> Capability:
         "full monitor mode requires a supported USB adapter and BPF access",
         "grant Location permission to the terminal if SSIDs are hidden",
     ]
+    if channel:
+        notes.append(f"current Wi-Fi channel {channel}")
     return Capability(
         os_name="macos",
         adapter="en0" if state else None,

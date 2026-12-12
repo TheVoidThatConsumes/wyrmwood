@@ -417,3 +417,16 @@ def test_control_defaults_to_enable():
     args = parser.parse_args(["control"])
     assert args.command == "control"
     assert args.action == "enable"
+
+
+def test_vpn_short_verbs_issue_the_expected_profile_kind():
+    from wyrm.cli import build_parser
+
+    parser = build_parser()
+    args = parser.parse_args(["vpn", "android", "phone"])
+    assert args.action == "android"
+    assert args.name == "phone"
+    args = parser.parse_args(["vpn", "ios", "phone"])
+    assert args.action == "ios"
+    args = parser.parse_args(["vpn", "wireguard", "phone"])
+    assert args.action == "wireguard"

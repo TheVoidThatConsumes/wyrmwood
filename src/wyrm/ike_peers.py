@@ -135,6 +135,58 @@ def render_secrets(peers: dict[str, dict]) -> str:
     return "\n".join(lines)
 
 
+def _sa_ids_for_identity(raw: str, identity: str) -> list[int]:
+    """Return IKE unique IDs whose remote_id matches ``identity``.
+
+    ``swanctl --list-sas --raw`` uses blank-line separated blocks. A road
+    warrior's IKE_SA name is the shared connection name, so terminating by
+    ``--ike tablet`` misses it; the remote identity and uniqueid are needed.
+    """
+    ids: set[int] = set()
+    uid: int | None = None
+    remote: str | None = None
+
+    def flush() -> None:
+        nonlocal uid, remote
+        if uid is not None and remote == identity:
+            ids.add(uid)
+        uid = None
+        remote = None
+
+    for line in raw.splitlines():
+        if not line.strip():
+            flush()
+            continue
+        match = re.search(r"\buniqueid\s*=\s*['\"]?(\d+)", line)
+        if match:
+            uid = int(match.group(1))
+        match = re.search(r"\bremote_id\s*=\s*['\"]?([^'\"\s]+)", line)
+        if match:
+            remote = match.group(1)
+    flush()
+    return sorted(ids)
+
+
+def _terminate_identity(swanctl: str, identity: str) -> list[int]:
+    proc = subprocess.run(
+        [swanctl, "--list-sas", "--raw"],
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    if proc.returncode != 0:
+        return []
+    ids = _sa_ids_for_identity(proc.stdout, identity)
+    for unique_id in ids:
+        subprocess.run(
+            [swanctl, "--terminate", "--ike-id", str(unique_id)],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    return ids
+
+
 def sync(config: Config) -> dict:
     """Write the managed secrets file and reload swanctl (root only)."""
     if os.geteuid() != 0:
@@ -196,16 +248,13 @@ def sync(config: Config) -> dict:
         raise IkePeerError(
             "swanctl reload failed: " + (proc.stderr or "").strip()[:300]
         )
+    terminated: list[int] = []
     for name in sorted(removed | changed):
-        subprocess.run(
-            [swanctl, "--terminate", "--ike", name],
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
+        terminated.extend(_terminate_identity(swanctl, name))
     return {
         "peers": len(peers),
         "removed": sorted(removed),
+        "terminated": terminated,
         "secrets_file": str(path),
         "reloaded": True,
     }

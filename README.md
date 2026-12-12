@@ -937,6 +937,11 @@ default (`payload: no`); flow/DNS/TLS/HTTP metadata is still shipped for
 correlation. Enable payload capture explicitly only if your retention and
 privacy policy allow it.
 
+The Suricata instances load rules from `/var/lib/suricata/rules/suricata.rules`.
+The package does not ship a ruleset; install and refresh one with
+`sudo suricata-update` (ET Open is the usual source) before enabling these
+opt-in units, or Suricata exits because no rule file matches.
+
 The wg0 instance writes its own `/var/log/suricata/wg0-eve.json`
 (never the main instance's eve.json) with community-id, event-time
 timestamps, and alert/flow/dns/tls/http records. The Ocelli agent

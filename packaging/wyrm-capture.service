@@ -21,6 +21,7 @@ ProtectControlGroups=yes
 RestrictRealtime=yes
 LockPersonality=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_PACKET
+SystemCallFilter=@system-service
 MemoryHigh=768M
 MemoryMax=1G
 TasksMax=256

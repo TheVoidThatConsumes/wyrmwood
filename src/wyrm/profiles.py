@@ -217,7 +217,9 @@ class ProfileStore:
         return removed
 
 
-def build_configured_profile(config, name: str, kind: str) -> tuple[bytes, str]:
+def build_configured_profile(
+    config, name: str, kind: str, *, rotate_secret: bool = False
+) -> tuple[bytes, str]:
     """Build a profile payload from the live VPN config (no printing)."""
     from .vpn import (
         StrongSwanProvider,
@@ -267,10 +269,11 @@ def build_configured_profile(config, name: str, kind: str) -> tuple[bytes, str]:
         if kind == "ikev2-psk-android":
             # The first Android sheet must not rotate a PSK that the operator
             # may already be testing manually. Reuse the existing identity;
-            # only generate if it is missing or malformed.
+            # only generate if it is missing/malformed, or when the caller
+            # explicitly asks for a rotation.
             existing = ike_peers.load(config).get(name) or {}
             psk = str(existing.get("secret") or "")
-            if not ike_peers.SAFE_SECRET.fullmatch(psk):
+            if rotate_secret or not ike_peers.SAFE_SECRET.fullmatch(psk):
                 psk = secrets.token_urlsafe(32)
                 try:
                     ike_peers.upsert(config, name, psk)

@@ -17,5 +17,7 @@ ProtectControlGroups=yes
 RestrictRealtime=yes
 LockPersonality=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+SystemCallFilter=@system-service
 ReadWritePaths=/var/lib/wyrm/spool /var/lib/wyrm/alerts /var/lib/wyrm/state /var/lib/wyrm/mirror
 ExecStart=/opt/wyrm/venv/bin/wyrm retention --config /etc/wyrm/config.json

@@ -92,13 +92,17 @@ class _ControlHandler(BaseHTTPRequestHandler):
 
     def _json(self, status: int, payload: dict) -> None:
         body = json.dumps(payload, sort_keys=True).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            # A client that times out or closes early is not a server error.
+            LOG.debug("control client disconnected before response")
 
     def _artifact(self, status: int, body: bytes, kind: str, name: str) -> None:
         safe = re.sub(r"[^A-Za-z0-9_.-]", "_", name) or "wyrm"
@@ -112,7 +116,10 @@ class _ControlHandler(BaseHTTPRequestHandler):
             f'attachment; filename="{safe}{EXTENSIONS.get(kind, ".profile")}"',
         )
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            LOG.debug("control client disconnected during artifact download")
 
     def _body(self) -> dict | None:
         try:
@@ -184,6 +191,7 @@ class _ControlHandler(BaseHTTPRequestHandler):
                 return
             name = payload.get("name")
             kind = payload.get("kind", "ikev2-psk")
+            rotate_secret = payload.get("rotate_secret", False)
             ttl = payload.get("ttl_seconds", 86400)
             if not isinstance(name, str) or not name.strip():
                 self._json(400, {"error": "name is required"})
@@ -202,9 +210,15 @@ class _ControlHandler(BaseHTTPRequestHandler):
             if not isinstance(ttl, int) or not 60 <= ttl <= 7 * 86400:
                 self._json(400, {"error": "ttl_seconds must be 60..604800"})
                 return
+            if not isinstance(rotate_secret, bool):
+                self._json(400, {"error": "rotate_secret must be true or false"})
+                return
             try:
                 artifact, endpoint = build_configured_profile(
-                    self.config, name.strip(), kind
+                    self.config,
+                    name.strip(),
+                    kind,
+                    rotate_secret=rotate_secret,
                 )
                 profile = self.store.issue(
                     name=name.strip(),
@@ -251,6 +265,7 @@ class _ControlHandler(BaseHTTPRequestHandler):
                         self.config,
                         str(entry.get("name")),
                         str(entry.get("kind")),
+                        rotate_secret=True,
                     )
                     profile = self.store.rotate(
                         profile_id, artifact, ttl_seconds=ttl

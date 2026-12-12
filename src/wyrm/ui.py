@@ -211,6 +211,10 @@ def render_dashboard(
         + "  "
         + chip(detector.get("state", "unknown"), enabled=enabled, label="detector"),
     ]
+    if severity and severity != overall:
+        lines.append(
+            paint(f"  severity  {severity}", YELLOW, enabled=enabled)
+        )
     if reasons:
         lines.append(paint("  " + " · ".join(str(r) for r in reasons), YELLOW, enabled=enabled))
     lines.append("")
@@ -253,7 +257,8 @@ def render_dashboard(
             if any(sink.get(key) for key in ("accepted", "pending", "blocked", "dead"))
             else "idle"
         ),
-        f"outbox     {sink.get('pending', 0)} pending  ·  {sink.get('accepted', 0)} accepted",
+        f"outbox     {outbox.get('pending', 0)} pending  ·  "
+        f"{outbox.get('inflight', 0)} inflight  ·  {outbox.get('accepted', 0)} accepted",
         f"dead       {sink.get('dead', 0)}  ·  blocked {sink.get('blocked', 0)}",
         f"disk       {disk.get('free_pct', 0)}% free  ·  {round(disk.get('free_bytes', 0) / 1024**3, 1)} GiB",
     ]

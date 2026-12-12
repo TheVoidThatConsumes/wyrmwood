@@ -45,12 +45,20 @@ def test_sync_writes_managed_secrets_and_terminates_removed(tmp_path, monkeypatc
     calls = []
     monkeypatch.setattr(ike_peers.os, "geteuid", lambda: 0)
     monkeypatch.setattr(ike_peers.shutil, "which", lambda name: "/usr/bin/swanctl")
-    monkeypatch.setattr(
-        ike_peers.subprocess,
-        "run",
-        lambda cmd, *a, **k: calls.append(list(cmd))
-        or subprocess.CompletedProcess(cmd, 0, "", ""),
-    )
+    def fake_run(cmd, *a, **k):
+        calls.append(list(cmd))
+        if "--list-sas" in cmd:
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                "wyrm: #1, 192.168.1.216\n"
+                "  remote_id = 'tablet'\n"
+                "  uniqueid = 7\n",
+                "",
+            )
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(ike_peers.subprocess, "run", fake_run)
     result = ike_peers.sync(cfg)
     assert result["peers"] == 1
     path = Path(cfg.vpn.strongswan.config_dir) / "wyrm-profile-secrets.conf"
@@ -62,7 +70,8 @@ def test_sync_writes_managed_secrets_and_terminates_removed(tmp_path, monkeypatc
     result = ike_peers.sync(cfg)
     assert result["removed"] == ["tablet"]
     assert "id = tablet" not in path.read_text()
-    assert any("--terminate" in c and "tablet" in c for c in calls)
+    assert any("--terminate" in c and "--ike-id" in c and "7" in c for c in calls)
+    assert result["terminated"] == [7]
 
 
 def test_sync_is_noop_when_secret_set_is_unchanged(tmp_path, monkeypatch):
@@ -91,16 +100,38 @@ def test_sync_reloads_and_terminates_when_secret_changes(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(ike_peers.os, "geteuid", lambda: 0)
     monkeypatch.setattr(ike_peers.shutil, "which", lambda name: "/usr/bin/swanctl")
-    monkeypatch.setattr(
-        ike_peers.subprocess,
-        "run",
-        lambda cmd, *a, **k: calls.append(list(cmd))
-        or subprocess.CompletedProcess(cmd, 0, "", ""),
-    )
+    def fake_run(cmd, *a, **k):
+        calls.append(list(cmd))
+        if "--list-sas" in cmd:
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                "wyrm: #2, 192.168.1.216\n"
+                "  remote_id = 'tablet'\n"
+                "  uniqueid = 9\n",
+                "",
+            )
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(ike_peers.subprocess, "run", fake_run)
     ike_peers.sync(cfg)
     calls.clear()
     ike_peers.upsert(cfg, "tablet", "b" * 32)
     result = ike_peers.sync(cfg)
     assert result["reloaded"] is True
     assert any("--load-all" in c for c in calls)
-    assert any("--terminate" in c and "tablet" in c for c in calls)
+    assert any("--terminate" in c and "--ike-id" in c and "9" in c for c in calls)
+
+
+def test_sa_ids_parser_matches_only_the_requested_identity():
+    raw = (
+        "wyrm: #1, 192.168.1.216\n"
+        "  remote_id = 'tablet'\n"
+        "  uniqueid = 7\n"
+        "\n"
+        "wyrm: #2, 192.168.1.217\n"
+        "  remote_id = 'phone'\n"
+        "  uniqueid = 8\n"
+    )
+    assert ike_peers._sa_ids_for_identity(raw, "tablet") == [7]
+    assert ike_peers._sa_ids_for_identity(raw, "missing") == []

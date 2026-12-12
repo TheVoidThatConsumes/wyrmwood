@@ -27,6 +27,7 @@ NoNewPrivileges=yes
 ProtectSystem=full
 ProtectHome=yes
 PrivateTmp=yes
+RestrictNamespaces=yes
 LimitNOFILE=1048576
 
 [Install]

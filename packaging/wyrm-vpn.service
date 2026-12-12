@@ -21,6 +21,7 @@ ProtectControlGroups=yes
 RestrictRealtime=yes
 LockPersonality=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallFilter=@system-service
 # /run/wyrm holds the rendered swanctl secrets conf (tmpfs, RAM only).
 # The sealed PSK credential (LoadCredentialEncrypted=wyrm-psk:...) is added
 # through a drop-in by `wyrm vpn enable-ikev2 --psk` so that WireGuard and

@@ -324,6 +324,17 @@ def build_parser() -> argparse.ArgumentParser:
         "(no private key is stored on this host)",
     )
     vup.add_argument("--json", action="store_true")
+    # QOL short verbs: `wyrm vpn android phone` is the happy path; the
+    # explicit `profile issue --kind ...` form remains for compatibility.
+    for verb, kind, help_text in (
+        ("android", "ikev2-psk-android", "issue an Android IKEv2 setup sheet"),
+        ("ios", "ikev2-psk", "issue an Apple IKEv2 mobileconfig"),
+        ("wireguard", "wireguard", "issue a WireGuard client config"),
+    ):
+        vshort = vsub.add_parser(verb, help=help_text)
+        _add_config(vshort)
+        vshort.add_argument("name")
+        vshort.add_argument("--ttl", type=int, default=86400)
     vprof = vsub.add_parser(
         "profile",
         help="issue/list/revoke one-time client VPN profiles",
@@ -334,7 +345,7 @@ def build_parser() -> argparse.ArgumentParser:
     pi.add_argument("--name", required=True)
     pi.add_argument(
         "--kind",
-        choices=("ikev2-psk", "wireguard"),
+        choices=("ikev2-psk", "ikev2-psk-android", "wireguard"),
         default="ikev2-psk",
         help="profile artifact type (default: ikev2-psk mobileconfig)",
     )
@@ -1176,7 +1187,10 @@ def cmd_vpn_profile(args) -> int:
             return 2
         try:
             payload, _endpoint = build_configured_profile(
-                config, str(old["name"]), str(old["kind"])
+                config,
+                str(old["name"]),
+                str(old["kind"]),
+                rotate_secret=True,
             )
             profile = store.rotate(
                 args.id, payload, ttl_seconds=args.ttl
@@ -1233,6 +1247,16 @@ def cmd_fleet(args) -> int:
 def cmd_vpn(args) -> int:
     from .vpn import get_provider
 
+    short_kinds = {
+        "android": "ikev2-psk-android",
+        "ios": "ikev2-psk",
+        "wireguard": "wireguard",
+    }
+    if args.action in short_kinds:
+        args.profile_action = "issue"
+        args.kind = short_kinds[args.action]
+        args.rotate_secret = False
+        return cmd_vpn_profile(args)
     if args.action == "profile":
         return cmd_vpn_profile(args)
 
