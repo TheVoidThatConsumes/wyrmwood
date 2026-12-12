@@ -136,40 +136,37 @@ def render_secrets(peers: dict[str, dict]) -> str:
 
 
 def _sa_ids_for_identity(raw: str, identity: str) -> list[int]:
-    """Return IKE unique IDs whose remote_id matches ``identity``.
+    """Return IKE unique IDs whose remote identity matches ``identity``.
 
-    ``swanctl --list-sas --raw`` uses blank-line separated blocks. A road
-    warrior's IKE_SA name is the shared connection name, so terminating by
-    ``--ike tablet`` misses it; the remote identity and uniqueid are needed.
+    Parses the human-readable ``swanctl --list-sas`` output. Top-level
+    IKE_SA blocks start at column zero (``name: #id, ...``); their
+    ``remote '<id>' @ ...`` line carries the authenticated identity. Child
+    SAs are indented and have their own IDs, so they are never mistaken for
+    the IKE_SA.
     """
-    ids: set[int] = set()
-    uid: int | None = None
-    remote: str | None = None
-
-    def flush() -> None:
-        nonlocal uid, remote
-        if uid is not None and remote == identity:
-            ids.add(uid)
-        uid = None
-        remote = None
-
+    ids: list[int] = []
+    current: int | None = None
     for line in raw.splitlines():
         if not line.strip():
-            flush()
+            current = None
             continue
-        match = re.search(r"\buniqueid\s*=\s*['\"]?(\d+)", line)
-        if match:
-            uid = int(match.group(1))
-        match = re.search(r"\bremote_id\s*=\s*['\"]?([^'\"\s]+)", line)
-        if match:
-            remote = match.group(1)
-    flush()
-    return sorted(ids)
+        if not line[0].isspace():
+            match = re.match(r"\S+:\s*#(\d+)", line)
+            current = int(match.group(1)) if match else None
+            continue
+        if current is None:
+            continue
+        match = re.match(r"\s*remote\s+'([^']+)'", line)
+        if match and match.group(1) == identity:
+            if current not in ids:
+                ids.append(current)
+            current = None
+    return ids
 
 
 def _terminate_identity(swanctl: str, identity: str) -> list[int]:
     proc = subprocess.run(
-        [swanctl, "--list-sas", "--raw"],
+        [swanctl, "--list-sas"],
         capture_output=True,
         text=True,
         timeout=20,

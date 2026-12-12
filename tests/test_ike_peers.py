@@ -51,9 +51,10 @@ def test_sync_writes_managed_secrets_and_terminates_removed(tmp_path, monkeypatc
             return subprocess.CompletedProcess(
                 cmd,
                 0,
-                "wyrm: #1, 192.168.1.216\n"
-                "  remote_id = 'tablet'\n"
-                "  uniqueid = 7\n",
+                "wyrm: #1, reqid 1, ESTABLISHED, IKEv2\n"
+                "  local  '192.168.1.215' @ 192.168.1.215[500]\n"
+                "  remote 'tablet' @ 192.168.1.216[500]\n"
+                "  wyrm: #2, reqid 2, INSTALLED\n",
                 "",
             )
         return subprocess.CompletedProcess(cmd, 0, "", "")
@@ -70,8 +71,8 @@ def test_sync_writes_managed_secrets_and_terminates_removed(tmp_path, monkeypatc
     result = ike_peers.sync(cfg)
     assert result["removed"] == ["tablet"]
     assert "id = tablet" not in path.read_text()
-    assert any("--terminate" in c and "--ike-id" in c and "7" in c for c in calls)
-    assert result["terminated"] == [7]
+    assert any("--terminate" in c and "--ike-id" in c and "1" in c for c in calls)
+    assert result["terminated"] == [1]
 
 
 def test_sync_is_noop_when_secret_set_is_unchanged(tmp_path, monkeypatch):
@@ -106,9 +107,8 @@ def test_sync_reloads_and_terminates_when_secret_changes(tmp_path, monkeypatch):
             return subprocess.CompletedProcess(
                 cmd,
                 0,
-                "wyrm: #2, 192.168.1.216\n"
-                "  remote_id = 'tablet'\n"
-                "  uniqueid = 9\n",
+                "wyrm: #3, reqid 3, ESTABLISHED, IKEv2\n"
+                "  remote 'tablet' @ 192.168.1.216[500]\n",
                 "",
             )
         return subprocess.CompletedProcess(cmd, 0, "", "")
@@ -120,18 +120,19 @@ def test_sync_reloads_and_terminates_when_secret_changes(tmp_path, monkeypatch):
     result = ike_peers.sync(cfg)
     assert result["reloaded"] is True
     assert any("--load-all" in c for c in calls)
-    assert any("--terminate" in c and "--ike-id" in c and "9" in c for c in calls)
+    assert any("--terminate" in c and "--ike-id" in c and "3" in c for c in calls)
 
 
 def test_sa_ids_parser_matches_only_the_requested_identity():
     raw = (
-        "wyrm: #1, 192.168.1.216\n"
-        "  remote_id = 'tablet'\n"
-        "  uniqueid = 7\n"
+        "wyrm: #7, reqid 1, ESTABLISHED, IKEv2\n"
+        "  local  '192.168.1.215' @ 192.168.1.215[500]\n"
+        "  remote 'tablet' @ 192.168.1.216[500]\n"
+        "  wyrm: #8, reqid 2, INSTALLED\n"
         "\n"
-        "wyrm: #2, 192.168.1.217\n"
-        "  remote_id = 'phone'\n"
-        "  uniqueid = 8\n"
+        "wyrm: #9, reqid 3, ESTABLISHED, IKEv2\n"
+        "  remote 'phone' @ 192.168.1.217[500]\n"
     )
     assert ike_peers._sa_ids_for_identity(raw, "tablet") == [7]
+    assert ike_peers._sa_ids_for_identity(raw, "phone") == [9]
     assert ike_peers._sa_ids_for_identity(raw, "missing") == []
