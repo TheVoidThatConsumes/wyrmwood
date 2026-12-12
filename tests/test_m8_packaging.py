@@ -34,9 +34,15 @@ def test_packaging_version_is_consistent():
 def test_packaging_manifest_has_no_secret_paths():
     paths = manifest_paths()
     forbidden = (".key", ".psk", "secret", "token", "credential")
+    # These units *manage* secrets; they contain no secret material.
+    allowed = {
+        "packaging/wyrm-vpn-secrets.service",
+        "packaging/wyrm-vpn-secrets.timer",
+    }
     hits = [
         path
         for path in paths
-        if any(token in path.lower() for token in forbidden)
+        if path not in allowed
+        and any(token in path.lower() for token in forbidden)
     ]
     assert not hits, f"secret-bearing paths in package manifest: {hits}"

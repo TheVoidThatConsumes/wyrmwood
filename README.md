@@ -14,10 +14,11 @@
 
 [![CI](https://github.com/TheVoidThatConsumes/wyrmwood/actions/workflows/ci.yml/badge.svg)](https://github.com/TheVoidThatConsumes/wyrmwood/actions)
 
-**A small, installable 802.11 intrusion detection sensor for Linux.** It puts
-one or more wireless adapters into monitor mode, captures raw radiotap/802.11
-frames, and detects deauthentication, disassociation, association,
-authentication, probe and beacon-flood activity with a sliding-window detector.
+**A small, installable 802.11 intrusion detection sensor.** The full sensor
+runs on Linux: it puts one or more wireless adapters into monitor mode,
+captures raw radiotap/802.11 frames, and detects deauthentication,
+disassociation, association, authentication, probe and beacon-flood activity
+with a sliding-window detector. macOS and Windows get the scan-only base mode.
 
 It can hop channels, supervise multiple adapters, and forward alerts to JSONL,
 EVE, webhook, syslog, Elastic, or **Ocelli** (and therefore into Gossamer Web's
@@ -116,7 +117,9 @@ hash, and installs it. No paths, key flags or version arguments are required.
 The bundled offline wheelhouse covers CPython 3.11-3.14 on x86_64
 manylinux and is verified by installing from it on each interpreter. Other
 architectures need their own wheel set built with
-`scripts/build-wheelhouse.sh` for that target. An offline USB release is discovered automatically; `--release <path>` is an
+`scripts/build-wheelhouse.sh` for that target.
+
+An offline USB release is discovered automatically; `--release <path>` is an
 advanced override. The update helper ships inside the release tarball.
 
 Operator verification, bootstrap and rollback details are in
@@ -133,7 +136,7 @@ paths to type. After that, `wyrm update` is the normal path.
 ### Package install (Debian/Kali/Ubuntu)
 
 ```bash
-sudo apt install ./wyrmwood_0.2.0_all.deb
+sudo apt install ./wyrmwood_0.3.0_all.deb   # from dist/ or the release USB
 ```
 
 The `.deb` postinst runs the same installer and refuses to put the default
@@ -243,6 +246,7 @@ runs the detector over the capture, and prints PASS/FAIL with the evidence path.
 
 ```text
 wyrm init            write a config file
+wyrm install         one-command install + first-run wizard
 wyrm doctor          check interface, monitor mode, services, capture, alerts
 wyrm ensure-monitor  put the interface into monitor mode
 wyrm capture         supervise tcpdump on one or more interfaces
@@ -251,6 +255,7 @@ wyrm detect PCAP     run the detector on an existing pcap
 wyrm alerts          query the alert log (--since 24h --type DEAUTH_FLOOD)
 wyrm report          Markdown/CSV report (--since 24h --redact-macs)
 wyrm status          interface, services, spool, alerts
+wyrm capabilities    report platform tier, adapter and missing piece
 wyrm test            pcap test or live own-AP deauth test
 wyrm retention       delete old pcaps/alerts
 wyrm vpn             opt-in VPN: WireGuard status/peers/apply/down/watch/QR,
@@ -265,6 +270,11 @@ wyrm mirror          AP mirror-port / SPAN capture (status/capture/check)
 wyrm scan            cross-platform base scan (--once / --loop)
 wyrm health          inspect or emit a wyrm-health heartbeat
 wyrm outbox          outbox status and replay
+wyrm replay          replay retained pcaps through the detector
+wyrm config          get/set validated config values
+wyrm fleet           fleet config-agent (opt-in)
+wyrm control         enable the local control API and pair Ocelli
+wyrm update          find, verify and install the newest signed release
 wyrm start|stop|restart
 ```
 
@@ -288,9 +298,9 @@ sudo wyrm control
 This generates a random bearer token without printing it, uses the loopback
 control port `6666` by default (falling back to a free port if `6666` is
 taken), writes Ocelli's `wyrm` block and a `0600` token file, and restarts
-`wyrmd`. Ocelli stays on its own ports: `7777` web, `6969` transport. Restart
-Ocelli once to load the token; it is the only
-remaining action and is reported by the command.
+`wyrmd`. Ocelli keeps its own listen ports; Wyrmwood only adds the loopback
+control endpoint. Restart Ocelli once to load the token; the command reports
+that as the remaining action.
 
 For a non-Ocelli integration, `control.enabled=true` starts the authenticated
 HTTP API inside `wyrmd`. It binds loopback by default; a private LAN address is
@@ -306,6 +316,8 @@ that identity and terminates its SA. The server-side PSK map lives at
 Profile endpoints:
 
 - `POST /api/v1/vpn/profiles` — issue a one-time profile (metadata returned).
+  `rotate_secret` defaults to false: an Android sheet reuses the existing
+  identity secret; set it true to rotate deliberately.
 - `GET /api/v1/vpn/profiles` — list metadata; no secrets.
 - `GET /api/v1/vpn/profiles/{id}/artifact` — one-time artifact download; then
   `410` and the server copy is deleted.
@@ -894,12 +906,17 @@ sudo wyrm vpn profile revoke --id <id>
 ```
 
 `--kind ikev2-psk` writes an Apple IKEv2 `.mobileconfig`
-(iOS/iPadOS/macOS); `--kind wireguard` writes a WireGuard config for an
-existing peer. The artifact contains the secret and is mode `0600`; it is
-never printed, and the metadata carries only the endpoint, revision and
-expiry. The default endpoint is automatic mDNS (`wyrm.local` or
-`<sensor_id>.local`) or an explicit `vpn.endpoint_name`; the command refuses
-to issue an IP-pinned profile.
+(iOS/iPadOS/macOS); `--kind ikev2-psk-android` writes a plain-text Android
+setup sheet; `--kind wireguard` writes a WireGuard config for an existing
+peer. Shortcuts: `wyrm vpn ios <name>`, `wyrm vpn android <name>`,
+`wyrm vpn wireguard <name>`. The artifact contains the secret and is mode
+`0600`; it is never printed, and the metadata carries only the endpoint,
+revision and expiry. Apple and WireGuard profiles use automatic mDNS
+(`wyrm.local` or `<sensor_id>.local`) or an explicit `vpn.endpoint_name`, and
+the command refuses to issue an IP-pinned profile. Android cannot resolve
+`.local`, so its sheet uses `vpn.android_endpoint` (literal or resolvable
+address; the current LAN IP when unset) and requires the IPsec identifier to
+equal the profile name.
 Ocelli proxies issue/list/rotate/revoke and one-time artifact delivery for
 local profiles.
 
