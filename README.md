@@ -113,7 +113,11 @@ wyrm update --check   # check only; no root, no install
 The Ed25519 release key is pinned at install time under `/etc/wyrm/`; the
 update command discovers the signed tarball, verifies the manifest and tarball
 hash, and installs it. No paths, key flags or version arguments are required.
-An offline USB release is discovered automatically; `--release <path>` is an
+The bundled offline wheelhouse is built on the target interpreter and
+architecture (currently Python 3.14 x86_64 on the sensor host). Online installs
+support the declared `requires-python` range; a different offline target needs
+its own wheel set built with `scripts/build-wheelhouse.sh` on that
+interpreter/arch. An offline USB release is discovered automatically; `--release <path>` is an
 advanced override. The update helper ships inside the release tarball.
 
 Operator verification, bootstrap and rollback details are in
