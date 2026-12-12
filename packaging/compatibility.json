@@ -6,10 +6,12 @@
   "sigma": "2.1",
   "python": {
     "supported": [
-      "3.10",
-      "3.12"
+      "3.11",
+      "3.12",
+      "3.13",
+      "3.14"
     ],
-    "minimum": "3.10",
+    "minimum": "3.11",
     "implementation": "CPython",
     "policy": "A Python minor is supported only while it is present in the CI test matrix; no untested minor is claimed."
   },

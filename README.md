@@ -113,11 +113,10 @@ wyrm update --check   # check only; no root, no install
 The Ed25519 release key is pinned at install time under `/etc/wyrm/`; the
 update command discovers the signed tarball, verifies the manifest and tarball
 hash, and installs it. No paths, key flags or version arguments are required.
-The bundled offline wheelhouse is built on the target interpreter and
-architecture (currently Python 3.14 x86_64 on the sensor host). Online installs
-support the declared `requires-python` range; a different offline target needs
-its own wheel set built with `scripts/build-wheelhouse.sh` on that
-interpreter/arch. An offline USB release is discovered automatically; `--release <path>` is an
+The bundled offline wheelhouse covers CPython 3.11-3.14 on x86_64
+manylinux and is verified by installing from it on each interpreter. Other
+architectures need their own wheel set built with
+`scripts/build-wheelhouse.sh` for that target. An offline USB release is discovered automatically; `--release <path>` is an
 advanced override. The update helper ships inside the release tarball.
 
 Operator verification, bootstrap and rollback details are in
@@ -1199,7 +1198,7 @@ python3 -m venv .venv
 ```
 
 Tests use synthetic Scapy frames only; no hardware or root required.
-CI (`.github/workflows/ci.yml`) runs the suite on Python 3.10 and 3.12,
+CI (`.github/workflows/ci.yml`) runs the suite on Python 3.11-3.14,
 bandit, and a Docker build + fixture smoke test on every push and PR.
 Enable the bundled pre-push checks with `bash scripts/install-hooks.sh`
 (pytest, Sigma lint, shell syntax, whitespace; bypass with `SKIP_PREPUSH=1`).

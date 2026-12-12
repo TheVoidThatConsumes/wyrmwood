@@ -71,8 +71,8 @@ def test_compatibility_identity_and_support_matrix():
     assert data["version"] == "0.3.0"
     assert data["event_schema"] == 1
     assert data["sigma"] == "2.1"
-    assert data["python"]["minimum"] == "3.10"
-    assert set(data["python"]["supported"]) == {"3.10", "3.12"}
+    assert data["python"]["minimum"] == "3.11"
+    assert set(data["python"]["supported"]) == {"3.11", "3.12", "3.13", "3.14"}
     platforms = {item["name"]: item for item in data["platforms"]}
     assert set(platforms) == {"Linux", "Docker"}
     assert platforms["Linux"]["deployment"] == "systemd"
