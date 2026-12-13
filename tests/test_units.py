@@ -357,3 +357,9 @@ def test_deploy_installs_code_from_the_bundled_wheelhouse_offline():
 def test_installer_does_not_upgrade_pip_when_offline_wheelhouse_is_bundled():
     installer = (PACKAGING / "install.sh").read_text(encoding="utf-8")
     assert 'if [ -z "$WHEELHOUSE" ]; then\n  "$VENV/bin/pip" install --upgrade pip\nfi' in installer
+
+
+def test_release_tarball_ships_support_and_security_docs():
+    release = (PACKAGING / ".." / "scripts" / "release.sh").read_text(encoding="utf-8")
+    assert "SUPPORT.md" in release
+    assert "SECURITY.md" in release
