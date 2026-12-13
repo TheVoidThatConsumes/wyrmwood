@@ -119,8 +119,8 @@ is only valid for the image id and layer digests it records.
 ```bash
 gh release create v<version> \
   dist/wyrmwood_<version>_all.deb \
-  dist/wyrm-<version>-py3-none-any.whl \
-  dist/wyrm-<version>.tar.gz \
+  dist/wyrmwood-<version>-py3-none-any.whl \
+  dist/wyrmwood-<version>.tar.gz \
   dist/wyrmwood-<version>.tar.gz \
   dist/wyrmwood-<version>-image-attestation.json \
   dist/wyrmwood-<version>-image-attestation.json.sig \

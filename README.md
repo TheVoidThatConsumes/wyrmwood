@@ -92,6 +92,26 @@ when `ieee-data` is installed; set `detection.oui_file` to override it.
 
 ## Quick start
 
+Five-minute path on a Linux sensor with a dedicated monitor adapter:
+
+```bash
+# 1. install (from a checkout; signed tarballs use deploy-host.sh)
+sudo bash packaging/install.sh --interface wlan1 --channel 6
+# 2. see what it can do
+sudo wyrm doctor
+sudo wyrm status
+# 3. optional console + UI
+sudo wyrm control          # pair a local Ocelli; restart Ocelli once
+# 4. phone/tablet VPN (optional)
+sudo wyrm vpn android tablet   # Android IKEv2 setup sheet
+sudo wyrm vpn ios tablet       # Apple IKEv2 mobileconfig
+```
+
+`wyrm install` is the guided equivalent: it writes the config, starts the
+`wyrmd` supervisor, and can wire a local or remote SIEM in one step. The
+control API is loopback-only unless a bearer token is configured. Nothing in
+the default path needs the internet.
+
 Requirements:
 
 - Linux with systemd
@@ -200,7 +220,24 @@ passthrough, add a `devices:` entry.
   scan-only. Base mode is the supported cross-platform path in this release.
 
 `wyrm capabilities` reports the active tier, adapter, capture backend, and the
-exact missing piece. `wyrm scan --once` gives the cross-platform base check;
+exact missing piece.
+
+### Hardware compatibility
+
+Live validation is per adapter and per operating system; absence from this
+table means "not validated", not "supported".
+
+| Adapter / driver | Band | Monitor capture | Status |
+|---|---|---|---|
+| AR9271 (`ath9k_htc`) | 2.4 GHz | yes | **live-validated** on the reference sensor |
+| MediaTek mt7612u / mt7610u (`mt76`) | 2.4/5 GHz | yes | supported in code; **not** live-validated |
+| Realtek rtw88 / 8812au | 2.4/5 GHz | driver-dependent | supported in code; **not** live-validated |
+| Built-in laptop/PC Wi-Fi | varies | often no | scan-only unless the driver allows monitor mode |
+| macOS built-in Wi-Fi | 2.4/5 GHz | no | scan-only (base mode) |
+| Windows Wi-Fi + Npcap | varies | adapter-dependent | scan-only unless Npcap exposes raw 802.11 |
+
+Use one adapter for the uplink and a separate one for monitor capture; the
+installer refuses to take your only connection into monitor mode. `wyrm scan --once` gives the cross-platform base check;
 `wyrm scan --loop --interval 60` runs it continuously. Each scan cycle queues a
 `wyrm-health` heartbeat, so a failed scan or a host with no APs is visible in
 Ocelli instead of looking like silence; `--loop` keeps retrying after a scan
@@ -1227,6 +1264,12 @@ unit/integration tests, and live validation on the sensor host. Findings and
 their disposition are recorded in `docs/SECURITY-REVIEW.md`; not every
 architectural limitation is closed before a release, and the release notes
 must not claim otherwise.
+
+## Support
+
+See [SUPPORT.md](SUPPORT.md) for where to ask for help, what is supported, and
+how upgrades and rollbacks work. Security reports go through
+[SECURITY.md](SECURITY.md), never a public issue.
 
 ## Legal and ethical use
 

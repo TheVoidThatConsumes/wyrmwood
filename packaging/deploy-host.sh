@@ -207,7 +207,7 @@ else
 fi
 
 echo "[2/6] recording current version for rollback"
-"$VENV/bin/pip" show wyrm 2>/dev/null | sed -n 's/^Version: /previous-version: /p' \
+"$VENV/bin/pip" show wyrmwood 2>/dev/null | sed -n 's/^Version: /previous-version: /p' \
   | tee /tmp/wyrm-previous-version.txt || true
 "$VENV/bin/pip" freeze > /tmp/wyrm-previous-freeze.txt || true
 "$VENV/bin/wyrm" config-migrate --check --config "$CONFIG" >/tmp/wyrm-upgrade-check.json || true

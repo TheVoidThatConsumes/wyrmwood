@@ -1,4 +1,6 @@
 include README.md
+include SUPPORT.md
+include SECURITY.md
 include LICENSE
 include pyproject.toml
 include Dockerfile
