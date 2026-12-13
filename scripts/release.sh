@@ -151,8 +151,8 @@ rm -f "$DIST/SHA256SUMS" "$DIST/SHA256SUMS.sig" "$DIST/SHA256SUMS.mldsa.sig" \
   for file in \
     "wyrmwood-$VERSION.tar.gz" \
     "wyrmwood_${VERSION}_all.deb" \
-    "wyrm-${VERSION}-py3-none-any.whl" \
-    "wyrm-${VERSION}.tar.gz" \
+    "wyrmwood-${VERSION}-py3-none-any.whl" \
+    "wyrmwood-${VERSION}.tar.gz" \
     "wyrmwood-$VERSION-image-attestation.json"; do
     [ -f "$file" ] && files+=("$file")
   done
