@@ -484,6 +484,7 @@ def test_health_exposes_reason_codes_subsystems_and_thresholds(monkeypatch, tmp_
     assert payload["thresholds"]["drop_budget_pct"] == 2.0
     assert payload["thresholds"]["outbox_oldest_warn_s"] == 300
     assert payload["thresholds"]["vpn_handshake_warn_s"] == 180
+    assert payload["thresholds"]["outbox_replay_max_days"] == 90
     assert payload["capture"]["drop_state"] == "ok"
     assert payload["capture"]["drop_budget_pct"] == 2.0
     assert payload["detector"]["fresh"] is True

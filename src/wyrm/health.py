@@ -713,6 +713,7 @@ def collect_health(config: Config) -> dict:
             "honeypot_stale_after_s": STATE_STALE_SECONDS,
             "heartbeat_interval_s": HEALTH_INTERVAL_SECONDS,
             "stale_after_seconds": HEALTH_STALE_AFTER_SECONDS,
+            "outbox_replay_max_days": config.retention.outbox_replay_max_days,
         },
         "version": __version__,
         "uptime_s": _uptime_s(),
