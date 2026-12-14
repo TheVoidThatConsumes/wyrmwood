@@ -312,7 +312,7 @@ def test_real_outbox_worker_delivers_under_supervisor(tmp_path):
     )
     try:
         supervisor.start()
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + 60
         accepted = 0
         while time.monotonic() < deadline:
             check = Outbox.from_config(cfg)

@@ -182,6 +182,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("pcap")
     p.add_argument("--json", action="store_true")
 
+    p = sub.add_parser(
+        "audit",
+        help="emit Gossamer Suite finding envelopes (scan, pcap or recent alerts)",
+    )
+    _add_config(p)
+    p.add_argument("--pcap", default=None, help="audit an existing pcap")
+    p.add_argument("--since", default=None, help="audit recent alerts, e.g. 24h")
+    p.add_argument("--limit", type=int, default=None)
+    p.add_argument("--json", action="store_true")
+
     p = sub.add_parser("alerts", help="query the alert log")
     _add_config(p)
     p.add_argument("--since", default=None, help="e.g. 1h, 24h, 7d")
@@ -657,10 +667,18 @@ def _load(args) -> Config:
 
 
 def _load_or_default(args) -> Config:
+    path = getattr(args, "config", DEFAULT_CONFIG_PATH)
     try:
-        return Config.load(getattr(args, "config", DEFAULT_CONFIG_PATH))
+        return Config.load(path)
     except FileNotFoundError:
         return Config()
+    except PermissionError:
+        print(
+            f"wyrm: cannot read {path}: permission denied "
+            "(run with sudo or pass --config)",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
 
 
 def _print_alerts(alerts: list[Alert], as_json: bool = False) -> None:
@@ -852,6 +870,30 @@ def cmd_detect(args) -> int:
     )
     _print_alerts(alerts, as_json=args.json)
     return 0 if alerts else 1
+
+
+def cmd_audit(args) -> int:
+    from . import audit as audit_mod
+
+    config = _load_or_default(args)
+    findings, warnings = audit_mod.collect(
+        config, pcap=args.pcap, since=args.since, limit=args.limit
+    )
+    report = audit_mod.envelope(findings, warnings=warnings)
+    if args.json:
+        print(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        counts = report["summary"]
+        print(
+            f"wyrmwood audit: {counts['total']} finding(s) "
+            f"(HIGH+ {counts['CRITICAL'] + counts['HIGH']}, "
+            f"non-scored {counts['non_scored_count']})"
+        )
+        for row in findings:
+            print(f"  {row['severity']:<8} {row['id']}  {row['title']}")
+        for warning in warnings:
+            print(f"warning: {warning}")
+    return 0 if audit_mod.gate_passed(report) else 1
 
 
 def cmd_alerts(args) -> int:
@@ -2944,6 +2986,8 @@ def dispatch(args) -> int:
         return run_watchdog(_load(args), interval=args.interval, once=args.once)
     if args.command == "detect":
         return cmd_detect(args)
+    if args.command == "audit":
+        return cmd_audit(args)
     if args.command == "alerts":
         return cmd_alerts(args)
     if args.command == "report":
