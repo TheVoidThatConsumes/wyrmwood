@@ -20,13 +20,23 @@
       "name": "Linux",
       "deployment": "systemd",
       "support": "supported",
-      "notes": "Capture requires a monitor-mode interface and CAP_NET_ADMIN; detector, outbox and retention services run without capture privileges."
+      "notes": "x86_64 is the live-validated reference sensor. aarch64 (SBC/mini PC) resolves and installs from the bundled wheelhouse on CPython 3.11-3.14 but has no live capture soak yet. Capture requires a monitor-mode interface and CAP_NET_ADMIN; detector, outbox and retention services run without capture privileges.",
+      "architectures": [
+        "x86_64",
+        "aarch64"
+      ]
     },
     {
       "name": "Docker",
       "deployment": "container",
       "support": "supported",
       "notes": "The container is supported as a local deployment. Monitor-mode capture needs host networking and NET_ADMIN; this is a same-LAN/offline-first design, not a hosted service."
+    },
+    {
+      "name": "Android",
+      "deployment": "client",
+      "support": "unsupported",
+      "notes": "Not a sensor platform. The built-in IKEv2/IPsec PSK client and the Ocelli web console are the supported roles. Monitor mode needs an old patched device or a USB adapter plus a custom kernel, and the OS throttles Wi-Fi scans."
     }
   ],
   "ocelli": {

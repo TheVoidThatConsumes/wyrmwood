@@ -211,7 +211,11 @@ passthrough, add a `devices:` entry.
 
 ## Platforms
 
-- **Linux** — full sensor: monitor-mode capture and all frame-level detections.
+- **Linux x86_64** — full sensor: monitor-mode capture and all frame-level
+  detections (the live-validated reference).
+- **Linux ARM64 (SBC/mini PC)** — supported target for the home-server role:
+  the bundled wheelhouse resolves and installs on CPython 3.11-3.14, but there
+  is no live capture soak on ARM yet. Raspberry Pi 5 / N100-class hardware.
 - **Windows** — base scan mode: AP inventory, rogue AP/evil-twin checks, alerts,
   reports, and Ocelli delivery. Full monitor mode is adapter/driver-dependent
   and requires Npcap with raw 802.11 support, `tshark`, and a tested adapter.
@@ -233,6 +237,7 @@ table means "not validated", not "supported".
 | MediaTek mt7612u / mt7610u (`mt76`) | 2.4/5 GHz | yes | supported in code; **not** live-validated |
 | Realtek rtw88 / 8812au | 2.4/5 GHz | driver-dependent | supported in code; **not** live-validated |
 | Built-in laptop/PC Wi-Fi | varies | often no | scan-only unless the driver allows monitor mode |
+| Linux ARM64 SBC (built-in or USB adapter) | 2.4/5 GHz | driver-dependent | target supported; **not** live-validated yet |
 | macOS built-in Wi-Fi | 2.4/5 GHz | no | scan-only (base mode) |
 | Windows Wi-Fi + Npcap | varies | adapter-dependent | scan-only unless Npcap exposes raw 802.11 |
 

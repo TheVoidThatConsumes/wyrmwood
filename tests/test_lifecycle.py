@@ -74,10 +74,16 @@ def test_compatibility_identity_and_support_matrix():
     assert data["python"]["minimum"] == "3.11"
     assert set(data["python"]["supported"]) == {"3.11", "3.12", "3.13", "3.14"}
     platforms = {item["name"]: item for item in data["platforms"]}
-    assert set(platforms) == {"Linux", "Docker"}
+    assert set(platforms) == {"Linux", "Docker", "Android"}
     assert platforms["Linux"]["deployment"] == "systemd"
+    assert platforms["Linux"]["architectures"] == ["x86_64", "aarch64"]
     assert platforms["Docker"]["deployment"] == "container"
-    assert all(item["support"] == "supported" for item in platforms.values())
+    assert platforms["Android"]["support"] == "unsupported"
+    assert all(
+        item["support"] == "supported"
+        for name, item in platforms.items()
+        if name != "Android"
+    )
 
 
 def test_compatibility_links_point_to_existing_files():
@@ -335,3 +341,21 @@ def test_csv_escapes_formula_and_control_characters():
     )
     assert "\x1b" not in csv_text
     assert "'=HYPERLINK" in csv_text
+
+
+def test_python_contract_matches_compatibility_ci_and_readme():
+    import re as _re
+
+    data = load(COMPATIBILITY)
+    minimum = data["python"]["minimum"]
+    supported = set(data["python"]["supported"])
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    match = _re.search(r'requires-python\s*=\s*">=([0-9.]+)"', pyproject)
+    assert match and match.group(1) == minimum
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    matrix = _re.search(r'python-version:\s*\[([^\]]+)\]', ci)
+    assert matrix
+    ci_versions = set(_re.findall(r'"([0-9.]+)"', matrix.group(1)))
+    assert ci_versions == supported
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert f"Python {minimum}" in readme or f"3.11" in readme
