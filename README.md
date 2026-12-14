@@ -364,7 +364,8 @@ Profile endpoints:
 - `GET /api/v1/vpn/profiles/{id}/artifact` — one-time artifact download; then
   `410` and the server copy is deleted.
 - `POST /api/v1/vpn/profiles/{id}/rotate` — revoke the old profile and issue a
-  new artifact.
+  new artifact. The response carries `rotated_from` (old id) and `rotated_to`
+  (new id); the old profile's metadata records `rotated_to`.
 - `DELETE /api/v1/vpn/profiles/{id}` — revoke.
 - `POST /api/v1/vpn/verify` — live VPN liveness, metadata only:
   `state`, `live_state`, `provider`, `peer_count`, `connected_peer_count`,
@@ -690,7 +691,7 @@ sudo wyrm doctor
 | `retention.dead_letter_days` | 90 | dead/blocked terminal rows |
 | `retention.outbox_max_rows` | 100000 | all terminal outbox rows |
 | `retention.outbox_max_pending` | 100000 | pending/inflight rows; oldest pending rows beyond this are promoted to dead letters and counted in `dropped_total` |
-| `retention.outbox_replay_max_days` | 90 | events older than this are skipped by `wyrm replay` (Ocelli dedupe retention) |
+| `retention.outbox_replay_max_days` | 90 | events older than this are skipped by `wyrm replay`; must stay below the SIEM's event retention or a replay can be re-accepted |
 | `retention.watcher_state_days` | 30 | disconnected watcher peers |
 | `retention.watcher_state_max_peers` | 1000 | watcher state entries |
 | `retention.devices_days` | 30 | device-timeline entries unseen for this long |
@@ -910,7 +911,9 @@ backend/state.
 The earlier manual `nmcli` switch between Anukh'ite and Inceptus is **not a
 sensor-side operating step anymore**: the reconciler handles the firewall and
 the stable name. The client still must be on the same LAN; mDNS does not
-bridge networks. The default deployment is **same-LAN and offline-first**:
+bridge networks. mDNS is a naming/discovery hint only, never an
+authentication or authorization factor: IKEv2 PSK identities, WireGuard keys
+and the control bearer token remain the trust anchors. The default deployment is **same-LAN and offline-first**:
 there is no bundled public relay, no cloud dependency, and no paid ingress.
 `vpn.public_endpoint` remains an optional operator-provided deployment, not a
 product default; the `relay` mode is reserved and not implemented.
@@ -987,6 +990,11 @@ address; the current LAN IP when unset) and requires the IPsec identifier to
 equal the profile name.
 Ocelli proxies issue/list/rotate/revoke and one-time artifact delivery for
 local profiles.
+
+The default IKE/ESP proposal is `aes256-sha256-modp2048` for compatibility
+with native phone clients. Set `vpn.strongswan.ike_proposal` /
+`esp_proposal` to a stronger group (for example `ecp256` or `modp3072`) when
+every client supports it; `--pq` adds the hybrid ML-KEM proposal.
 
 `--username <name>` switches to EAP with a
 self-signed server certificate instead of a PSK. `--pq` opts into the
@@ -1319,6 +1327,9 @@ control.
   the detection latency is at least one rotation plus watchdog interval.
 - PMF/802.11w support is detection-only (`require_pmf`); no bypass/decryption.
 - Alert quality depends on thresholds and your environment; tune them.
+- Event metadata (MACs, SSIDs, IPs, DNS names, SNI) is cleartext outside the
+  encrypted payload. Reports are unredacted unless `--redact-macs` is passed;
+  treat exports as sensitive.
 - `MAC_ROTATION` detects multi-SSID probe-scanner fingerprints, not all
   privacy-MAC randomization.
 - `FINGERPRINT_CHANGE` uses a bounded set of stable IE fingerprints; volatile

@@ -274,7 +274,12 @@ class _ControlHandler(BaseHTTPRequestHandler):
                     self._json(_error_status(exc), {"error": str(exc)})
                     return
                 self._json(
-                    201, {"profile": profile.public(), "rotated_from": profile_id}
+                    201,
+                    {
+                        "profile": profile.public(),
+                        "rotated_from": profile_id,
+                        "rotated_to": profile.id,
+                    },
                 )
                 return
             if method == "DELETE" and not action:

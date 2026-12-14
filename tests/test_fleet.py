@@ -33,10 +33,10 @@ def _config(tmp_path, public_key):
     return cfg
 
 
-def _envelope(cfg, private, config_data=None, expires=None):
+def _envelope(cfg, private, config_data=None, expires=None, issued=None):
     data = config_data if config_data is not None else {"beacon_threshold": 50}
     revision = hashlib.sha256(fleet._canonical(data)).hexdigest()
-    issued = datetime.now(timezone.utc)
+    issued = issued or datetime.now(timezone.utc)
     expires_at = expires or (issued + timedelta(hours=1))
     body = {
         "sensor_id": cfg.fleet.sensor_id,
@@ -107,6 +107,7 @@ def test_sync_caches_and_reports_without_secrets(tmp_path, monkeypatch):
 def test_fetch_uses_bearer_and_verifies(tmp_path, monkeypatch):
     private, public_key = _key()
     cfg = _config(tmp_path, public_key)
+    cfg.fleet.manager_url = "https://manager.test"
     envelope = _envelope(cfg, private)
     seen = {}
 
@@ -132,3 +133,63 @@ def test_fetch_uses_bearer_and_verifies(tmp_path, monkeypatch):
     assert seen["auth"] == "Bearer " + "t" * 32
     assert seen["url"].endswith("/api/v1/fleet/sensors/sensor-fixture/config")
     assert result["revision"] == envelope["revision"]
+
+
+def test_bearer_is_refused_over_non_loopback_plain_http(tmp_path):
+    private, public_key = _key()
+    cfg = _config(tmp_path, public_key)
+    cfg.fleet.manager_url = "http://manager.test"
+    with pytest.raises(FleetError, match="https"):
+        fleet.fetch_signed_config(cfg, opener=lambda *a, **k: None)
+
+
+def test_loopback_plain_http_is_allowed(tmp_path):
+    private, public_key = _key()
+    cfg = _config(tmp_path, public_key)
+    cfg.fleet.manager_url = "http://127.0.0.1:9"
+    envelope = _envelope(cfg, private)
+
+    class Response:
+        def read(self, size=-1):
+            return json.dumps(envelope).encode()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    result = fleet.fetch_signed_config(
+        cfg, opener=lambda request, *, timeout, context: Response()
+    )
+    assert result["revision"] == envelope["revision"]
+
+
+def test_future_issued_at_is_rejected(tmp_path):
+    private, public_key = _key()
+    cfg = _config(tmp_path, public_key)
+    future = datetime.now(timezone.utc) + timedelta(minutes=10)
+    envelope = _envelope(cfg, private, issued=future)
+    with pytest.raises(FleetError, match="future"):
+        fleet.verify_envelope(cfg, envelope)
+
+
+def test_signed_envelope_rollback_is_rejected(tmp_path, monkeypatch):
+    private, public_key = _key()
+    cfg = _config(tmp_path, public_key)
+    now = datetime.now(timezone.utc)
+    fresh = _envelope(cfg, private, issued=now)
+    monkeypatch.setattr(fleet, "fetch_signed_config", lambda config: fresh)
+    fleet.FleetAgent(cfg).sync_once()
+    older = _envelope(
+        cfg,
+        private,
+        issued=now - timedelta(hours=1),
+        expires=now + timedelta(hours=1),
+        config_data={"beacon_threshold": 10},
+    )
+    monkeypatch.setattr(fleet, "fetch_signed_config", lambda config: older)
+    status = fleet.FleetAgent(cfg).sync_once()
+    assert "rollback" in (status["last_error"] or "")
+    cached = json.loads((tmp_path / "state" / "fleet-config.json").read_text())
+    assert cached["revision"] == fresh["revision"]

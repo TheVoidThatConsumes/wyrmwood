@@ -276,3 +276,25 @@ def test_run_once_survives_storage_full(tmp_path, monkeypatch):
         assert "disk is full" in result["error"]
     finally:
         outbox.close()
+
+
+def test_enqueue_rejects_events_without_identity_or_version(tmp_path):
+    import pytest
+
+    from wyrm.config import Config
+    from wyrm.outbox import Outbox
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.outputs.ocelli_url = "http://127.0.0.1:9"
+    outbox = Outbox.from_config(cfg)
+    try:
+        for bad in (
+            {"schema_version": 1, "source": "wyrm-ids"},
+            {"id": "x", "source": "wyrm-ids"},
+            {"id": "x", "schema_version": 1},
+        ):
+            with pytest.raises(ValueError):
+                outbox.enqueue_events([bad], cfg)
+        assert outbox.stats()["pending"] == 0
+    finally:
+        outbox.close()

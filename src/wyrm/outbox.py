@@ -149,6 +149,17 @@ class Outbox:
         rows = list(events)
         if not rows:
             return 0
+        for row in rows:
+            # Producer boundary: never ship an event Ocelli cannot identify,
+            # version or attribute to a source.
+            if not isinstance(row, dict):
+                raise ValueError("outbox event must be a JSON object")
+            if not isinstance(row.get("id"), str) or not row["id"]:
+                raise ValueError("outbox event requires a stable non-empty id")
+            if not isinstance(row.get("schema_version"), int):
+                raise ValueError("outbox event requires an integer schema_version")
+            if not isinstance(row.get("source"), str) or not row["source"]:
+                raise ValueError("outbox event requires a non-empty source")
         if replay:
             # Ocelli's dedupe memory is bounded by its retention; replaying an
             # event older than that would be re-accepted, and late delivery

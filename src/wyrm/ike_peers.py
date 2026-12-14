@@ -16,6 +16,7 @@ import tempfile
 from pathlib import Path
 
 from .config import Config
+from .util import write_private_atomic
 
 STATE_NAME = "ikev2-peers.json"
 SECRETS_NAME = "wyrm-profile-secrets.conf"
@@ -57,24 +58,10 @@ def has_peers(config: Config) -> bool:
 
 
 def _save(config: Config, peers: dict[str, dict]) -> None:
-    path = _state_path(config)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump({"version": 1, "peers": peers}, handle, indent=2, sort_keys=True)
-            handle.write("\n")
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
-    except Exception:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
-        raise
+    payload = (
+        json.dumps({"version": 1, "peers": peers}, indent=2, sort_keys=True) + "\n"
+    ).encode("utf-8")
+    write_private_atomic(_state_path(config), payload)
 
 
 def upsert(config: Config, name: str, secret: str) -> None:

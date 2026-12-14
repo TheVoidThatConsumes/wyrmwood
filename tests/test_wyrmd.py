@@ -273,6 +273,7 @@ def test_real_outbox_worker_delivers_under_supervisor(tmp_path):
                 [
                     {
                         "id": "test:handoff",
+                        "schema_version": 1,
                         "source": "wyrm-ids",
                         "event_type": "alert",
                         "data": {},

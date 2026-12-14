@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import tempfile
 import re
 import shutil
 import subprocess
@@ -174,3 +175,30 @@ def safe_text(value: object, limit: int = 512) -> str:
         ch for ch in text if ord(ch) >= 32 and not 127 <= ord(ch) <= 159
     )
     return cleaned[:limit]
+
+
+def write_private_atomic(path, data: bytes, mode: int = 0o600) -> None:
+    """Write ``data`` to ``path`` via a unique O_EXCL temp + fsync + rename.
+
+    A fixed ``<name>.tmp`` can be pre-created or raced by another process.
+    """
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=target.name + ".", suffix=".tmp", dir=target.parent
+    )
+    tmp = Path(tmp_name)
+    try:
+        os.fchmod(fd, mode)
+        os.write(fd, data)
+        os.fsync(fd)
+        os.close(fd)
+        fd = -1
+        os.replace(tmp, target)
+    finally:
+        if fd >= 0:
+            os.close(fd)
+        try:
+            tmp.unlink()
+        except OSError:
+            pass

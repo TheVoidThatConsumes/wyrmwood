@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import ike_peers
+from .util import write_private_atomic
 
 PROFILE_SCHEMA_VERSION = 1
 DEFAULT_TTL_SECONDS = 24 * 3600
@@ -71,11 +72,10 @@ class ProfileStore:
 
     def _save(self, data: dict) -> None:
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        tmp = self.metadata.with_name(self.metadata.name + ".tmp")
-        tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, self.metadata)
-        os.chmod(self.metadata, 0o600)
+        write_private_atomic(
+            self.metadata,
+            (json.dumps(data, indent=2) + "\n").encode("utf-8"),
+        )
 
     def artifact_path(self, profile_id: str) -> Path:
         """Local 0600 artifact path for an issued profile."""

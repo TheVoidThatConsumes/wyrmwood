@@ -15,18 +15,21 @@ import ssl
 import stat
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from .config import Config
+from .util import write_private_atomic
 
 LOG = logging.getLogger("wyrm.fleet")
 MAX_RESPONSE = 1 << 20
+_MAX_CLOCK_SKEW = timedelta(minutes=5)
+_LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
 
 
 class FleetError(ValueError):
@@ -130,9 +133,15 @@ def verify_envelope(config: Config, envelope: dict) -> dict:
     revision = hashlib.sha256(_canonical(envelope["config"])).hexdigest()
     if envelope["revision"] != revision:
         raise FleetError("fleet envelope revision does not match config")
+    issued = _parse_ts(envelope["issued_at"])
     expires = _parse_ts(envelope["expires_at"])
-    if expires <= _now():
+    now = _now()
+    if issued > now + _MAX_CLOCK_SKEW:
+        raise FleetError("fleet envelope issued_at is in the future")
+    if expires <= now:
         raise FleetError("fleet envelope expired")
+    if expires <= issued:
+        raise FleetError("fleet envelope expires_at must follow issued_at")
     message = _canonical(
         {
             "sensor_id": envelope["sensor_id"],
@@ -168,7 +177,18 @@ def _ssl_context(config: Config) -> ssl.SSLContext | None:
     return context
 
 
+def _require_secure_manager_url(config: Config) -> None:
+    """The bearer token must never cross non-loopback plain HTTP."""
+    parsed = urlparse(str(config.fleet.manager_url or ""))
+    if parsed.scheme == "http" and (parsed.hostname or "").lower() not in _LOOPBACK_HOSTS:
+        raise FleetError(
+            "fleet.manager_url must use https (or loopback http): it carries "
+            "a bearer token"
+        )
+
+
 def fetch_signed_config(config: Config, *, opener=urlopen) -> dict:
+    _require_secure_manager_url(config)
     request = Request(
         _url(config),
         headers={
@@ -205,12 +225,9 @@ def status_path(config: Config) -> Path:
 
 
 def _atomic_write(path: Path, payload: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
-    os.chmod(path, 0o600)
+    write_private_atomic(
+        path, (json.dumps(payload, indent=2) + "\n").encode("utf-8")
+    )
 
 
 def read_cache(config: Config) -> dict | None:
@@ -277,6 +294,19 @@ class FleetAgent:
             }
             try:
                 envelope = fetch_signed_config(self.config)
+                cached = read_cache(self.config) or {}
+                if cached.get("issued_at"):
+                    cached_at = _parse_ts(cached["issued_at"])
+                    new_at = _parse_ts(envelope["issued_at"])
+                    if new_at < cached_at:
+                        raise FleetError("fleet envelope rollback rejected")
+                    if (
+                        new_at == cached_at
+                        and envelope["revision"] != cached.get("revision")
+                    ):
+                        raise FleetError(
+                            "fleet envelope revision changed without a newer issued_at"
+                        )
                 _atomic_write(
                     cache_path(self.config),
                     {**envelope, "verified_at": _iso(_now())},
