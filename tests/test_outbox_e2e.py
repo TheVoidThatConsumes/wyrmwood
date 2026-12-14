@@ -251,3 +251,28 @@ def test_run_once_without_ocelli_url_does_not_crash(tmp_path):
         assert outbox.run_once(cfg, force=True) is None
     finally:
         outbox.close()
+
+
+def test_run_once_survives_storage_full(tmp_path, monkeypatch):
+    import sqlite3
+
+    from wyrm.config import Config
+    from wyrm.outbox import Outbox
+
+    cfg = Config(
+        state_dir=str(tmp_path / "state"),
+        spool_dir=str(tmp_path / "spool"),
+        alert_file=str(tmp_path / "alerts.jsonl"),
+    )
+    cfg.outputs.ocelli_url = "http://127.0.0.1:9"
+    outbox = Outbox.from_config(cfg)
+    try:
+        def full(force=False):
+            raise sqlite3.OperationalError("database or disk is full")
+
+        monkeypatch.setattr(outbox, "claim_due", full)
+        result = outbox.run_once(cfg, force=True)
+        assert result["status"] == "retry"
+        assert "disk is full" in result["error"]
+    finally:
+        outbox.close()

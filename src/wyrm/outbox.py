@@ -503,6 +503,15 @@ class Outbox:
             # No sink configured: leave queued rows pending rather than
             # crashing the worker on a None URL.
             return None
+        try:
+            return self._deliver_once(config, force=force)
+        except sqlite3.OperationalError as exc:
+            # Disk full / I/O error: keep the worker alive and retry later.
+            # Any leased row returns to pending when its lease expires.
+            LOG.error("outbox storage unavailable: %s", exc)
+            return {"status": "retry", "error": f"outbox storage: {exc}"}
+
+    def _deliver_once(self, config: Config, *, force: bool = False) -> dict | None:
         row = self.claim_due(force=force)
         if row is None:
             return None
