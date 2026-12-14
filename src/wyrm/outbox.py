@@ -499,6 +499,10 @@ class Outbox:
             )
 
     def run_once(self, config: Config, *, force: bool = False) -> dict | None:
+        if not config.outputs.ocelli_url:
+            # No sink configured: leave queued rows pending rather than
+            # crashing the worker on a None URL.
+            return None
         row = self.claim_due(force=force)
         if row is None:
             return None

@@ -234,3 +234,20 @@ def test_permanent_reject_goes_dead_and_auth_goes_blocked(tmp_path):
             outbox.close()
     finally:
         fake.stop()
+
+
+def test_run_once_without_ocelli_url_does_not_crash(tmp_path):
+    from wyrm.config import Config
+    from wyrm.outbox import Outbox
+
+    cfg = Config(
+        state_dir=str(tmp_path / "state"),
+        spool_dir=str(tmp_path / "spool"),
+        alert_file=str(tmp_path / "alerts.jsonl"),
+    )
+    cfg.outputs.ocelli_url = None
+    outbox = Outbox.from_config(cfg)
+    try:
+        assert outbox.run_once(cfg, force=True) is None
+    finally:
+        outbox.close()
