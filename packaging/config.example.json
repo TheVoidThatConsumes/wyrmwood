@@ -120,6 +120,19 @@
     "webhook_timeout": 5.0,
     "webhook_url": null
   },
+  "response": {
+    "alert_types": [
+      "DEAUTH_FLOOD",
+      "EVIL_TWIN",
+      "ROGUE_AP"
+    ],
+    "allowlist": [],
+    "block_seconds": 3600,
+    "dry_run": true,
+    "enabled": false,
+    "max_actions_per_minute": 3,
+    "min_severity": "high"
+  },
   "retention": {
     "alert_days": 30,
     "dead_letter_days": 90,

@@ -183,6 +183,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true")
 
     p = sub.add_parser(
+        "respond",
+        help="opt-in active response with dry-run, allowlist and rate limits",
+    )
+    _add_config(p)
+    p.add_argument("--pcap", default=None)
+    p.add_argument("--since", default=None)
+    p.add_argument("--limit", type=int, default=None)
+    p.add_argument("--apply", action="store_true", help="actually install blocks")
+    p.add_argument("--json", action="store_true")
+
+    p = sub.add_parser(
         "audit",
         help="emit Gossamer Suite finding envelopes (scan, pcap or recent alerts)",
     )
@@ -894,6 +905,47 @@ def cmd_audit(args) -> int:
         for warning in warnings:
             print(f"warning: {warning}")
     return 0 if audit_mod.gate_passed(report) else 1
+
+
+def cmd_respond(args) -> int:
+    from .respond import respond
+
+    config = _load(args)
+    if args.apply and not config.response.enabled:
+        print(
+            "wyrm: --apply requires response.enabled=true in the config",
+            file=sys.stderr,
+        )
+        return 2
+    if args.pcap:
+        alerts = process_pcap(
+            args.pcap,
+            config.detection,
+            default_channel=config.channel,
+            state_dir=config.state_dir,
+        )
+    elif args.since:
+        from .alerts import load_alerts
+
+        alerts = load_alerts(config.alert_file, since=args.since, limit=args.limit)
+    else:
+        from .scan import scan_once
+
+        alerts = scan_once(config, interface=config.interface).alerts
+    entries = [
+        respond(alert, config, apply_override=args.apply) for alert in alerts
+    ]
+    if args.json:
+        print(json.dumps(entries, indent=2, sort_keys=True))
+    else:
+        for entry in entries:
+            print(
+                f"{entry['result']:<8} {entry['alert_type'] or '-':<18} "
+                f"{entry['target'] or '-':<18} {entry['reason']}"
+            )
+        if not entries:
+            print("no alerts")
+    return 1 if any(entry["result"] == "error" for entry in entries) else 0
 
 
 def cmd_alerts(args) -> int:
@@ -2988,6 +3040,8 @@ def dispatch(args) -> int:
         return cmd_detect(args)
     if args.command == "audit":
         return cmd_audit(args)
+    if args.command == "respond":
+        return cmd_respond(args)
     if args.command == "alerts":
         return cmd_alerts(args)
     if args.command == "report":

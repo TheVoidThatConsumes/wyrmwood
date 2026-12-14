@@ -713,6 +713,32 @@ Service logs go to journald. The optional file log directory
 7 rotations, `0640 wyrm:wyrm`). Run `sudo wyrm retention` to apply the caps
 manually.
 
+## Active response (opt-in IPS slice)
+
+`wyrm respond` turns qualifying alerts into host blocks. It is **off and
+dry-run by default**, and it is not a wireless jammer: an nftables block only
+works where the traffic actually crosses this host (gateway, bridge or VPN
+concentrator). There is no over-the-air containment.
+
+```bash
+sudo wyrm respond --since 1h            # dry-run: decide and audit only
+sudo wyrm respond --since 1h --apply    # requires response.enabled=true
+```
+
+| Setting | Default | Meaning |
+|---|---:|---|
+| `response.enabled` | false | master switch; `--apply` refuses while false |
+| `response.dry_run` | true | decide and audit without touching nftables |
+| `response.min_severity` | high | lowest alert severity that may trigger |
+| `response.alert_types` | DEAUTH_FLOOD, EVIL_TWIN, ROGUE_AP | eligible detections |
+| `response.allowlist` | [] | MACs that are never blocked |
+| `response.max_actions_per_minute` | 3 | per-target rate limit |
+| `response.block_seconds` | 3600 | nftables element timeout |
+
+Every decision, including refusals, is appended to
+`/var/lib/wyrm/state/response-audit.jsonl` (0600); recent actions are kept in
+`response-state.json` (0600) so the rate limit survives restarts.
+
 ## Upgrade, rollback, and uninstall
 
 ```bash
@@ -1318,4 +1344,8 @@ control.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+Apache-2.0 for code and documentation. See [LICENSE](LICENSE) and
+[NOTICE](NOTICE). Releases published before the change remain MIT.
+
+“Wyrmwood” and the logo are trademarks; [TRADEMARK.md](TRADEMARK.md) explains
+what forks may and may not call themselves.

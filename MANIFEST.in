@@ -1,6 +1,8 @@
 include README.md
 include SUPPORT.md
 include SECURITY.md
+include TRADEMARK.md
+include NOTICE
 include LICENSE
 include pyproject.toml
 include Dockerfile

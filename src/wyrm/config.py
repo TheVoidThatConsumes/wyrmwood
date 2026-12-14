@@ -426,6 +426,21 @@ class FleetConfig:
 
 
 @dataclass
+class ResponseConfig:
+    """Opt-in active response. Never automatic: disabled and dry-run by default."""
+
+    enabled: bool = False
+    dry_run: bool = True
+    min_severity: str = "high"
+    block_seconds: int = 3600
+    max_actions_per_minute: int = 3
+    allowlist: list[str] = field(default_factory=list)
+    alert_types: list[str] = field(
+        default_factory=lambda: ["DEAUTH_FLOOD", "EVIL_TWIN", "ROGUE_AP"]
+    )
+
+
+@dataclass
 class Config:
     schema_version: int = CONFIG_SCHEMA_VERSION
     interface: str = "wlan1"
@@ -446,6 +461,7 @@ class Config:
     mirror: MirrorConfig = field(default_factory=MirrorConfig)
     control: ControlConfig = field(default_factory=ControlConfig)
     fleet: FleetConfig = field(default_factory=FleetConfig)
+    response: ResponseConfig = field(default_factory=ResponseConfig)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Config":
@@ -473,6 +489,7 @@ class Config:
             ("outputs", OutputConfig),
             ("control", ControlConfig),
             ("fleet", FleetConfig),
+            ("response", ResponseConfig),
         ):
             raw = data.get(section, {})
             if isinstance(raw, dict):
@@ -541,6 +558,7 @@ class Config:
                 "mirror",
                 "control",
                 "fleet",
+                "response",
             }
         }
         hp_data = data.get("honeypot", {})
@@ -599,6 +617,9 @@ class Config:
             mirror=MirrorConfig(**_known(MirrorConfig, data.get("mirror", {}))),
             control=ControlConfig(**_known(ControlConfig, data.get("control", {}))),
             fleet=FleetConfig(**_known(FleetConfig, data.get("fleet", {}))),
+            response=ResponseConfig(
+                **_known(ResponseConfig, data.get("response", {}))
+            ),
         )
 
     def validate(self) -> None:
@@ -1486,6 +1507,33 @@ class Config:
                 "fleet.public_key or fleet.public_key_file is required when "
                 "fleet.enabled=true",
             )
+
+        resp = self.response
+        check(isinstance(resp.enabled, bool), "response.enabled must be boolean")
+        check(isinstance(resp.dry_run, bool), "response.dry_run must be boolean")
+        check(
+            resp.min_severity in {"info", "low", "medium", "high", "critical"},
+            "response.min_severity must be info, low, medium, high or critical",
+        )
+        check(
+            _is_int(resp.block_seconds) and 1 <= resp.block_seconds <= 7 * 86400,
+            "response.block_seconds must be 1..604800",
+        )
+        check(
+            _is_int(resp.max_actions_per_minute)
+            and 1 <= resp.max_actions_per_minute <= 600,
+            "response.max_actions_per_minute must be 1..600",
+        )
+        check(
+            isinstance(resp.allowlist, list)
+            and all(isinstance(item, str) and item for item in resp.allowlist),
+            "response.allowlist must be a list of non-empty strings",
+        )
+        check(
+            isinstance(resp.alert_types, list)
+            and all(isinstance(item, str) and item for item in resp.alert_types),
+            "response.alert_types must be a list of non-empty strings",
+        )
 
         if errors:
             raise ValueError("invalid config: " + "; ".join(errors))

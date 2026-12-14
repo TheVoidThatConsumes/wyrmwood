@@ -219,7 +219,7 @@ def test_spdx_sbom_has_project_and_locked_packages(tmp_path):
     packages = {canonical(package["name"]): package for package in document["packages"]}
     project = packages["wyrmwood"]
     assert project["versionInfo"] == pyproject_version()
-    assert project["licenseDeclared"] == "MIT"
+    assert project["licenseDeclared"] == "Apache-2.0"
     assert project["primaryPackagePurpose"] == "APPLICATION"
     assert project["externalRefs"][0]["referenceLocator"].startswith("pkg:pypi/wyrmwood@")
 
@@ -253,7 +253,7 @@ def test_cyclonedx_sbom_has_project_and_components(tmp_path):
     assert component["name"] == "wyrmwood"
     assert component["version"] == pyproject_version()
     assert component["purl"] == f"pkg:pypi/wyrmwood@{pyproject_version()}"
-    assert component["licenses"] == [{"license": {"name": "MIT"}}]
+    assert component["licenses"] == [{"license": {"name": "Apache-2.0"}}]
 
     names = {canonical(item["name"]): item for item in document["components"]}
     locked = {

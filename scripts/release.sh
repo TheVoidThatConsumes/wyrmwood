@@ -133,7 +133,7 @@ OUT="$DIST/wyrmwood-$VERSION.tar.gz"
 
 STAGE="$(mktemp -d /tmp/wyrm-release.XXXXXX)"
 git -C "$SRC_REPO" archive --format=tar "$REF" \
-  -- pyproject.toml README.md LICENSE SUPPORT.md SECURITY.md MANIFEST.in \
+  -- pyproject.toml README.md LICENSE NOTICE SUPPORT.md SECURITY.md TRADEMARK.md MANIFEST.in \
   requirements.lock packaging ':(exclude)packaging/deb' src | tar -x -C "$STAGE"
 if [ -d "$DIST/wheelhouse" ]; then
   cp -a "$DIST/wheelhouse" "$STAGE/wheelhouse"
