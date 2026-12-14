@@ -1293,6 +1293,11 @@ control.
 - `FINGERPRINT_CHANGE` uses a bounded set of stable IE fingerprints; volatile
   vendor/HT elements are excluded by default.
 - The live test requires `aireplay-ng` and root.
+- **Not live-validated in 0.3.0:** dual-band/5 GHz capture, cross-radio dedupe
+  on real radios, split-LAN/roaming, and the macOS backend. The reference
+  sensor has a single 2.4 GHz adapter, one LAN and no Mac; these paths are
+  covered by unit tests, emulation or macOS CI only. 0.3.0 is claimed for
+  Linux same-LAN operation with a validated 2.4 GHz adapter.
 - No built-in web UI; use EveBox, Ocelli/Gossamer Web, or the Markdown/CSV report.
   The container image is for the parser/capture, not a browser dashboard.
   Ocelli/Gossamer Web is the confirmed reference UI (see Integrations); Wyrmwood

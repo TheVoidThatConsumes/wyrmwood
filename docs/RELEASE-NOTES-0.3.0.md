@@ -1,8 +1,7 @@
 # Wyrmwood 0.3.0 release notes (draft)
 
-Status: **draft — the 0.3.0 gate is open.** Do not publish or claim completion
-until the deployment drills and hardware validations in
-`docs/EVIDENCE-0.3.0.md` are signed off.
+Status: **0.3.0 for Linux same-LAN operation** with a validated 2.4 GHz
+adapter. The scope and evidence are in `docs/EVIDENCE-0.3.0.md`.
 
 ## Highlights
 
@@ -36,6 +35,8 @@ until the deployment drills and hardware validations in
   `vpn.android_endpoint`.
 - Single-channel capture; channel hopping is opt-in.
 - Offline wheelhouses are interpreter/architecture-specific.
+- Not live-validated: dual-band/5 GHz capture, cross-radio dedupe on real
+  radios, split-LAN/roaming, and the macOS backend.
 
 ## Upgrade
 
