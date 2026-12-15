@@ -17,7 +17,7 @@ from __future__ import annotations
 import struct
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Iterator
+from typing import Any, BinaryIO, Iterable, Iterator
 
 MAX_RECORD = 64 * 1024 * 1024
 MAX_IE_COUNT = 512
@@ -166,7 +166,7 @@ def _align(value: int, alignment: int) -> int:
 
 
 def _signed32(value: int) -> int:
-    return struct.unpack("<i", struct.pack("<I", value & 0xFFFFFFFF))[0]
+    return int(struct.unpack("<i", struct.pack("<I", value & 0xFFFFFFFF))[0])
 
 
 def freq_to_channel(freq: int | None) -> int | None:
@@ -419,7 +419,7 @@ def rsn_mfpc(frame: Frame) -> bool | None:
     if not values:
         return None
     try:
-        return parse_rsn(values[0])["mfpc"]
+        return bool(parse_rsn(values[0])["mfpc"])
     except WirelessError:
         return None
 
@@ -454,7 +454,7 @@ def fingerprint(frame: Frame, full_ie_ids: Iterable[int] = ()) -> str:
     return f"v2:{digest.hexdigest()}"
 
 
-def parse_rsn(value: memoryview | bytes) -> dict:
+def parse_rsn(value: memoryview | bytes) -> dict[str, Any]:
     """Decode an RSN element; raises WirelessError when it is malformed."""
     info = bytes(value)
     if len(info) < 2:
@@ -495,7 +495,7 @@ def parse_rsn(value: memoryview | bytes) -> dict:
     }
 
 
-def parse_wps(value: memoryview | bytes) -> dict | None:
+def parse_wps(value: memoryview | bytes) -> dict[str, Any] | None:
     """Decode a WPS vendor element (00:50:f2 type 04), or None if not WPS."""
     info = bytes(value)
     if len(info) < 4 or info[:4] != b"\x00\x50\xf2\x04":
@@ -551,7 +551,7 @@ _PCAPNG_BOM = {
 }
 
 
-def _iter_pcap(handle, magic: bytes) -> Iterator[tuple[float, int, memoryview]]:
+def _iter_pcap(handle: BinaryIO, magic: bytes) -> Iterator[tuple[float, int, memoryview]]:
     endian, nano = _PCAP_MAGIC[magic]
     header = handle.read(20)
     if len(header) < 20:
@@ -588,7 +588,7 @@ def _pcapng_options(body: bytes, endian: str, start: int) -> Iterator[tuple[int,
         pos += (length + 3) & ~3
 
 
-def _iter_pcapng(handle) -> Iterator[tuple[float, int, memoryview]]:
+def _iter_pcapng(handle: BinaryIO) -> Iterator[tuple[float, int, memoryview]]:
     endian = "<"
     interfaces: list[tuple[int, int, int]] = []  # (linktype, units/s, ts offset)
     seen_section = False

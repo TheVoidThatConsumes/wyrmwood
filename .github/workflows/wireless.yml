@@ -57,6 +57,10 @@ jobs:
       - name: Stdlib-only import (no site-packages)
         run: |
           python -S -c "import sys; sys.path.insert(0, 'src'); import wyrm.wireless"
+      - name: Type check (strict)
+        run: |
+          pip install mypy==2.4.1
+          mypy --strict src/wyrm/wireless.py
       - name: Parser tests
         run: |
           pytest -q \
