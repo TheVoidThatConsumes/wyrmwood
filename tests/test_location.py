@@ -3,13 +3,8 @@ from __future__ import annotations
 import json
 
 from wyrm.config import Config
-from wyrm.location import (
-    export_location,
-    rssi_to_distance,
-    sensors_from_config,
-    solve_locations,
-)
-from wyrm.devices import DeviceStore
+from wyrm_ids.location import export_location, rssi_to_distance, sensors_from_config, solve_locations
+from wyrm_ids.devices import DeviceStore
 
 
 def test_rssi_to_distance():
@@ -141,7 +136,7 @@ def _fake_gpsd(fix: dict | None, port: int):
 
 
 def test_query_gpsd_returns_fix():
-    from wyrm.location import query_gpsd
+    from wyrm_ids.location import query_gpsd
 
     free = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     free.bind(("127.0.0.1", 0))
@@ -158,7 +153,7 @@ def test_query_gpsd_returns_fix():
 
 
 def test_query_gpsd_unreachable():
-    from wyrm.location import query_gpsd
+    from wyrm_ids.location import query_gpsd
 
     result = query_gpsd(host="127.0.0.1", port=1, timeout=1)
     assert result["class"] is None

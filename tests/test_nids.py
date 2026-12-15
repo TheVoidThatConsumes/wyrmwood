@@ -8,10 +8,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from wyrm.cli import cmd_nids
+from wyrm_ids.cli import cmd_nids
 from wyrm.config import Config, NidsConfig
 from wyrm.contracts import nids_event, nsm_event
-from wyrm.nids import nids_enabled_paths, nids_status, run_nids
+from wyrm_ids.nids import nids_enabled_paths, nids_status, run_nids
 
 
 def _write_jsonl(path: Path, rows: list[dict | str]) -> None:

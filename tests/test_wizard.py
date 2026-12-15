@@ -374,7 +374,7 @@ def test_installed_host_fallback_enables_wyrmd(tmp_path, monkeypatch):
 
 
 def test_cli_install_dry_run_dispatches(tmp_path, capsys):
-    from wyrm.cli import main
+    from wyrm_ids.cli import main
 
     path = tmp_path / "config.json"
     rc = main(

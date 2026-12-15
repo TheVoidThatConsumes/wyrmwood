@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from wyrm.cli import build_parser, cmd_config, cmd_replay
+from wyrm_ids.cli import build_parser, cmd_config, cmd_replay
 from wyrm.config import Config
 
 
@@ -69,7 +69,7 @@ def test_replay_writes_alerts(tmp_path):
 
 
 def test_health_subcommands_accept_config_flag():
-    from wyrm.cli import build_parser
+    from wyrm_ids.cli import build_parser
 
     parser = build_parser()
     args = parser.parse_args(
@@ -88,7 +88,7 @@ def test_health_subcommands_accept_config_flag():
 def test_mirror_enable_disable(tmp_path):
     from types import SimpleNamespace
 
-    from wyrm.cli import cmd_mirror
+    from wyrm_ids.cli import cmd_mirror
 
     path = tmp_path / "config.json"
     Config().save(path)
@@ -109,7 +109,7 @@ def test_mirror_enable_disable(tmp_path):
 def test_vpn_enable_l7_and_disable(tmp_path):
     from types import SimpleNamespace
 
-    from wyrm.cli import cmd_vpn
+    from wyrm_ids.cli import cmd_vpn
 
     path = tmp_path / "config.json"
     Config().save(path)
@@ -133,9 +133,9 @@ def test_vpn_up_is_one_command(tmp_path, monkeypatch):
     import subprocess
     from types import SimpleNamespace
 
-    from wyrm import cli as cli_module
-    from wyrm import vpn as vpn_module
-    from wyrm.cli import cmd_vpn
+    from wyrm_ids import cli as cli_module
+    from wyrm_vpn import vpn as vpn_module
+    from wyrm_ids.cli import cmd_vpn
 
     path = tmp_path / "config.json"
     Config().save(path)
@@ -145,7 +145,7 @@ def test_vpn_up_is_one_command(tmp_path, monkeypatch):
             self.config = config
 
         def add_peer(self, name, public_key=None):
-            from wyrm.vpn import Peer
+            from wyrm_vpn.vpn import Peer
 
             return (
                 Peer(
@@ -193,8 +193,8 @@ def test_vpn_enable_ikev2_one_shot(tmp_path, monkeypatch):
     import subprocess
     from types import SimpleNamespace
 
-    from wyrm import cli as cli_module
-    from wyrm.cli import cmd_vpn
+    from wyrm_ids import cli as cli_module
+    from wyrm_ids.cli import cmd_vpn
 
     path = tmp_path / "config.json"
     cfg0 = Config()
@@ -276,8 +276,8 @@ def _ikev2_seed_config(tmp_path):
 
 
 def test_vpn_enable_ikev2_pq_proposal_is_opt_in(tmp_path, monkeypatch, capsys):
-    from wyrm import cli as cli_module
-    from wyrm.cli import cmd_vpn
+    from wyrm_ids import cli as cli_module
+    from wyrm_ids.cli import cmd_vpn
 
     _ikev2_seed_config(tmp_path)
     monkeypatch.setattr(cli_module, "is_root", lambda: True)
@@ -294,8 +294,8 @@ def test_vpn_enable_ikev2_pq_proposal_is_opt_in(tmp_path, monkeypatch, capsys):
 
 
 def test_vpn_enable_ikev2_without_pq_keeps_default_proposals(tmp_path, monkeypatch):
-    from wyrm import cli as cli_module
-    from wyrm.cli import cmd_vpn
+    from wyrm_ids import cli as cli_module
+    from wyrm_ids.cli import cmd_vpn
 
     _ikev2_seed_config(tmp_path)
     monkeypatch.setattr(cli_module, "is_root", lambda: True)
@@ -308,7 +308,7 @@ def test_vpn_enable_ikev2_without_pq_keeps_default_proposals(tmp_path, monkeypat
 
 
 def test_vpn_enable_ikev2_pq_help_and_flag(capsys):
-    from wyrm.cli import build_parser
+    from wyrm_ids.cli import build_parser
 
     parser = build_parser()
     with pytest.raises(SystemExit):
@@ -326,8 +326,8 @@ def test_vpn_enable_ikev2_pq_help_and_flag(capsys):
 def test_vpn_apply_prints_strongswan_result(monkeypatch, tmp_path, capsys):
     from types import SimpleNamespace
 
-    from wyrm import vpn as vpn_module
-    from wyrm.cli import cmd_vpn
+    from wyrm_vpn import vpn as vpn_module
+    from wyrm_ids.cli import cmd_vpn
 
     path = tmp_path / "config.json"
     Config().save(path)
@@ -361,7 +361,7 @@ def test_vpn_apply_prints_strongswan_result(monkeypatch, tmp_path, capsys):
 
 
 def test_write_swanctl_tool_config(tmp_path):
-    from wyrm.cli import _write_swanctl_tool_config
+    from wyrm_ids.cli import _write_swanctl_tool_config
 
     target = tmp_path / "strongswan.d" / "swanctl.conf"
     _write_swanctl_tool_config(target)
@@ -420,7 +420,7 @@ def test_control_defaults_to_enable():
 
 
 def test_vpn_short_verbs_issue_the_expected_profile_kind():
-    from wyrm.cli import build_parser
+    from wyrm_ids.cli import build_parser
 
     parser = build_parser()
     args = parser.parse_args(["vpn", "android", "phone"])

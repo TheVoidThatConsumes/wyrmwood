@@ -10,14 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from wyrm.config import (
-    DEFAULT_ALERT_FILE,
-    DEFAULT_LOG_DIR,
-    DEFAULT_MIRROR_SPOOL_DIR,
-    DEFAULT_SPOOL_DIR,
-    DEFAULT_STATE_DIR,
-    Config,
-)
+from wyrm.config import DEFAULT_ALERT_FILE, DEFAULT_LOG_DIR, DEFAULT_MIRROR_SPOOL_DIR, DEFAULT_SPOOL_DIR, DEFAULT_STATE_DIR, Config
 
 WIREGUARD_PEERS = "/etc/wireguard/peers"
 SWANCTL_CONF = "/etc/swanctl/conf.d"

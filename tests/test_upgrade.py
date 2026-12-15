@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from wyrm.cli import main
+from wyrm_ids.cli import main
 from wyrm.config import CONFIG_SCHEMA_VERSION, Config
 from wyrm.upgrade import inspect_config, rollback_config, upgrade_config
 

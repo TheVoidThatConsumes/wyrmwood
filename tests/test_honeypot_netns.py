@@ -62,7 +62,7 @@ def test_netns_listener_is_absent_from_host(tmp_path):
         "import signal, sys\n"
         "from pathlib import Path\n"
         "from wyrm.config import Config\n"
-        "from wyrm.honeypot import HoneypotServer\n"
+        "from wyrm_pot.honeypot import HoneypotServer\n"
         "cfg = Config.load(sys.argv[1])\n"
         "ready = Path(sys.argv[2])\n"
         "server = HoneypotServer(cfg, event_sink=lambda event: None, "

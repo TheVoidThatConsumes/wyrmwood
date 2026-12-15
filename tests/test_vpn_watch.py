@@ -8,16 +8,12 @@ import time
 
 import pytest
 
-import wyrm.vpn as vpn_mod
-import wyrm.vpn_watch as watch_mod
-from wyrm.cli import main
+import wyrm_vpn.vpn as vpn_mod
+import wyrm_ids.vpn_watch as watch_mod
+from wyrm_ids.cli import main
 from wyrm.config import Config
-from wyrm.vpn import VPN_CONNECTED_WITHIN_SECONDS, WireGuardProvider, read_wg_peers
-from wyrm.vpn_watch import (
-    AUTH_FAILURE_LIMITATION,
-    HandshakeWatcher,
-    run_watch,
-)
+from wyrm_vpn.vpn import VPN_CONNECTED_WITHIN_SECONDS, WireGuardProvider, read_wg_peers
+from wyrm_ids.vpn_watch import AUTH_FAILURE_LIMITATION, HandshakeWatcher, run_watch
 
 
 def make_config(tmp_path) -> Config:

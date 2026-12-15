@@ -4,7 +4,7 @@ import json
 import os
 from datetime import datetime, timezone
 
-from wyrm import health
+from wyrm_ids import health
 from wyrm.config import Config
 
 
@@ -207,7 +207,7 @@ def test_collect_health_degrades_when_daemon_component_restarts(
 
 
 def test_vpn_suricata_state_unconfigured():
-    from wyrm.health import _vpn_suricata_state
+    from wyrm_ids.health import _vpn_suricata_state
 
     assert _vpn_suricata_state(Config()) == {"configured": False}
 
@@ -232,7 +232,7 @@ def _full_health():
 
 
 def test_build_health_events_wifi_only_by_default(monkeypatch, tmp_path):
-    import wyrm.health as health
+    import wyrm_ids.health as health
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.outputs.ocelli_host = "sensor-1"
@@ -251,7 +251,7 @@ def test_build_health_events_wifi_only_by_default(monkeypatch, tmp_path):
 
 
 def test_build_health_events_per_role_with_suffixes(monkeypatch, tmp_path):
-    import wyrm.health as health
+    import wyrm_ids.health as health
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.outputs.ocelli_host = "sensor-1"
@@ -274,7 +274,7 @@ def test_build_health_events_per_role_with_suffixes(monkeypatch, tmp_path):
 
 
 def test_mirror_role_stale_status(monkeypatch, tmp_path):
-    import wyrm.health as health
+    import wyrm_ids.health as health
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.outputs.ocelli_host = "sensor-1"
@@ -295,7 +295,7 @@ def test_mirror_role_stale_status(monkeypatch, tmp_path):
 
 
 def test_capture_loss_and_coverage_metrics(tmp_path):
-    from wyrm import health
+    from wyrm_ids import health
 
     cfg = Config(state_dir=str(tmp_path / "state"), spool_dir=str(tmp_path / "spool"))
     cfg.interface = "wlan1"
@@ -325,7 +325,7 @@ def test_capture_loss_and_coverage_metrics(tmp_path):
 
 
 def test_capture_coverage_uses_followed_uplink_channel(tmp_path):
-    from wyrm import health
+    from wyrm_ids import health
 
     cfg = Config(state_dir=str(tmp_path / "state"), spool_dir=str(tmp_path / "spool"))
     cfg.interface = "wlan1"
@@ -339,7 +339,7 @@ def test_capture_coverage_uses_followed_uplink_channel(tmp_path):
 
 
 def test_capture_stats_expose_per_radio_sla(tmp_path):
-    from wyrm import health
+    from wyrm_ids import health
 
     state = tmp_path / "state"
     state.mkdir()

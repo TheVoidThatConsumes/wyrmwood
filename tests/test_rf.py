@@ -9,7 +9,7 @@ from scapy.all import Dot11, Dot11Beacon
 
 from wyrm.config import Config, RFConfig
 from wyrm.contracts import RF_FORBIDDEN_FIELDS, rf_event
-from wyrm.rf import RFWindow, aggregate_pcap, evaluate_window, process_pcap
+from wyrm_ids.rf import RFWindow, aggregate_pcap, evaluate_window, process_pcap
 
 
 def _radiotap(channel: int, signal: int, noise: int) -> bytes:
@@ -265,8 +265,8 @@ def test_rf_config_is_disabled_by_default_and_validated():
 def test_watchdog_enqueues_rf_event_when_enabled(tmp_path):
     import sqlite3
 
-    from wyrm.outbox import Outbox
-    from wyrm.watchdog import process_once
+    from wyrm_ids.outbox import Outbox
+    from wyrm_ids.watchdog import process_once
 
     spool = tmp_path / "spool"
     spool.mkdir()

@@ -8,9 +8,9 @@ from urllib.error import HTTPError
 import pytest
 
 from wyrm.config import Config
-from wyrm.detector import Alert
-from wyrm.outbox import Outbox, _parse_retry_after
-from wyrm import outbox as outbox_module
+from wyrm_ids.detector import Alert
+from wyrm_ids.outbox import Outbox, _parse_retry_after
+from wyrm_ids import outbox as outbox_module
 
 
 def make_alert(count: int = 12, timestamp: str = "2026-12-02T14:00:00Z") -> Alert:

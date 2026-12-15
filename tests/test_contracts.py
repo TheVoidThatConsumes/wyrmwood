@@ -5,26 +5,8 @@ import json
 
 import pytest
 
-from wyrm.contracts import (
-    ENTITY_FIELDS,
-    HONEYPOT_OUTCOMES,
-    HONEYPOT_SEVERITY,
-    SOURCE_DEVICES,
-    SOURCE_HEALTH,
-    SOURCE_HONEYPOT,
-    SOURCE_IDS,
-    SOURCE_VPN,
-    VPN_EVENTS,
-    VPN_EVENT_SEVERITY,
-    alert_envelope,
-    device_event,
-    health_event,
-    honeypot_event,
-    public_key_fingerprint,
-    validate_honeypot_event,
-    vpn_event,
-)
-from wyrm.detector import Alert
+from wyrm.contracts import ENTITY_FIELDS, HONEYPOT_OUTCOMES, HONEYPOT_SEVERITY, SOURCE_DEVICES, SOURCE_HEALTH, SOURCE_HONEYPOT, SOURCE_IDS, SOURCE_VPN, VPN_EVENTS, VPN_EVENT_SEVERITY, alert_envelope, device_event, health_event, honeypot_event, public_key_fingerprint, validate_honeypot_event, vpn_event
+from wyrm_ids.detector import Alert
 
 
 def make_alert(count: int = 12) -> Alert:

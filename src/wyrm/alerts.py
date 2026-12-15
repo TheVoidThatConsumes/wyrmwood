@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import asdict, dataclass
 try:  # Windows has no fcntl; local JSONL is still append-only.
     import fcntl
 except ImportError:  # pragma: no cover - exercised on Windows CI
@@ -10,11 +11,44 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable, Iterator
 
-from .contracts import SOURCE_ALIASES
-from .detector import Alert
+from .contracts import SCHEMA_VERSION, SOURCE_ALIASES, SOURCE_IDS, alert_identity, stable_id
 from .util import parse_duration
 
 SEVERITY_ORDER = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
+
+
+@dataclass
+class Alert:
+    timestamp: str
+    type: str
+    severity: str
+    src_mac: str | None
+    dst_mac: str | None
+    bssid: str | None
+    ssid: str | None
+    channel: int | None
+    count: int
+    window_seconds: int
+    first_seen: str
+    last_seen: str
+    source: str = SOURCE_IDS
+    id: str = ""
+    protected: bool | None = None
+    evidence: str | None = None
+    frame_start: int | None = None
+    frame_end: int | None = None
+    schema_version: int = SCHEMA_VERSION
+    tool: str = "wyrm"
+    vendor: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.source:
+            self.source = SOURCE_IDS
+        if not self.id:
+            self.id = stable_id(self.source, "alert", alert_identity(self))
+
+    def to_dict(self) -> dict:
+        return asdict(self)
 
 
 def append_jsonl(rows: Iterable[dict], path: str | os.PathLike[str]) -> int:

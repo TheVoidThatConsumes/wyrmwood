@@ -7,9 +7,9 @@ from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 from wyrm.config import Config
-from wyrm.outbox import Outbox
-from wyrm.system import retention
-from wyrm.vpn_watch import prune_watch_state
+from wyrm_ids.outbox import Outbox
+from wyrm_ids.system import retention
+from wyrm_ids.vpn_watch import prune_watch_state
 
 
 def iso(days_ago: float) -> str:
@@ -171,7 +171,7 @@ def test_retention_includes_outbox_and_watcher(tmp_path):
 
 def test_retention_caps_mirror_capture_size(tmp_path):
     from wyrm.config import Config
-    from wyrm.system import retention
+    from wyrm_ids.system import retention
 
     mirror = tmp_path / "mirror"
     mirror.mkdir()
@@ -191,7 +191,7 @@ def test_retention_caps_mirror_capture_size(tmp_path):
 
 
 def test_retention_keeps_unparseable_alert_rows(tmp_path):
-    from wyrm.system import retention
+    from wyrm_ids.system import retention
 
     cfg = Config(
         state_dir=str(tmp_path / "state"),

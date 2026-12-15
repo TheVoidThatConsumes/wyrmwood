@@ -26,7 +26,7 @@ def _run(cmd: list[str], timeout: int = 30) -> subprocess.CompletedProcess:
 
 
 def _capabilities() -> dict:
-    proc = _run([sys.executable, "-m", "wyrm.cli", "capabilities", "--json"])
+    proc = _run([sys.executable, "-m", "wyrm_ids.cli", "capabilities", "--json"])
     if proc.returncode != 0:
         raise RuntimeError(proc.stderr.strip() or "capabilities failed")
     return json.loads(proc.stdout)
@@ -107,7 +107,7 @@ def main() -> int:
     test_ok = None
     if fixture.exists():
         test = _run(
-            [sys.executable, "-m", "wyrm.cli", "test", "--pcap", str(fixture)],
+            [sys.executable, "-m", "wyrm_ids.cli", "test", "--pcap", str(fixture)],
             timeout=60,
         )
         test_ok = test.returncode == 0 and "PASS" in (test.stdout + test.stderr)

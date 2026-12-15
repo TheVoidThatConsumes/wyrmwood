@@ -10,15 +10,7 @@ from pathlib import Path
 
 import yaml
 
-from wyrm.contracts import (
-    SOURCE_DEVICES,
-    SOURCE_HEALTH,
-    SOURCE_HONEYPOT,
-    SOURCE_IDS,
-    SOURCE_NIDS,
-    SOURCE_NSM,
-    SOURCE_VPN,
-)
+from wyrm.contracts import SOURCE_DEVICES, SOURCE_HEALTH, SOURCE_HONEYPOT, SOURCE_IDS, SOURCE_NIDS, SOURCE_NSM, SOURCE_VPN
 
 ROOT = Path(__file__).resolve().parents[1]
 PACK = ROOT / "packaging" / "sigma"

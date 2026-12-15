@@ -7,10 +7,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.request import urlopen
 
-from wyrm.cli import cmd_replay
+from wyrm_ids.cli import cmd_replay
 from wyrm.config import Config
-from wyrm.detector import Alert
-from wyrm.outbox import Outbox
+from wyrm_ids.detector import Alert
+from wyrm_ids.outbox import Outbox
 
 
 class FakeOcelli:
@@ -238,7 +238,7 @@ def test_permanent_reject_goes_dead_and_auth_goes_blocked(tmp_path):
 
 def test_run_once_without_ocelli_url_does_not_crash(tmp_path):
     from wyrm.config import Config
-    from wyrm.outbox import Outbox
+    from wyrm_ids.outbox import Outbox
 
     cfg = Config(
         state_dir=str(tmp_path / "state"),
@@ -257,7 +257,7 @@ def test_run_once_survives_storage_full(tmp_path, monkeypatch):
     import sqlite3
 
     from wyrm.config import Config
-    from wyrm.outbox import Outbox
+    from wyrm_ids.outbox import Outbox
 
     cfg = Config(
         state_dir=str(tmp_path / "state"),
@@ -282,7 +282,7 @@ def test_enqueue_rejects_events_without_identity_or_version(tmp_path):
     import pytest
 
     from wyrm.config import Config
-    from wyrm.outbox import Outbox
+    from wyrm_ids.outbox import Outbox
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.outputs.ocelli_url = "http://127.0.0.1:9"

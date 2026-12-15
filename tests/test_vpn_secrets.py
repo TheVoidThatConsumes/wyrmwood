@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-import wyrm.vpn as vpn
+import wyrm_vpn.vpn as vpn
 from wyrm.config import Config
-from wyrm.vpn import StrongSwanProvider
+from wyrm_vpn.vpn import StrongSwanProvider
 
 
 def _provider(tmp_path) -> tuple[Config, StrongSwanProvider]:

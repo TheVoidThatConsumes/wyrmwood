@@ -4,7 +4,7 @@ import json
 import stat
 
 from wyrm.config import Config
-from wyrm.devices import DeviceStore, device_store_path, prune_device_store
+from wyrm_ids.devices import DeviceStore, device_store_path, prune_device_store
 
 
 def test_device_store_merge_and_reload(tmp_path):
@@ -238,7 +238,7 @@ def test_pmf_and_kind_are_material_changes(tmp_path):
 
 
 def test_build_device_events_emits_changed_inventory(tmp_path):
-    from wyrm.devices import build_device_events
+    from wyrm_ids.devices import build_device_events
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.outputs.ocelli_host = "sensor-1"
@@ -267,7 +267,7 @@ def test_build_device_events_emits_changed_inventory(tmp_path):
 
 
 def test_build_device_events_skips_randomized_macs(tmp_path):
-    from wyrm.devices import build_device_events
+    from wyrm_ids.devices import build_device_events
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.outputs.ocelli_host = "sensor-1"

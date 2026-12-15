@@ -4,16 +4,8 @@ import pytest
 import stat
 
 from wyrm.config import Config
-import wyrm.system as system
-from wyrm.system import (
-    _parse_tcpdump_stats,
-    _record_capture_stats,
-    capture_cmd,
-    capture_interfaces,
-    expected_monitor_channel,
-    hop_plan_for,
-    uplink_interface,
-)
+import wyrm_ids.system as system
+from wyrm_ids.system import _parse_tcpdump_stats, _record_capture_stats, capture_cmd, capture_interfaces, expected_monitor_channel, hop_plan_for, uplink_interface
 
 
 def test_capture_interfaces_defaults_to_primary():
@@ -170,7 +162,7 @@ def test_mirror_capture_cmd():
     cfg = Config(interface="wlan1")
     cfg.mirror.enabled = True
     cfg.mirror.interface = "eth1"
-    from wyrm.system import mirror_capture_cmd
+    from wyrm_ids.system import mirror_capture_cmd
 
     cmd = mirror_capture_cmd(cfg)
     text = " ".join(cmd)
@@ -183,7 +175,7 @@ def test_mirror_capture_cmd():
 
 def test_mirror_status_disabled():
     cfg = Config()
-    from wyrm.system import mirror_status
+    from wyrm_ids.system import mirror_status
 
     data = mirror_status(cfg)
     assert data["enabled"] is False
@@ -205,7 +197,7 @@ def test_mirror_interface_must_not_be_radio_interface():
 
 
 def test_default_hop_plan_is_regulatory(monkeypatch):
-    from wyrm import system
+    from wyrm_ids import system
 
     monkeypatch.setattr(system, "_regulatory_country", lambda: "US")
     assert system.default_hop_channels() == [1, 6, 11]

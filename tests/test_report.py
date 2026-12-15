@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from wyrm.report import build_csv, build_markdown
+from wyrm_ids.report import build_csv, build_markdown
 
 ROWS = [
     {
@@ -47,7 +47,7 @@ def test_csv():
 
 
 def test_report_includes_attack_classification():
-    from wyrm.report import build_csv, build_markdown
+    from wyrm_ids.report import build_csv, build_markdown
 
     rows = [{"timestamp": "2026-12-14T00:00:00Z", "type": "DEAUTH_FLOOD", "severity": "high"}]
     markdown = build_markdown(rows)

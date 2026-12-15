@@ -5,7 +5,7 @@ import stat
 from types import SimpleNamespace
 
 from wyrm import pairing
-from wyrm.cli import cmd_control
+from wyrm_ids.cli import cmd_control
 from wyrm.config import Config
 
 
@@ -72,9 +72,9 @@ def test_free_loopback_port_prefers_6666(monkeypatch):
 def test_cmd_control_does_not_print_token(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(pairing, "_ocelli_process_owner", lambda: None)
     monkeypatch.setattr(pairing, "ocelli_running", lambda uid=None: True)
-    monkeypatch.setattr("wyrm.cli.is_root", lambda: True)
+    monkeypatch.setattr("wyrm_ids.cli.is_root", lambda: True)
     monkeypatch.setattr(
-        "wyrm.cli.subprocess.run",
+        "wyrm_ids.cli.subprocess.run",
         lambda *args, **kwargs: SimpleNamespace(returncode=0),
     )
     wyrm_path = tmp_path / "wyrm" / "config.json"

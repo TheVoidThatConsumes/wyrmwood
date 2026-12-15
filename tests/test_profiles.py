@@ -7,12 +7,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from wyrm import profiles
-from wyrm.profiles import (
-    ProfileError,
-    ProfileStore,
-    ikev2_psk_mobileconfig,
-)
+from wyrm_vpn import profiles
+from wyrm_vpn.profiles import ProfileError, ProfileStore, ikev2_psk_mobileconfig
 
 
 def test_issue_consume_is_one_time_and_secret_free(tmp_path):
@@ -106,7 +102,7 @@ def test_cli_profile_issue_does_not_print_secret(tmp_path, monkeypatch, capsys):
     import json
     from types import SimpleNamespace
 
-    from wyrm import cli as cli_module
+    from wyrm_ids import cli as cli_module
     from wyrm.config import Config
 
     path = tmp_path / "config.json"
@@ -116,7 +112,7 @@ def test_cli_profile_issue_does_not_print_secret(tmp_path, monkeypatch, capsys):
     cfg.save(path)
     monkeypatch.setattr(cli_module, "is_root", lambda: True)
     monkeypatch.setattr(
-        "wyrm.vpn.StrongSwanProvider._resolve_psk_secret",
+        "wyrm_vpn.vpn.StrongSwanProvider._resolve_psk_secret",
         lambda self: "TOP-SECRET-PSK",
     )
     rc = cli_module.cmd_vpn(
@@ -141,7 +137,7 @@ def test_cli_profile_issue_does_not_print_secret(tmp_path, monkeypatch, capsys):
 def test_cli_profile_issue_uses_auto_mdns_endpoint(tmp_path, monkeypatch, capsys):
     from types import SimpleNamespace
 
-    from wyrm import cli as cli_module
+    from wyrm_ids import cli as cli_module
     from wyrm.config import Config
 
     path = tmp_path / "config.json"
@@ -150,7 +146,7 @@ def test_cli_profile_issue_uses_auto_mdns_endpoint(tmp_path, monkeypatch, capsys
     cfg.save(path)
     monkeypatch.setattr(cli_module, "is_root", lambda: True)
     monkeypatch.setattr(
-        "wyrm.vpn.StrongSwanProvider._resolve_psk_secret",
+        "wyrm_vpn.vpn.StrongSwanProvider._resolve_psk_secret",
         lambda self: "TOP-SECRET-PSK",
     )
     rc = cli_module.cmd_vpn(
@@ -203,8 +199,8 @@ def _android_config(tmp_path):
 
 
 def test_android_psk_sheet_uses_lan_ip_and_profile_identity(tmp_path, monkeypatch):
-    from wyrm import ike_peers
-    from wyrm import vpn as vpn_mod
+    from wyrm_vpn import ike_peers
+    from wyrm_vpn import vpn as vpn_mod
 
     monkeypatch.setattr(vpn_mod, "lan_ip", lambda: "192.168.1.215")
     cfg = _android_config(tmp_path)
@@ -224,8 +220,8 @@ def test_android_psk_sheet_uses_lan_ip_and_profile_identity(tmp_path, monkeypatc
 def test_android_psk_reuses_existing_tablet_secret_without_rotation(
     tmp_path, monkeypatch
 ):
-    from wyrm import ike_peers
-    from wyrm import vpn as vpn_mod
+    from wyrm_vpn import ike_peers
+    from wyrm_vpn import vpn as vpn_mod
 
     monkeypatch.setattr(vpn_mod, "lan_ip", lambda: "192.168.1.215")
     cfg = _android_config(tmp_path)
@@ -246,7 +242,7 @@ def test_android_psk_reuses_existing_tablet_secret_without_rotation(
 
 
 def test_android_psk_requires_a_lan_address(tmp_path, monkeypatch):
-    from wyrm import vpn as vpn_mod
+    from wyrm_vpn import vpn as vpn_mod
 
     monkeypatch.setattr(vpn_mod, "lan_ip", lambda: None)
     cfg = _android_config(tmp_path)
@@ -255,14 +251,14 @@ def test_android_psk_requires_a_lan_address(tmp_path, monkeypatch):
 
 
 def test_android_psk_is_text_and_not_an_apple_profile():
-    from wyrm import control
+    from wyrm_ids import control
 
     assert control.CONTENT_TYPES["ikev2-psk-android"] == "text/plain; charset=utf-8"
     assert control.EXTENSIONS["ikev2-psk-android"] == ".txt"
 
 
 def test_android_psk_uses_configured_endpoint_override(tmp_path, monkeypatch):
-    from wyrm import vpn as vpn_mod
+    from wyrm_vpn import vpn as vpn_mod
 
     monkeypatch.setattr(vpn_mod, "lan_ip", lambda: "192.168.1.215")
     cfg = _android_config(tmp_path)
@@ -275,7 +271,7 @@ def test_android_psk_uses_configured_endpoint_override(tmp_path, monkeypatch):
 
 
 def test_android_psk_refuses_dot_local_endpoint(tmp_path, monkeypatch):
-    from wyrm import vpn as vpn_mod
+    from wyrm_vpn import vpn as vpn_mod
 
     monkeypatch.setattr(vpn_mod, "lan_ip", lambda: "192.168.1.215")
     cfg = _android_config(tmp_path)

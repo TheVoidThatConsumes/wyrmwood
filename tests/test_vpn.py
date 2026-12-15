@@ -11,16 +11,10 @@ import time
 
 import pytest
 
-import wyrm.vpn as vpn_mod
-from wyrm.cli import main
+import wyrm_vpn.vpn as vpn_mod
+from wyrm_ids.cli import main
 from wyrm.config import Config
-from wyrm.vpn import (
-    VpnError,
-    WireGuardPeerStore,
-    WireGuardProvider,
-    collect_vpn_health,
-    generate_keypair,
-)
+from wyrm_vpn.vpn import VpnError, WireGuardPeerStore, WireGuardProvider, collect_vpn_health, generate_keypair
 
 
 def make_config(tmp_path) -> Config:
@@ -165,7 +159,7 @@ def test_peer_psk_supplied_and_disabled(tmp_path):
 
 
 def test_psk_rendered_in_server_and_client_configs(tmp_path):
-    from wyrm.vpn import build_peer_conf
+    from wyrm_vpn.vpn import build_peer_conf
 
     cfg = make_config(tmp_path)
     provider = WireGuardProvider(cfg)
@@ -219,7 +213,7 @@ def test_cli_add_peer_never_prints_psk(tmp_path, capsys):
 
 
 def test_cli_add_peer_no_psk_omits_it(tmp_path, capsys):
-    from wyrm.vpn import build_peer_conf
+    from wyrm_vpn.vpn import build_peer_conf
 
     cfg = make_config(tmp_path)
     cfg.vpn.enabled = False
@@ -603,7 +597,7 @@ def test_lifecycle_events_are_queued_in_outbox(tmp_path, capsys):
 
 
 def test_add_peer_with_client_public_key(tmp_path):
-    from wyrm.vpn import WireGuardPeerStore
+    from wyrm_vpn.vpn import WireGuardPeerStore
 
     store = WireGuardPeerStore(str(tmp_path / "peers"), "10.8.0.1/24")
     valid_pub = "nRzcXE5HQbgTQgLId5+vmTopr0S/ETwhdbJjwpffVnY="
@@ -619,7 +613,7 @@ def test_add_peer_with_client_public_key(tmp_path):
 
 
 def test_add_peer_rejects_invalid_public_key(tmp_path):
-    from wyrm.vpn import VpnError, WireGuardPeerStore
+    from wyrm_vpn.vpn import VpnError, WireGuardPeerStore
 
     store = WireGuardPeerStore(str(tmp_path / "peers"), "10.8.0.1/24")
     with pytest.raises(VpnError, match="public_key"):
@@ -629,8 +623,8 @@ def test_add_peer_rejects_invalid_public_key(tmp_path):
 def test_build_peer_conf_and_lan_ip(monkeypatch, tmp_path):
     import subprocess
 
-    from wyrm import vpn as vpn_module
-    from wyrm.vpn import Peer, WireGuardPeerStore, build_peer_conf, lan_ip
+    from wyrm_vpn import vpn as vpn_module
+    from wyrm_vpn.vpn import Peer, WireGuardPeerStore, build_peer_conf, lan_ip
 
     monkeypatch.setattr(
         vpn_module.shutil, "which", lambda name: "/usr/bin/" + name
@@ -664,7 +658,7 @@ def test_build_peer_conf_and_lan_ip(monkeypatch, tmp_path):
 
 
 def test_build_peer_conf_none_for_client_key(monkeypatch, tmp_path):
-    from wyrm.vpn import WireGuardPeerStore, build_peer_conf
+    from wyrm_vpn.vpn import WireGuardPeerStore, build_peer_conf
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.vpn.peer_dir = str(tmp_path / "peers")
@@ -681,8 +675,8 @@ def test_build_peer_conf_none_for_client_key(monkeypatch, tmp_path):
 def test_apply_nat_sets_forwarding_and_masquerade(monkeypatch, tmp_path):
     import subprocess
 
-    from wyrm import vpn as vpn_module
-    from wyrm.vpn import apply_nat
+    from wyrm_vpn import vpn as vpn_module
+    from wyrm_vpn.vpn import apply_nat
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.vpn.nat = True
@@ -721,8 +715,8 @@ def test_apply_nat_sets_forwarding_and_masquerade(monkeypatch, tmp_path):
 def test_swanctl_errors_are_redacted(monkeypatch, tmp_path):
     import subprocess
 
-    from wyrm import vpn as vpn_module
-    from wyrm.vpn import StrongSwanProvider, VpnError
+    from wyrm_vpn import vpn as vpn_module
+    from wyrm_vpn.vpn import StrongSwanProvider, VpnError
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.vpn.provider = "strongswan"
@@ -752,7 +746,7 @@ def test_swanctl_errors_are_redacted(monkeypatch, tmp_path):
 def test_lan_cidr_reads_kernel_prefix(monkeypatch):
     import subprocess
 
-    from wyrm import vpn as vpn_module
+    from wyrm_vpn import vpn as vpn_module
 
     monkeypatch.setattr(vpn_module.shutil, "which", lambda name: "/usr/sbin/ip")
 
@@ -770,7 +764,7 @@ def test_lan_cidr_reads_kernel_prefix(monkeypatch):
 
 
 def test_apply_vpn_firewall_scopes_ikev2_to_lan(monkeypatch, tmp_path):
-    from wyrm import vpn as vpn_module
+    from wyrm_vpn import vpn as vpn_module
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.vpn.provider = "strongswan"
@@ -802,7 +796,7 @@ def test_apply_vpn_firewall_scopes_ikev2_to_lan(monkeypatch, tmp_path):
 
 
 def test_apply_vpn_firewall_public_endpoint_opens_and_cleans(monkeypatch, tmp_path):
-    from wyrm import vpn as vpn_module
+    from wyrm_vpn import vpn as vpn_module
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.vpn.provider = "strongswan"
@@ -858,7 +852,7 @@ def test_record_profile_stores_metadata_not_content_or_hash(tmp_path):
 
 
 def test_network_reconciler_reapplies_on_change(monkeypatch, tmp_path):
-    from wyrm import netwatch
+    from wyrm_vpn import netwatch
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.vpn.enabled = True
@@ -901,7 +895,7 @@ def test_vpn_endpoint_validation(tmp_path):
 
 
 def test_verify_vpn_live_wireguard_reports_peer_counts(monkeypatch, tmp_path):
-    from wyrm import vpn as vpn_mod
+    from wyrm_vpn import vpn as vpn_mod
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.vpn.enabled = True
@@ -932,7 +926,7 @@ def test_verify_vpn_live_wireguard_reports_peer_counts(monkeypatch, tmp_path):
 
 
 def test_verify_vpn_live_wireguard_down_is_not_green(monkeypatch, tmp_path):
-    from wyrm import vpn as vpn_mod
+    from wyrm_vpn import vpn as vpn_mod
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.vpn.enabled = True
@@ -945,7 +939,7 @@ def test_verify_vpn_live_wireguard_down_is_not_green(monkeypatch, tmp_path):
 
 
 def test_verify_vpn_live_strongswan_uses_live_sas(monkeypatch, tmp_path):
-    from wyrm import vpn as vpn_mod
+    from wyrm_vpn import vpn as vpn_mod
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.vpn.enabled = True
@@ -967,7 +961,7 @@ def test_verify_vpn_live_strongswan_uses_live_sas(monkeypatch, tmp_path):
 
 
 def test_verify_vpn_live_strongswan_no_sa_is_down(monkeypatch, tmp_path):
-    from wyrm import vpn as vpn_mod
+    from wyrm_vpn import vpn as vpn_mod
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.vpn.enabled = True
@@ -985,7 +979,7 @@ def test_verify_vpn_live_strongswan_no_sa_is_down(monkeypatch, tmp_path):
 
 
 def test_vpn_live_state_round_trip_and_staleness(tmp_path, monkeypatch):
-    from wyrm import vpn as vpn_mod
+    from wyrm_vpn import vpn as vpn_mod
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     payload = {
@@ -1008,7 +1002,7 @@ def test_vpn_live_state_round_trip_and_staleness(tmp_path, monkeypatch):
 
 
 def test_strongswan_psk_road_warrior_needs_no_global_secret(tmp_path):
-    from wyrm.vpn import StrongSwanProvider
+    from wyrm_vpn.vpn import StrongSwanProvider
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.vpn.enabled = True
@@ -1021,7 +1015,7 @@ def test_strongswan_psk_road_warrior_needs_no_global_secret(tmp_path):
 
 
 def test_strongswan_down_ignores_no_matching_sas(tmp_path, monkeypatch):
-    from wyrm.vpn import StrongSwanProvider
+    from wyrm_vpn.vpn import StrongSwanProvider
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.vpn.enabled = True
@@ -1047,7 +1041,7 @@ def test_strongswan_down_ignores_no_matching_sas(tmp_path, monkeypatch):
 
 
 def test_strongswan_down_surfaces_other_terminate_errors(tmp_path, monkeypatch):
-    from wyrm.vpn import StrongSwanProvider
+    from wyrm_vpn.vpn import StrongSwanProvider
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.vpn.enabled = True
@@ -1072,7 +1066,7 @@ def test_strongswan_down_surfaces_other_terminate_errors(tmp_path, monkeypatch):
 def test_wireguard_apply_passes_self_config_to_nat():
     import inspect
 
-    from wyrm.vpn import WireGuardProvider
+    from wyrm_vpn.vpn import WireGuardProvider
 
     source = inspect.getsource(WireGuardProvider.apply)
     assert "apply_nat(self.config)" in source

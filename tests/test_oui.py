@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from wyrm.oui import OuiResolver, mac_oui
+from wyrm_ids.oui import OuiResolver, mac_oui
 
 
 def test_mac_oui_extraction():
@@ -11,7 +11,7 @@ def test_mac_oui_extraction():
 
 
 def test_builtin_vendor_lookup(monkeypatch):
-    from wyrm import oui as oui_module
+    from wyrm_ids import oui as oui_module
     monkeypatch.setattr(oui_module, "DEFAULT_OUI_PATHS", ())
     resolver = OuiResolver()
     assert resolver.vendor_of("00:13:37:00:00:01") == "Hak5"
@@ -35,7 +35,7 @@ def test_file_overrides_builtin(tmp_path):
 
 
 def test_default_oui_path_discovery(tmp_path, monkeypatch):
-    from wyrm import oui as oui_module
+    from wyrm_ids import oui as oui_module
     path = tmp_path / "oui.txt"
     path.write_text("00-0C-E7   (hex)\t\tMediaTek Inc\n")
     monkeypatch.setattr(oui_module, "DEFAULT_OUI_PATHS", (str(path),))

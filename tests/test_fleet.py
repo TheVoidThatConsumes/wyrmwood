@@ -9,9 +9,9 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from wyrm import fleet
+from wyrm_ids import fleet
 from wyrm.config import Config
-from wyrm.fleet import FleetError
+from wyrm_ids.fleet import FleetError
 
 
 def _key():

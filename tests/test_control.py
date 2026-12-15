@@ -6,7 +6,7 @@ import urllib.request
 
 import pytest
 
-from wyrm import control
+from wyrm_ids import control
 from wyrm.config import Config
 
 
@@ -131,7 +131,7 @@ def test_control_config_requires_token_and_private_bind(tmp_path):
 
 
 def test_control_token_is_redacted_in_config_show():
-    from wyrm.cli import _redacted_config
+    from wyrm_ids.cli import _redacted_config
 
     data = {"control": {"token": "secret-control-token"}}
     assert _redacted_config(data)["control"]["token"] == "***"

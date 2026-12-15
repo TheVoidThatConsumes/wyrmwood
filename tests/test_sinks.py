@@ -7,9 +7,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 
 from wyrm.config import Config
-from wyrm.detector import Alert
-from wyrm.outbox import Outbox
-from wyrm.sinks import _post_json, emit, eve_event, ocelli_event
+from wyrm_ids.detector import Alert
+from wyrm_ids.outbox import Outbox
+from wyrm_ids.sinks import _post_json, emit, eve_event, ocelli_event
 
 
 def make_alert() -> Alert:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from wyrm import classification
+from wyrm_ids import classification
 
 
 def test_known_and_unknown_types():

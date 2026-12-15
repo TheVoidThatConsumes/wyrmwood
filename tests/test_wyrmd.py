@@ -10,14 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from wyrm.config import Config
-from wyrm.outbox import Outbox
-from wyrm.wyrmd import (
-    Component,
-    Supervisor,
-    component_states,
-    default_components,
-    health_argv,
-)
+from wyrm_ids.outbox import Outbox
+from wyrm_ids.wyrmd import Component, Supervisor, component_states, default_components, health_argv
 
 
 class FakeClock:
@@ -361,7 +355,7 @@ def test_wyrmd_scope_has_no_host_network_mutation():
 
 
 def test_status_command_reports_not_running(tmp_path, capsys):
-    from wyrm.wyrmd import main as wyrmd_main
+    from wyrm_ids.wyrmd import main as wyrmd_main
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     config_path = tmp_path / "config.json"
@@ -372,7 +366,7 @@ def test_status_command_reports_not_running(tmp_path, capsys):
 
 def test_default_components_include_mirror_when_enabled(tmp_path):
     from wyrm.config import Config
-    from wyrm.wyrmd import default_components
+    from wyrm_ids.wyrmd import default_components
 
     cfg = Config()
     names = [c.name for c in default_components(str(tmp_path / "c.json"), config=cfg)]
@@ -385,7 +379,7 @@ def test_default_components_include_mirror_when_enabled(tmp_path):
 
 
 def test_non_capture_spawn_drops_ambient_capabilities(monkeypatch):
-    from wyrm import wyrmd as wyrmd_module
+    from wyrm_ids import wyrmd as wyrmd_module
 
     monkeypatch.setattr(
         wyrmd_module.shutil, "which", lambda name: "/usr/bin/setpriv"

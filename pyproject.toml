@@ -19,7 +19,10 @@ test = ["pytest>=8", "PyYAML>=6.0", "scapy>=2.6.0", "hypothesis>=6"]
 
 [project.scripts]
 wyrm = "wyrm.cli:main"
-wyrmd = "wyrm.wyrmd:main"
+wyrmd = "wyrm_ids.wyrmd:main"
+
+[project.entry-points."wyrm.commands"]
+ids = "wyrm_ids.cli:register"
 
 [tool.setuptools]
 package-dir = { "" = "src" }

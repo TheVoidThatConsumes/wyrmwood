@@ -8,20 +8,15 @@ import subprocess
 
 import pytest
 
-import wyrm.health as health
-from wyrm.cli import main
+import wyrm_ids.health as health
+from wyrm_ids.cli import main
 from wyrm.config import Config
 from wyrm.contracts import strongswan_event
-from wyrm.doctor import _check_strongswan
-from wyrm.vpn import (
-    StrongSwanProvider,
-    VpnError,
-    collect_vpn_health,
-    get_provider,
-)
+from wyrm_ids.doctor import _check_strongswan
+from wyrm_vpn.vpn import StrongSwanProvider, VpnError, collect_vpn_health, get_provider
 
 
-import wyrm.vpn as _vpn_module
+import wyrm_vpn.vpn as _vpn_module
 
 _REAL_CHARON_READY = _vpn_module.StrongSwanProvider._charon_ready
 
@@ -29,14 +24,14 @@ _REAL_CHARON_READY = _vpn_module.StrongSwanProvider._charon_ready
 @pytest.fixture(autouse=True)
 def _charon_ok(monkeypatch):
     """Most tests exercise config rendering, not the daemon pre-check."""
-    from wyrm import vpn as vpn_module
+    from wyrm_vpn import vpn as vpn_module
 
     monkeypatch.setattr(
         vpn_module.StrongSwanProvider, "_charon_ready", lambda self: True
     )
 
 
-import wyrm.vpn as _vpn_module
+import wyrm_vpn.vpn as _vpn_module
 
 _REAL_CHARON_READY = _vpn_module.StrongSwanProvider._charon_ready
 
@@ -44,7 +39,7 @@ _REAL_CHARON_READY = _vpn_module.StrongSwanProvider._charon_ready
 @pytest.fixture(autouse=True)
 def _charon_ok(monkeypatch):
     """Most tests exercise config rendering, not the daemon pre-check."""
-    from wyrm import vpn as vpn_module
+    from wyrm_vpn import vpn as vpn_module
 
     monkeypatch.setattr(
         vpn_module.StrongSwanProvider, "_charon_ready", lambda self: True
@@ -198,13 +193,13 @@ def test_strongswan_apply_idempotent_and_down(tmp_path, monkeypatch):
         calls.append(cmd)
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
-    monkeypatch.setattr("wyrm.vpn.os.geteuid", lambda: 0)
+    monkeypatch.setattr("wyrm_vpn.vpn.os.geteuid", lambda: 0)
     monkeypatch.setattr("wyrm.config._allowed_secret_owner", lambda uid: True)
     monkeypatch.setattr(
-        "wyrm.vpn.shutil.which",
+        "wyrm_vpn.vpn.shutil.which",
         lambda name: "/fake/swanctl" if name == "swanctl" else None,
     )
-    monkeypatch.setattr("wyrm.vpn.subprocess.run", fake_run)
+    monkeypatch.setattr("wyrm_vpn.vpn.subprocess.run", fake_run)
 
     first = provider.apply()
     assert first["status"] == "applied"
@@ -235,13 +230,13 @@ def test_strongswan_apply_restores_on_failure(tmp_path, monkeypatch):
     def fake_run(cmd, **kwargs):
         return subprocess.CompletedProcess(cmd, 1, "swanctl failed", "")
 
-    monkeypatch.setattr("wyrm.vpn.os.geteuid", lambda: 0)
+    monkeypatch.setattr("wyrm_vpn.vpn.os.geteuid", lambda: 0)
     monkeypatch.setattr("wyrm.config._allowed_secret_owner", lambda uid: True)
     monkeypatch.setattr(
-        "wyrm.vpn.shutil.which",
+        "wyrm_vpn.vpn.shutil.which",
         lambda name: "/fake/swanctl" if name == "swanctl" else None,
     )
-    monkeypatch.setattr("wyrm.vpn.subprocess.run", fake_run)
+    monkeypatch.setattr("wyrm_vpn.vpn.subprocess.run", fake_run)
 
     with pytest.raises(VpnError, match="exit 1"):
         provider.apply()
@@ -254,9 +249,9 @@ def test_strongswan_apply_missing_tools_fails_closed(tmp_path, monkeypatch):
     cfg.vpn.strongswan.config_dir = str(tmp_path / "swanctl")
     (tmp_path / "swanctl").mkdir()
     provider = StrongSwanProvider(cfg)
-    monkeypatch.setattr("wyrm.vpn.os.geteuid", lambda: 0)
+    monkeypatch.setattr("wyrm_vpn.vpn.os.geteuid", lambda: 0)
     monkeypatch.setattr("wyrm.config._allowed_secret_owner", lambda uid: True)
-    monkeypatch.setattr("wyrm.vpn.shutil.which", lambda name: None)
+    monkeypatch.setattr("wyrm_vpn.vpn.shutil.which", lambda name: None)
     with pytest.raises(VpnError, match="not installed"):
         provider.apply()
     assert not (tmp_path / "swanctl" / "wyrm.conf").exists()
@@ -294,13 +289,13 @@ def test_strongswan_apply_does_not_pass_secrets_in_argv(tmp_path, monkeypatch):
         calls.append(cmd)
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
-    monkeypatch.setattr("wyrm.vpn.os.geteuid", lambda: 0)
+    monkeypatch.setattr("wyrm_vpn.vpn.os.geteuid", lambda: 0)
     monkeypatch.setattr("wyrm.config._allowed_secret_owner", lambda uid: True)
     monkeypatch.setattr(
-        "wyrm.vpn.shutil.which",
+        "wyrm_vpn.vpn.shutil.which",
         lambda name: "/fake/swanctl" if name == "swanctl" else None,
     )
-    monkeypatch.setattr("wyrm.vpn.subprocess.run", fake_run)
+    monkeypatch.setattr("wyrm_vpn.vpn.subprocess.run", fake_run)
 
     provider.apply()
     joined = " ".join(" ".join(cmd) for cmd in calls)
@@ -315,10 +310,10 @@ def test_strongswan_refuses_non_wyrm_config(tmp_path, monkeypatch):
     cfg.vpn.strongswan.config_dir = str(config_dir)
     (config_dir / "wyrm.conf").write_text("other config\n", encoding="utf-8")
     provider = StrongSwanProvider(cfg)
-    monkeypatch.setattr("wyrm.vpn.os.geteuid", lambda: 0)
+    monkeypatch.setattr("wyrm_vpn.vpn.os.geteuid", lambda: 0)
     monkeypatch.setattr("wyrm.config._allowed_secret_owner", lambda uid: True)
     monkeypatch.setattr(
-        "wyrm.vpn.shutil.which",
+        "wyrm_vpn.vpn.shutil.which",
         lambda name: "/fake/swanctl" if name == "swanctl" else None,
     )
     with pytest.raises(VpnError, match="non-Wyrm"):
@@ -366,10 +361,10 @@ def test_strongswan_health_and_doctor(tmp_path, monkeypatch):
     assert state["provider"] == "strongswan"
     assert state["state"] == "configured"
 
-    monkeypatch.setattr("wyrm.doctor._unit_enabled", lambda unit: "disabled")
-    monkeypatch.setattr("wyrm.doctor._service_state", lambda unit: ("FAIL", "inactive"))
+    monkeypatch.setattr("wyrm_ids.doctor._unit_enabled", lambda unit: "disabled")
+    monkeypatch.setattr("wyrm_ids.doctor._service_state", lambda unit: ("FAIL", "inactive"))
     monkeypatch.setattr(
-        "wyrm.doctor.which",
+        "wyrm_ids.doctor.which",
         lambda name: "/fake/swanctl" if name == "swanctl" else None,
     )
     checks = _check_strongswan(cfg)
@@ -424,7 +419,7 @@ def test_health_includes_provider_and_state(monkeypatch, tmp_path):
 
 
 def test_strongswan_peer_store_requires_client_key(tmp_path):
-    from wyrm.vpn import StrongSwanPeerStore, VpnError
+    from wyrm_vpn.vpn import StrongSwanPeerStore, VpnError
 
     store = StrongSwanPeerStore(str(tmp_path / "peers"), "10.8.0.1/24")
     with pytest.raises(VpnError, match="public-key"):
@@ -437,7 +432,7 @@ def test_strongswan_peer_store_requires_client_key(tmp_path):
 
 
 def test_strongswan_render_includes_peer_connections(tmp_path):
-    from wyrm.vpn import StrongSwanProvider
+    from wyrm_vpn.vpn import StrongSwanProvider
 
     cfg, _ = make_strongswan(tmp_path)
     cfg.vpn.peer_dir = str(tmp_path / "peers")
@@ -457,7 +452,7 @@ def test_strongswan_render_includes_peer_connections(tmp_path):
 
 
 def test_eap_road_warrior_render_and_secrets(tmp_path):
-    from wyrm.vpn import StrongSwanProvider
+    from wyrm_vpn.vpn import StrongSwanProvider
 
     cfg, _ = make_strongswan(tmp_path)
     cert = tmp_path / "server-cert.pem"
@@ -497,7 +492,7 @@ def test_eap_validation_requires_certificate_and_password(tmp_path):
 
 
 def test_psk_road_warrior_render_and_secrets(tmp_path):
-    from wyrm.vpn import StrongSwanProvider
+    from wyrm_vpn.vpn import StrongSwanProvider
 
     cfg, _ = make_strongswan(tmp_path)
     psk = tmp_path / "wyrm.psk"
@@ -539,8 +534,8 @@ def test_psk_road_warrior_validates_without_cert_or_ts(tmp_path):
 def test_charon_ready_false_when_daemon_down(monkeypatch, tmp_path):
     import subprocess
 
-    from wyrm import vpn as vpn_module
-    from wyrm.vpn import StrongSwanProvider
+    from wyrm_vpn import vpn as vpn_module
+    from wyrm_vpn.vpn import StrongSwanProvider
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.vpn.provider = "strongswan"
@@ -558,8 +553,8 @@ def test_charon_ready_false_when_daemon_down(monkeypatch, tmp_path):
 
 
 def test_charon_ready_true_when_socket_present(monkeypatch, tmp_path):
-    from wyrm import vpn as vpn_module
-    from wyrm.vpn import StrongSwanProvider
+    from wyrm_vpn import vpn as vpn_module
+    from wyrm_vpn.vpn import StrongSwanProvider
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.vpn.provider = "strongswan"
@@ -573,7 +568,7 @@ def test_charon_ready_true_when_socket_present(monkeypatch, tmp_path):
 
 
 def test_road_warrior_xfrmi_render(tmp_path):
-    from wyrm.vpn import StrongSwanProvider
+    from wyrm_vpn.vpn import StrongSwanProvider
 
     cfg, _ = make_strongswan(tmp_path)
     psk = tmp_path / "wyrm.psk"
@@ -594,7 +589,7 @@ def test_road_warrior_xfrmi_render(tmp_path):
 
 
 def test_road_warrior_policy_mode_has_no_xfrmi(tmp_path):
-    from wyrm.vpn import StrongSwanProvider
+    from wyrm_vpn.vpn import StrongSwanProvider
 
     cfg, _ = make_strongswan(tmp_path)
     psk = tmp_path / "wyrm.psk"
@@ -614,8 +609,8 @@ def test_road_warrior_policy_mode_has_no_xfrmi(tmp_path):
 def test_ensure_xfrmi_uses_xfrm_link_kind(monkeypatch, tmp_path):
     from types import SimpleNamespace
 
-    from wyrm import vpn as vpn_module
-    from wyrm.vpn import StrongSwanProvider
+    from wyrm_vpn import vpn as vpn_module
+    from wyrm_vpn.vpn import StrongSwanProvider
 
     cfg, _ = make_strongswan(tmp_path)
     cfg.vpn.strongswan.xfrm_if_id = 42
@@ -642,7 +637,7 @@ def test_ensure_xfrmi_uses_xfrm_link_kind(monkeypatch, tmp_path):
 
 
 def test_strongswan_status_listening_when_connection_applied(tmp_path):
-    from wyrm.vpn import StrongSwanProvider
+    from wyrm_vpn.vpn import StrongSwanProvider
 
     cfg, _ = make_strongswan(tmp_path)
     cfg.vpn.strongswan.config_dir = str(tmp_path / "swanctl" / "conf.d")

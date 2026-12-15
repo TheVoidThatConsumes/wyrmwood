@@ -6,9 +6,9 @@ import stat
 import subprocess
 from pathlib import Path
 
-from wyrm import ike_peers
+from wyrm_vpn import ike_peers
 from wyrm.config import Config
-from wyrm.profiles import build_configured_profile
+from wyrm_vpn.profiles import build_configured_profile
 
 
 def _config(tmp_path):

@@ -9,14 +9,7 @@ import pytest
 
 from wyrm.config import Config, HoneypotListenerConfig
 from wyrm.contracts import honeypot_event
-from wyrm.honeypot import (
-    HoneypotError,
-    HoneypotServer,
-    RateLimiter,
-    collect_honeypot_health,
-    emit_honeypot_event,
-    run_honeypot,
-)
+from wyrm_pot.honeypot import HoneypotError, HoneypotServer, RateLimiter, collect_honeypot_health, emit_honeypot_event, run_honeypot
 
 
 def free_port() -> int:
@@ -143,7 +136,14 @@ def test_honeypot_outbox_delivery(tmp_path):
         peer_port=50000,
         connection_id="connection-1",
     )
-    assert emit_honeypot_event(cfg, event) == 1
+    from wyrm.events import register_publisher
+    from wyrm_ids.outbox import publish_events
+
+    register_publisher(publish_events)
+    try:
+        assert emit_honeypot_event(cfg, event) == 1
+    finally:
+        register_publisher(None)
 
     import sqlite3
 
@@ -208,7 +208,7 @@ def _configured_honeypot(tmp_path, *, profile="host", confirmed=False):
 
 
 def test_honeypot_enable_requires_flag_and_typed_confirmation(tmp_path, monkeypatch, capsys):
-    from wyrm.cli import main
+    from wyrm_ids.cli import main
 
     cfg = _configured_honeypot(tmp_path)
     path = tmp_path / "config.json"
@@ -245,7 +245,7 @@ def test_honeypot_enable_requires_flag_and_typed_confirmation(tmp_path, monkeypa
 
 
 def test_honeypot_enable_yes_fills_loopback_defaults(tmp_path):
-    from wyrm.cli import main
+    from wyrm_ids.cli import main
 
     path = tmp_path / "config.json"
     Config().save(path)
@@ -272,7 +272,7 @@ def test_honeypot_enable_yes_fills_loopback_defaults(tmp_path):
 
 
 def test_honeypot_disable_rolls_back_confirmation(tmp_path):
-    from wyrm.cli import main
+    from wyrm_ids.cli import main
 
     cfg = _configured_honeypot(tmp_path, confirmed=True)
     cfg.honeypot.enabled = True
@@ -301,7 +301,7 @@ def test_honeypot_has_no_firewall_nat_or_redirect_commands():
     from pathlib import Path
 
     source = (
-        Path(__file__).resolve().parents[1] / "src" / "wyrm" / "honeypot.py"
+        Path(__file__).resolve().parents[1] / "src" / "wyrm_pot" / "honeypot.py"
     ).read_text(encoding="utf-8").lower()
     for token in (
         "iptables",
@@ -328,7 +328,7 @@ def test_honeypot_server_refuses_disabled_start(tmp_path):
 
 def test_netns_profile_refuses_on_host_netns(tmp_path, monkeypatch):
     """Audit W-3: netns profile must not silently bind on the host."""
-    import wyrm.honeypot as honeypot_module
+    import wyrm_pot.honeypot as honeypot_module
 
     cfg = make_config(tmp_path)
     cfg.honeypot.deployment_profile = "netns"
@@ -344,7 +344,7 @@ def test_netns_profile_refuses_on_host_netns(tmp_path, monkeypatch):
 
 
 def test_netns_profile_binds_when_already_inside_netns(tmp_path, monkeypatch):
-    import wyrm.honeypot as honeypot_module
+    import wyrm_pot.honeypot as honeypot_module
 
     cfg = make_config(tmp_path)
     cfg.honeypot.deployment_profile = "netns"
@@ -367,7 +367,7 @@ def test_netns_profile_binds_when_already_inside_netns(tmp_path, monkeypatch):
 
 def test_per_source_connection_cap(tmp_path):
     from wyrm.config import Config
-    from wyrm.honeypot import HoneypotServer, MAX_ACTIVE_PER_SOURCE
+    from wyrm_pot.honeypot import HoneypotServer, MAX_ACTIVE_PER_SOURCE
 
     hp = HoneypotServer(Config(state_dir=str(tmp_path / "state")))
     assert all(

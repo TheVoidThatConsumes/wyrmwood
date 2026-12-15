@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from wyrm.alerts import append_alerts, filter_alerts, iter_alerts
-from wyrm.detector import Alert
+from wyrm_ids.detector import Alert
 
 
 def make_alert(**overrides) -> Alert:

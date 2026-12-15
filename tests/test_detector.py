@@ -1,22 +1,9 @@
 from __future__ import annotations
 
-from scapy.all import (
-    Dot11,
-    Dot11AssoReq,
-    Dot11Auth,
-    Dot11Beacon,
-    Dot11Deauth,
-    Dot11Disas,
-    Dot11Elt,
-    Dot11ProbeReq,
-    Dot11ProbeResp,
-    Ether,
-    IP,
-    RadioTap,
-)
+from scapy.all import Dot11, Dot11AssoReq, Dot11Auth, Dot11Beacon, Dot11Deauth, Dot11Disas, Dot11Elt, Dot11ProbeReq, Dot11ProbeResp, Ether, IP, RadioTap
 
 from wyrm.config import DetectionConfig
-from wyrm.detector import detect_packets
+from wyrm_ids.detector import detect_packets
 
 AP = "bb:bb:bb:bb:bb:bb"
 STA = "aa:aa:aa:aa:aa:aa"
@@ -619,7 +606,7 @@ def beacon_sig(ssid="HomeNet", src=AP, ts=1000.0, signal=None, rsn=None):
 
 
 def _feed(cfg, packets, known=None):
-    from wyrm.detector import Detector
+    from wyrm_ids.detector import Detector
 
     detector = Detector(cfg, known_devices=known)
     alerts = []
@@ -638,7 +625,7 @@ def test_fingerprint_change_with_known_device():
 
 
 def test_fingerprint_unchanged_is_quiet():
-    from wyrm.detector import _beacon_fingerprint
+    from wyrm_ids.detector import _beacon_fingerprint
 
     cfg = DetectionConfig(detect_fingerprint_change=True)
     pkt = beacon_sig(rsn=_rsn_info(True), ts=1000)
@@ -656,7 +643,7 @@ def test_fingerprint_scheme_upgrade_is_quiet():
 
 
 def test_fingerprint_covers_full_ie_values():
-    from wyrm.detector import _beacon_fingerprint
+    from wyrm_ids.detector import _beacon_fingerprint
 
     cfg = DetectionConfig(fingerprint_ie_ids=[221])
 
@@ -670,7 +657,7 @@ def test_fingerprint_covers_full_ie_values():
 
 
 def test_vendor_mismatch_detected(monkeypatch):
-    from wyrm import oui as oui_module
+    from wyrm_ids import oui as oui_module
     monkeypatch.setattr(oui_module, "DEFAULT_OUI_PATHS", ())
     cfg = DetectionConfig(
         rogue_ssid_allowlist=["HomeNet"],
@@ -689,7 +676,7 @@ def test_vendor_mismatch_detected(monkeypatch):
 
 
 def test_vendor_mismatch_quiet_when_allowed(monkeypatch):
-    from wyrm import oui as oui_module
+    from wyrm_ids import oui as oui_module
     monkeypatch.setattr(oui_module, "DEFAULT_OUI_PATHS", ())
     cfg = DetectionConfig(
         rogue_ssid_allowlist=["HomeNet"],
@@ -810,7 +797,7 @@ def test_kick_loop_inactive_by_default():
 
 
 def test_device_summary_enriches_client_only_vendor(tmp_path):
-    from wyrm.detector import Detector
+    from wyrm_ids.detector import Detector
     from wyrm.config import DetectionConfig
 
     oui = tmp_path / "oui.txt"
@@ -874,7 +861,7 @@ def test_random_source_auth_flood_is_aggregated():
 
 
 def test_weird_detection_is_opt_in_and_throttled():
-    from wyrm.detector import detect_packets
+    from wyrm_ids.detector import detect_packets
 
     pkt = (
         RadioTap()

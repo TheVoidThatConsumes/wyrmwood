@@ -16,16 +16,7 @@ import json
 import sys
 from pathlib import Path
 
-from scapy.all import (
-    Dot11,
-    Dot11AssoReq,
-    Dot11Auth,
-    Dot11Beacon,
-    Dot11Elt,
-    Dot11ProbeReq,
-    RadioTap,
-    wrpcap,
-)
+from scapy.all import Dot11, Dot11AssoReq, Dot11Auth, Dot11Beacon, Dot11Elt, Dot11ProbeReq, RadioTap, wrpcap
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "research" / "corpus" / "tier1"

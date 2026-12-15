@@ -20,8 +20,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from wyrm.config import DetectionConfig  # noqa: E402
-from wyrm.detector import process_pcap_full  # noqa: E402
+from wyrm.config import DetectionConfig
+from wyrm_ids.detector import process_pcap_full
 
 DEFAULT_MANIFEST = ROOT / "tests" / "corpus" / "tier1" / "manifest.json"
 

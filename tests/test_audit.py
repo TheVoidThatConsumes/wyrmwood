@@ -3,8 +3,8 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
-from wyrm import audit
-from wyrm.detector import Alert
+from wyrm_ids import audit
+from wyrm_ids.detector import Alert
 
 
 def _alert(**overrides) -> Alert:
@@ -97,7 +97,7 @@ def test_envelope_carries_no_secret_fields():
 def test_collect_scan_mode_adds_coverage_gap(monkeypatch, tmp_path):
     from wyrm.config import Config
     from wyrm.platform import Capability
-    from wyrm.scan import ScanResult
+    from wyrm_ids.scan import ScanResult
 
     cfg = Config(state_dir=str(tmp_path / "state"))
     capability = Capability(
@@ -111,7 +111,7 @@ def test_collect_scan_mode_adds_coverage_gap(monkeypatch, tmp_path):
         tier="scan",
     )
     monkeypatch.setattr(
-        "wyrm.scan.scan_once",
+        "wyrm_ids.scan.scan_once",
         lambda config, interface=None: ScanResult(
             capability=capability, observations=[], alerts=[]
         ),
@@ -122,7 +122,7 @@ def test_collect_scan_mode_adds_coverage_gap(monkeypatch, tmp_path):
 
 
 def test_cli_audit_json_and_exit_code(monkeypatch, capsys, tmp_path):
-    from wyrm.cli import build_parser, cmd_audit
+    from wyrm_ids.cli import build_parser, cmd_audit
     from wyrm.config import Config
 
     config_path = tmp_path / "config.json"
@@ -158,7 +158,7 @@ def test_collect_scan_failure_is_a_coverage_gap(monkeypatch, tmp_path):
     def fail(config, interface=None):
         raise ScanError("command failed: Operation not permitted")
 
-    monkeypatch.setattr("wyrm.scan.scan_once", fail)
+    monkeypatch.setattr("wyrm_ids.scan.scan_once", fail)
     findings, warnings = audit.collect(cfg)
     assert findings[0]["non_scored"] is True
     assert "Operation not permitted" in findings[0]["description"]
@@ -166,8 +166,8 @@ def test_collect_scan_failure_is_a_coverage_gap(monkeypatch, tmp_path):
 
 
 def test_audit_description_carries_attack_context():
-    from wyrm import audit
-    from wyrm.detector import Alert
+    from wyrm_ids import audit
+    from wyrm_ids.detector import Alert
 
     alert = Alert(
         timestamp="2026-12-14T00:00:00Z", type="EVIL_TWIN", severity="high",

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from wyrm.config import DetectionConfig
-from wyrm.detector import Alert, detect_packets
-from wyrm.throttle import TypeThrottle
+from wyrm_ids.detector import Alert, detect_packets
+from wyrm_ids.throttle import TypeThrottle
 
 
 def make_alert(alert_type="DEAUTH_FLOOD") -> Alert:

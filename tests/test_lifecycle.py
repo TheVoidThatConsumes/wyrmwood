@@ -327,7 +327,7 @@ def test_sbom_generator_has_no_network_imports():
 
 
 def test_csv_escapes_formula_and_control_characters():
-    from wyrm.report import build_csv
+    from wyrm_ids.report import build_csv
 
     csv_text = build_csv(
         [

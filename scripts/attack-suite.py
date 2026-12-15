@@ -18,22 +18,12 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from scapy.all import (
-    Dot11,
-    Dot11AssoReq,
-    Dot11Beacon,
-    Dot11Deauth,
-    Dot11Disas,
-    Dot11Elt,
-    Dot11ProbeResp,
-    RadioTap,
-    wrpcap,
-)
+from scapy.all import Dot11, Dot11AssoReq, Dot11Beacon, Dot11Deauth, Dot11Disas, Dot11Elt, Dot11ProbeResp, RadioTap, wrpcap
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from wyrm.config import Config, DetectionConfig  # noqa: E402
-from wyrm.detector import process_pcap_full  # noqa: E402
+from wyrm.config import Config, DetectionConfig
+from wyrm_ids.detector import process_pcap_full
 
 AP = "bb:bb:bb:bb:bb:bb"
 STA = "aa:aa:aa:aa:aa:aa"

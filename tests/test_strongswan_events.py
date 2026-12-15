@@ -5,8 +5,8 @@ import sqlite3
 from pathlib import Path
 
 from wyrm.config import Config
-from wyrm.outbox import Outbox
-from wyrm.strongswan_events import StrongSwanLogTail, parse_strongswan_line
+from wyrm_ids.outbox import Outbox
+from wyrm_vpn.strongswan_events import StrongSwanLogTail, parse_strongswan_line
 
 
 def parse(line: str):

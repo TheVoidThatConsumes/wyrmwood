@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 from scapy.all import Dot11, Dot11Beacon, Dot11Elt, Dot11ProbeReq, RadioTap, wrpcap
 
-from wyrm.baselines import Baselines
+from wyrm_ids.baselines import Baselines
 from wyrm.config import Config, DetectionConfig
-from wyrm.detector import process_pcap_full
+from wyrm_ids.detector import process_pcap_full
 
 AP = "bb:bb:bb:bb:bb:bb"
 STA = "aa:aa:aa:aa:aa:aa"

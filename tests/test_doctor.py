@@ -5,15 +5,9 @@ import json
 import os
 from datetime import datetime, timezone
 
-import wyrm.vpn as vpn_mod
+import wyrm_vpn.vpn as vpn_mod
 from wyrm.config import Config
-from wyrm.doctor import (
-    _check_dirs,
-    _check_honeypot,
-    _check_ocelli_ca,
-    _check_ocelli_transport,
-    _check_vpn,
-)
+from wyrm_ids.doctor import _check_dirs, _check_honeypot, _check_ocelli_ca, _check_ocelli_transport, _check_vpn
 
 
 def test_ocelli_ca_pin_passes(tmp_path):
@@ -62,7 +56,7 @@ def test_ocelli_ca_missing_pin_warns(tmp_path):
 def test_ocelli_transport_passes_on_hybrid_pq(monkeypatch):
     import subprocess
 
-    from wyrm import doctor as doctor_module
+    from wyrm_ids import doctor as doctor_module
 
     cfg = Config()
     cfg.outputs.ocelli_url = "https://ocelli.example:8443"
@@ -97,7 +91,7 @@ def test_ocelli_transport_passes_on_hybrid_pq(monkeypatch):
 def test_ocelli_transport_warns_when_classical(monkeypatch):
     import subprocess
 
-    from wyrm import doctor as doctor_module
+    from wyrm_ids import doctor as doctor_module
 
     cfg = Config()
     cfg.outputs.ocelli_url = "https://ocelli.example"
@@ -116,7 +110,7 @@ def test_ocelli_transport_warns_when_classical(monkeypatch):
 
 
 def test_ocelli_transport_warns_without_openssl(monkeypatch):
-    from wyrm import doctor as doctor_module
+    from wyrm_ids import doctor as doctor_module
 
     cfg = Config()
     cfg.outputs.ocelli_url = "https://ocelli.example:8443"
@@ -132,7 +126,7 @@ def test_ocelli_transport_warns_without_openssl(monkeypatch):
 
 
 def test_ocelli_transport_skips_without_url(monkeypatch):
-    from wyrm import doctor as doctor_module
+    from wyrm_ids import doctor as doctor_module
 
     cfg = Config()
     assert cfg.outputs.ocelli_url is None
@@ -150,8 +144,8 @@ def test_vpn_disabled_passes(tmp_path, monkeypatch):
     cfg = Config()
     cfg.vpn.enabled = False
     monkeypatch.setattr(vpn_mod, "interface_state", lambda name: (False, False))
-    monkeypatch.setattr("wyrm.doctor._unit_enabled", lambda unit: "disabled")
-    monkeypatch.setattr("wyrm.doctor._service_state", lambda unit: ("FAIL", "inactive"))
+    monkeypatch.setattr("wyrm_ids.doctor._unit_enabled", lambda unit: "disabled")
+    monkeypatch.setattr("wyrm_ids.doctor._service_state", lambda unit: ("FAIL", "inactive"))
     checks = _check_vpn(cfg)
     assert len(checks) == 1
     assert checks[0].name == "vpn"
@@ -163,10 +157,10 @@ def test_vpn_disabled_fails_when_unit_enabled(tmp_path, monkeypatch):
     cfg.vpn.enabled = False
     monkeypatch.setattr(vpn_mod, "interface_state", lambda name: (False, False))
     monkeypatch.setattr(
-        "wyrm.doctor._unit_enabled",
+        "wyrm_ids.doctor._unit_enabled",
         lambda unit: "enabled" if unit == "wyrm-vpn.service" else "disabled",
     )
-    monkeypatch.setattr("wyrm.doctor._service_state", lambda unit: ("FAIL", "inactive"))
+    monkeypatch.setattr("wyrm_ids.doctor._service_state", lambda unit: ("FAIL", "inactive"))
     checks = _check_vpn(cfg)
     assert checks[0].status == "FAIL"
     assert "enabled" in checks[0].detail
@@ -182,11 +176,11 @@ def test_vpn_enabled_loose_server_key_fails(tmp_path, monkeypatch):
 
     monkeypatch.setattr(vpn_mod, "interface_state", lambda name: (False, False))
     monkeypatch.setattr(
-        "wyrm.doctor.which",
+        "wyrm_ids.doctor.which",
         lambda name: f"/usr/bin/{name}" if name in {"wg", "ip"} else None,
     )
-    monkeypatch.setattr("wyrm.doctor._unit_enabled", lambda unit: "disabled")
-    monkeypatch.setattr("wyrm.doctor._service_state", lambda unit: ("FAIL", "inactive"))
+    monkeypatch.setattr("wyrm_ids.doctor._unit_enabled", lambda unit: "disabled")
+    monkeypatch.setattr("wyrm_ids.doctor._service_state", lambda unit: ("FAIL", "inactive"))
 
     checks = _check_vpn(cfg)
     server_key = next(c for c in checks if c.name == "vpn server key")
@@ -210,11 +204,11 @@ def test_vpn_enabled_secure_keys_pass(tmp_path, monkeypatch):
 
     monkeypatch.setattr(vpn_mod, "interface_state", lambda name: (False, False))
     monkeypatch.setattr(
-        "wyrm.doctor.which",
+        "wyrm_ids.doctor.which",
         lambda name: f"/usr/bin/{name}" if name in {"wg", "ip"} else None,
     )
-    monkeypatch.setattr("wyrm.doctor._unit_enabled", lambda unit: "disabled")
-    monkeypatch.setattr("wyrm.doctor._service_state", lambda unit: ("FAIL", "inactive"))
+    monkeypatch.setattr("wyrm_ids.doctor._unit_enabled", lambda unit: "disabled")
+    monkeypatch.setattr("wyrm_ids.doctor._service_state", lambda unit: ("FAIL", "inactive"))
 
     checks = _check_vpn(cfg)
     assert next(c for c in checks if c.name == "vpn server key").status == "PASS"
@@ -236,11 +230,11 @@ def test_vpn_watcher_state_permissions_are_checked(tmp_path, monkeypatch):
 
     monkeypatch.setattr(vpn_mod, "interface_state", lambda name: (False, False))
     monkeypatch.setattr(
-        "wyrm.doctor.which",
+        "wyrm_ids.doctor.which",
         lambda name: f"/usr/bin/{name}" if name in {"wg", "ip"} else None,
     )
-    monkeypatch.setattr("wyrm.doctor._unit_enabled", lambda unit: "disabled")
-    monkeypatch.setattr("wyrm.doctor._service_state", lambda unit: ("FAIL", "inactive"))
+    monkeypatch.setattr("wyrm_ids.doctor._unit_enabled", lambda unit: "disabled")
+    monkeypatch.setattr("wyrm_ids.doctor._service_state", lambda unit: ("FAIL", "inactive"))
 
     checks = _check_vpn(cfg)
     watch_state = next(c for c in checks if c.name == "vpn watch state")
@@ -250,8 +244,8 @@ def test_vpn_watcher_state_permissions_are_checked(tmp_path, monkeypatch):
 def test_honeypot_disabled_passes(tmp_path, monkeypatch):
     cfg = Config()
     cfg.honeypot.enabled = False
-    monkeypatch.setattr("wyrm.doctor._unit_enabled", lambda unit: "disabled")
-    monkeypatch.setattr("wyrm.doctor._service_state", lambda unit: ("FAIL", "inactive"))
+    monkeypatch.setattr("wyrm_ids.doctor._unit_enabled", lambda unit: "disabled")
+    monkeypatch.setattr("wyrm_ids.doctor._service_state", lambda unit: ("FAIL", "inactive"))
     checks = _check_honeypot(cfg)
     assert checks[0].status == "PASS"
 
@@ -259,8 +253,8 @@ def test_honeypot_disabled_passes(tmp_path, monkeypatch):
 def test_honeypot_disabled_unit_enabled_fails(tmp_path, monkeypatch):
     cfg = Config()
     cfg.honeypot.enabled = False
-    monkeypatch.setattr("wyrm.doctor._unit_enabled", lambda unit: "enabled")
-    monkeypatch.setattr("wyrm.doctor._service_state", lambda unit: ("FAIL", "inactive"))
+    monkeypatch.setattr("wyrm_ids.doctor._unit_enabled", lambda unit: "enabled")
+    monkeypatch.setattr("wyrm_ids.doctor._service_state", lambda unit: ("FAIL", "inactive"))
     checks = _check_honeypot(cfg)
     assert checks[0].status == "FAIL"
 
@@ -295,8 +289,8 @@ def test_honeypot_state_permissions_and_freshness(tmp_path, monkeypatch):
     )
     os.chmod(state_path, 0o644)
 
-    monkeypatch.setattr("wyrm.doctor._unit_enabled", lambda unit: "enabled")
-    monkeypatch.setattr("wyrm.doctor._service_state", lambda unit: ("PASS", "active"))
+    monkeypatch.setattr("wyrm_ids.doctor._unit_enabled", lambda unit: "enabled")
+    monkeypatch.setattr("wyrm_ids.doctor._service_state", lambda unit: ("PASS", "active"))
     checks = _check_honeypot(cfg)
     assert next(c for c in checks if c.name == "honeypot state").status == "FAIL"
 
@@ -318,8 +312,8 @@ def test_state_dir_world_writable_fails(tmp_path):
 
 
 def _supervisor_patch(monkeypatch, capture_state=("FAIL", "inactive")):
-    from wyrm import doctor as doctor_module
-    import wyrm.wyrmd as wyrmd_module
+    from wyrm_ids import doctor as doctor_module
+    import wyrm_ids.wyrmd as wyrmd_module
 
     monkeypatch.setattr(
         doctor_module,
@@ -366,8 +360,8 @@ def test_services_under_supervisor_flag_double_capture(tmp_path, monkeypatch):
 
 
 def test_services_under_supervisor_without_status_file(tmp_path, monkeypatch):
-    from wyrm import doctor as doctor_module
-    import wyrm.wyrmd as wyrmd_module
+    from wyrm_ids import doctor as doctor_module
+    import wyrm_ids.wyrmd as wyrmd_module
 
     monkeypatch.setattr(
         doctor_module,
@@ -386,8 +380,8 @@ def test_services_under_supervisor_without_status_file(tmp_path, monkeypatch):
 
 def test_health_timer_supervised_by_wyrmd(tmp_path, monkeypatch):
     """Under wyrmd the health timer must be inactive and doctor must say PASS."""
-    from wyrm import doctor as doctor_module
-    import wyrm.wyrmd as wyrmd_module
+    from wyrm_ids import doctor as doctor_module
+    import wyrm_ids.wyrmd as wyrmd_module
 
     monkeypatch.setattr(
         doctor_module,
@@ -415,7 +409,7 @@ def test_health_timer_supervised_by_wyrmd(tmp_path, monkeypatch):
 
 
 def test_health_timer_active_under_wyrmd_warns(tmp_path, monkeypatch):
-    from wyrm import doctor as doctor_module
+    from wyrm_ids import doctor as doctor_module
 
     monkeypatch.setattr(
         doctor_module,
@@ -433,7 +427,7 @@ def test_health_timer_active_under_wyrmd_warns(tmp_path, monkeypatch):
 
 
 def test_vpn_suricata_check_unconfigured():
-    from wyrm import doctor as doctor_module
+    from wyrm_ids import doctor as doctor_module
 
     check = doctor_module._check_vpn_suricata(Config())
     assert check.status == "PASS"
@@ -443,7 +437,7 @@ def test_vpn_suricata_check_unconfigured():
 def test_vpn_suricata_check_attached(tmp_path, monkeypatch):
     from pathlib import Path
 
-    from wyrm import doctor as doctor_module
+    from wyrm_ids import doctor as doctor_module
 
     cfg = Config()
     cfg.vpn.enabled = True
@@ -460,7 +454,7 @@ def test_vpn_suricata_check_attached(tmp_path, monkeypatch):
 def test_vpn_suricata_check_missing_suricata(tmp_path, monkeypatch):
     from pathlib import Path
 
-    from wyrm import doctor as doctor_module
+    from wyrm_ids import doctor as doctor_module
 
     cfg = Config()
     cfg.vpn.enabled = True
@@ -476,7 +470,7 @@ def test_vpn_suricata_check_missing_suricata(tmp_path, monkeypatch):
 def test_vpn_suricata_check_missing_interface(tmp_path, monkeypatch):
     from pathlib import Path
 
-    from wyrm import doctor as doctor_module
+    from wyrm_ids import doctor as doctor_module
 
     cfg = Config()
     cfg.vpn.enabled = True
@@ -489,7 +483,7 @@ def test_vpn_suricata_check_missing_interface(tmp_path, monkeypatch):
 def test_vpn_exposure_warns_without_firewall_rule(tmp_path, monkeypatch):
     import subprocess
 
-    from wyrm import doctor as doctor_module
+    from wyrm_ids import doctor as doctor_module
 
     cfg = Config()
     cfg.vpn.enabled = True
@@ -512,7 +506,7 @@ def test_vpn_exposure_warns_without_firewall_rule(tmp_path, monkeypatch):
 def test_vpn_exposure_passes_with_drop_rule(tmp_path, monkeypatch):
     import subprocess
 
-    from wyrm import doctor as doctor_module
+    from wyrm_ids import doctor as doctor_module
 
     cfg = Config()
     cfg.vpn.enabled = True
@@ -537,7 +531,7 @@ def test_vpn_exposure_passes_with_drop_rule(tmp_path, monkeypatch):
 def test_vpn_exposure_passes_when_bound_specifically(tmp_path, monkeypatch):
     import subprocess
 
-    from wyrm import doctor as doctor_module
+    from wyrm_ids import doctor as doctor_module
 
     cfg = Config()
     cfg.vpn.enabled = True
@@ -554,7 +548,7 @@ def test_vpn_exposure_passes_when_bound_specifically(tmp_path, monkeypatch):
 
 
 def test_strongswan_doctor_accepts_active_apply_unit(monkeypatch):
-    from wyrm.doctor import _check_strongswan
+    from wyrm_ids.doctor import _check_strongswan
 
     cfg = Config()
     cfg.vpn.provider = "strongswan"
@@ -562,18 +556,18 @@ def test_strongswan_doctor_accepts_active_apply_unit(monkeypatch):
     cfg.vpn.endpoint_name = "sensor.test"
     cfg.vpn.strongswan.xfrm_if_id = 42
 
-    monkeypatch.setattr("wyrm.doctor.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("wyrm_ids.doctor.which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(
-        "wyrm.doctor._unit_enabled",
+        "wyrm_ids.doctor._unit_enabled",
         lambda unit: "enabled" if unit == "wyrm-vpn.service" else "disabled",
     )
     monkeypatch.setattr(
-        "wyrm.doctor._service_state",
+        "wyrm_ids.doctor._service_state",
         lambda unit: ("PASS", "active")
         if unit == "wyrm-vpn.service"
         else ("FAIL", "inactive"),
     )
-    monkeypatch.setattr("wyrm.vpn.interface_state", lambda name: (True, True))
+    monkeypatch.setattr("wyrm_vpn.vpn.interface_state", lambda name: (True, True))
 
     checks = _check_strongswan(cfg)
     assert all(check.status != "FAIL" for check in checks)
@@ -586,7 +580,7 @@ def test_strongswan_doctor_accepts_active_apply_unit(monkeypatch):
 
 
 def test_strongswan_doctor_flags_wireguard_watcher(monkeypatch):
-    from wyrm.doctor import _check_strongswan
+    from wyrm_ids.doctor import _check_strongswan
 
     cfg = Config()
     cfg.vpn.provider = "strongswan"
@@ -594,10 +588,10 @@ def test_strongswan_doctor_flags_wireguard_watcher(monkeypatch):
     cfg.vpn.endpoint_name = "sensor.test"
     cfg.vpn.strongswan.xfrm_if_id = 42
 
-    monkeypatch.setattr("wyrm.doctor.which", lambda name: f"/usr/bin/{name}")
-    monkeypatch.setattr("wyrm.doctor._unit_enabled", lambda unit: "enabled")
-    monkeypatch.setattr("wyrm.doctor._service_state", lambda unit: ("PASS", "active"))
-    monkeypatch.setattr("wyrm.vpn.interface_state", lambda name: (True, True))
+    monkeypatch.setattr("wyrm_ids.doctor.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("wyrm_ids.doctor._unit_enabled", lambda unit: "enabled")
+    monkeypatch.setattr("wyrm_ids.doctor._service_state", lambda unit: ("PASS", "active"))
+    monkeypatch.setattr("wyrm_vpn.vpn.interface_state", lambda name: (True, True))
 
     checks = _check_strongswan(cfg)
     watch = next(
@@ -610,7 +604,7 @@ def test_strongswan_doctor_flags_wireguard_watcher(monkeypatch):
 def test_vpn_exposure_strongswan_checks_ikev2_ports(monkeypatch):
     import subprocess
 
-    from wyrm import doctor as doctor_module
+    from wyrm_ids import doctor as doctor_module
 
     cfg = Config()
     cfg.vpn.provider = "strongswan"
@@ -636,7 +630,7 @@ def test_vpn_exposure_strongswan_checks_ikev2_ports(monkeypatch):
 def test_vpn_exposure_strongswan_parses_no_netid(monkeypatch):
     import subprocess
 
-    from wyrm import doctor as doctor_module
+    from wyrm_ids import doctor as doctor_module
 
     cfg = Config()
     cfg.vpn.provider = "strongswan"

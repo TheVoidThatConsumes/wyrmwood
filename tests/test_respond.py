@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from wyrm import respond
+from wyrm_ids import respond
 from wyrm.config import Config
-from wyrm.detector import Alert
+from wyrm_ids.detector import Alert
 
 
 def _config(tmp_path, **overrides) -> Config:
@@ -144,7 +144,7 @@ def test_response_config_is_validated_and_round_trips(tmp_path):
 
 
 def test_response_audit_is_hash_chained_and_detects_tampering(tmp_path):
-    from wyrm.respond import audit, verify_audit_chain
+    from wyrm_ids.respond import audit, verify_audit_chain
 
     cfg = _config(tmp_path)
     audit(cfg, {"alert_type": "DEAUTH_FLOOD", "result": "dry-run"})
@@ -164,7 +164,7 @@ def test_response_audit_is_hash_chained_and_detects_tampering(tmp_path):
 
 
 def test_response_audit_tolerates_legacy_rows(tmp_path):
-    from wyrm.respond import audit, verify_audit_chain
+    from wyrm_ids.respond import audit, verify_audit_chain
 
     cfg = _config(tmp_path)
     path = Path(cfg.state_dir) / "response-audit.jsonl"

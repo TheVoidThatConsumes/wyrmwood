@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from wyrm.config import Config
 from wyrm.platform import ScanObservation
-from wyrm.scan import evaluate
+from wyrm_ids.scan import evaluate
 
 
 def _config(*, rogue: bool = True, twin: bool = True) -> Config:
@@ -62,14 +62,14 @@ def test_scan_hidden_ssid_is_not_classified():
 
 
 def test_cli_imports_on_all_platforms():
-    import wyrm.cli
+    import wyrm_ids.cli
 
-    assert wyrm.cli is not None
+    assert wyrm_ids.cli is not None
 
 
 def test_scan_text_strips_terminal_controls_from_ssid():
     from wyrm.platform import Capability
-    from wyrm.scan import ScanResult, format_text
+    from wyrm_ids.scan import ScanResult, format_text
 
     capability = Capability(
         os_name="macos",
@@ -92,7 +92,7 @@ def test_scan_text_strips_terminal_controls_from_ssid():
 
 
 def test_scan_heartbeat_reports_failure_not_silence():
-    from wyrm.scan import scan_health_event
+    from wyrm_ids.scan import scan_health_event
 
     config = Config()
     config.outputs.ocelli_host = "sensor"
@@ -114,7 +114,7 @@ def test_scan_heartbeat_reports_failure_not_silence():
 
 def test_scan_heartbeat_marks_empty_scan_degraded():
     from wyrm.platform import Capability
-    from wyrm.scan import ScanResult, scan_health_event
+    from wyrm_ids.scan import ScanResult, scan_health_event
 
     config = Config()
     capability = Capability(

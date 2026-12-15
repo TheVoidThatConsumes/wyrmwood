@@ -3,7 +3,7 @@ from __future__ import annotations
 import socket
 import struct
 
-from wyrm import mdns, mdnsd
+from wyrm_vpn import mdns, mdnsd
 from wyrm.config import Config
 
 

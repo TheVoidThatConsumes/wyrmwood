@@ -8,11 +8,7 @@ from pathlib import Path
 from scapy.all import Dot11, Dot11Deauth, RadioTap, wrpcap
 
 from wyrm.config import Config
-from wyrm.watchdog import (
-    pcap_interface,
-    process_once,
-    reset_cross_radio_dedupe,
-)
+from wyrm_ids.watchdog import pcap_interface, process_once, reset_cross_radio_dedupe
 
 AP = "bb:bb:bb:bb:bb:bb"
 STA = "aa:aa:aa:aa:aa:aa"
@@ -298,7 +294,7 @@ def test_cross_radio_dedupe_disabled_emits_every_copy(tmp_path):
 
 
 def test_detector_state_spans_pcaps_in_one_watchdog_run(tmp_path):
-    from wyrm.detector import Detector
+    from wyrm_ids.detector import Detector
 
     cfg = radio_config(tmp_path, ["wlan1"])
     cfg.detection.deauth_threshold = 3
