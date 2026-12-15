@@ -15,18 +15,18 @@ to verify 0.2.x and older artifacts during the transition.
 ```bash
 # OpenSSL Ed25519 (the public key ships at packaging/wyrm-release-ed25519.pub)
 openssl genpkey -algorithm ED25519 -aes-256-cbc \
-  -pass file:/mnt/lexar-offline/wyrm-secrets/passphrase \
+  -pass file:$WYRM_KEY_DIR/passphrase \
   -out wyrm-release-ed25519.pem
 openssl pkey -in wyrm-release-ed25519.pem \
-  -passin file:/mnt/lexar-offline/wyrm-secrets/passphrase \
+  -passin file:$WYRM_KEY_DIR/passphrase \
   -pubout -out wyrm-release-ed25519.pub
 
 # ML-DSA-65 (requires OpenSSL >= 3.5; optional)
 openssl genpkey -algorithm ML-DSA-65 -aes-256-cbc \
-  -pass file:/mnt/lexar-offline/wyrm-secrets/passphrase \
+  -pass file:$WYRM_KEY_DIR/passphrase \
   -out wyrm-release-mldsa.pem
 openssl pkey -in wyrm-release-mldsa.pem \
-  -passin file:/mnt/lexar-offline/wyrm-secrets/passphrase \
+  -passin file:$WYRM_KEY_DIR/passphrase \
   -pubout -out wyrm-release-mldsa.pub
 ```
 
@@ -43,10 +43,10 @@ for EdDSA. The release script handles this.
 
 ```bash
 # clean tree required; KEY_DIR holds the OpenSSL keys (0700, keys 0600).
-# The default is /mnt/lexar-offline/wyrm-secrets. A legacy key file path is
+# Set WYRM_KEY_DIR to the mounted offline signing directory. A legacy key file path is
 # also accepted and its directory is used.
-WYRM_SIGN_PASS_FILE=/mnt/lexar-offline/wyrm-secrets/passphrase \
-  scripts/release.sh /mnt/lexar-offline/wyrm-secrets
+WYRM_SIGN_PASS_FILE=$WYRM_KEY_DIR/passphrase \
+  scripts/release.sh $WYRM_KEY_DIR
 
 # outputs:
 #   dist/wyrmwood-<version>.tar.gz
@@ -92,8 +92,8 @@ python3 scripts/container-attestation.py \
   --spdx dist/wyrmwood-0.3.0.spdx.json \
   --cyclonedx dist/wyrmwood-0.3.0.cdx.json \
   --output dist/wyrmwood-0.3.0-image-attestation.json \
-  --sign-key /mnt/lexar-offline/wyrm-secrets/wyrm-release-ed25519.pem \
-  --pass-file /mnt/lexar-offline/wyrm-secrets/passphrase \
+  --sign-key $WYRM_KEY_DIR/wyrm-release-ed25519.pem \
+  --pass-file $WYRM_KEY_DIR/passphrase \
   --public-key packaging/wyrm-release-ed25519.pub
 ```
 

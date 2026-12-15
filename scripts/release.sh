@@ -8,8 +8,8 @@
 # Usage:
 #   WYRM_SIGN_PASS_FILE=/path/passphrase scripts/release.sh [KEY_DIR]
 #
-# KEY_DIR defaults to /mnt/lexar-offline/wyrm-secrets. A file path is accepted
-# for backward compatibility and its directory is used.
+# KEY_DIR is the first argument or $WYRM_KEY_DIR. A file path is accepted for
+# backward compatibility and its directory is used.
 #
 # Key custody (offline model, directory 0700, private keys 0600):
 #   - wyrm-release-ed25519.pem + .pub (required)
@@ -27,7 +27,11 @@
 # The tarball is product-only: no research/, tests/, docs/, or scripts/.
 set -euo pipefail
 
-KEY_ARG="${1:-/mnt/lexar-offline/wyrm-secrets}"
+KEY_ARG="${1:-${WYRM_KEY_DIR:-}}"
+if [ -z "$KEY_ARG" ]; then
+  echo "release: pass the signing key directory or set WYRM_KEY_DIR" >&2
+  exit 2
+fi
 SRC_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST="$SRC_REPO/dist"
 

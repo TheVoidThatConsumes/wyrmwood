@@ -12,8 +12,8 @@ Usage:
         --spdx dist/wyrmwood-0.3.0.spdx.json \
         --cyclonedx dist/wyrmwood-0.3.0.cdx.json \
         --output dist/wyrmwood-0.3.0-image-attestation.json \
-        --sign-key /mnt/lexar-offline/wyrm-secrets/wyrm-release-ed25519.pem \
-        --pass-file /mnt/lexar-offline/wyrm-secrets/passphrase
+        --sign-key $WYRM_KEY_DIR/wyrm-release-ed25519.pem \
+        --pass-file $WYRM_KEY_DIR/passphrase
 
 The signature is written next to the JSON as ``<name>.sig`` and covers the
 exact JSON bytes. Verify with:
