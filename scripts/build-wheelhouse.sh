@@ -43,6 +43,18 @@ else
 fi
 "$PYTHON" -m pip download --dest "$OUT" --only-binary=:all: \
   "setuptools>=68" wheel
+
+# Our own pure-Python wheels: the meta-package plus every component.
+echo "  building wyrm wheels"
+for project in \
+  "$SRC_REPO/packages/wyrmtap" \
+  "$SRC_REPO/packages/wyrm-common" \
+  "$SRC_REPO/packages/wyrm-ids" \
+  "$SRC_REPO/packages/wyrm-vpn" \
+  "$SRC_REPO/packages/wyrm-pot" \
+  "$SRC_REPO"; do
+  "$PYTHON" -m pip wheel --no-deps --wheel-dir "$OUT" "$project" >/dev/null
+done
 cat <<EOF
 wheelhouse: $OUT
 python:     $("$PYTHON" -c 'import platform; print(platform.python_version())')

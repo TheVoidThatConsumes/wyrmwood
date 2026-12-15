@@ -1,0 +1,40 @@
+name: Package matrix
+
+# Each distribution is installed alone (plus exactly the packages it declares)
+# and checked for its CLI surface. This is the test that keeps wyrm-vpn and
+# wyrm-pot genuinely optional: "wyrm vpn" must work with wyrm-vpn installed and
+# must not appear when it is absent.
+on:
+  push:
+    paths:
+      - "packages/**"
+      - "pyproject.toml"
+      - "scripts/check-package-matrix.py"
+      - ".github/workflows/packages.yml"
+  pull_request:
+    paths:
+      - "packages/**"
+      - "pyproject.toml"
+      - "scripts/check-package-matrix.py"
+      - ".github/workflows/packages.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - run: python -m pip install --upgrade pip
+      - run: python scripts/check-package-matrix.py
