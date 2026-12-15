@@ -829,9 +829,12 @@ def retention(config: Config) -> dict:
     finally:
         outbox.close()
 
-    from .vpn_watch import prune_watch_state
-
-    watcher_result = prune_watch_state(config)
+    try:
+        from wyrm_vpn.vpn_watch import prune_watch_state
+    except ImportError:  # wyrm-vpn is optional
+        watcher_result = {"path": None, "removed": 0, "remaining": 0, "error": "wyrm-vpn not installed"}
+    else:
+        watcher_result = prune_watch_state(config)
 
     from .devices import prune_device_store
 

@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from wyrm.config import Config
 from wyrm_ids.outbox import Outbox
 from wyrm_ids.system import retention
-from wyrm_ids.vpn_watch import prune_watch_state
+from wyrm_vpn.vpn_watch import prune_watch_state
 
 
 def iso(days_ago: float) -> str:

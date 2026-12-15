@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-from wyrm_ids import cli as cli_module
+from wyrm_vpn import cli as cli_module
 from wyrm_ids.cli import main
 from wyrm.config import Config
 

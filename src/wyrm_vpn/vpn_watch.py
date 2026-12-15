@@ -29,7 +29,7 @@ from pathlib import Path
 
 from wyrm.config import Config
 from wyrm.contracts import vpn_event
-from .outbox import Outbox
+from wyrm.events import publish
 from wyrm_vpn.vpn import VPN_CONNECTED_WITHIN_SECONDS, Peer, VpnError, WireGuardPeerStore, read_wg_peers
 
 LOG = logging.getLogger("wyrm_ids.vpn_watch")
@@ -326,11 +326,7 @@ def prune_watch_state(
 
 
 def _enqueue(config: Config, events: list[dict]) -> int:
-    outbox = Outbox.from_config(config)
-    try:
-        return outbox.enqueue_events(events, config)
-    finally:
-        outbox.close()
+    return publish(events, config)
 
 
 def run_watch(

@@ -23,6 +23,8 @@ wyrmd = "wyrm_ids.wyrmd:main"
 
 [project.entry-points."wyrm.commands"]
 ids = "wyrm_ids.cli:register"
+vpn = "wyrm_vpn.cli:register"
+pot = "wyrm_pot.cli:register"
 
 [tool.setuptools]
 package-dir = { "" = "src" }

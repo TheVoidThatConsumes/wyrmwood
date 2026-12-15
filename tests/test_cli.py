@@ -109,7 +109,7 @@ def test_mirror_enable_disable(tmp_path):
 def test_vpn_enable_l7_and_disable(tmp_path):
     from types import SimpleNamespace
 
-    from wyrm_ids.cli import cmd_vpn
+    from wyrm_vpn.cli import cmd_vpn
 
     path = tmp_path / "config.json"
     Config().save(path)
@@ -133,9 +133,9 @@ def test_vpn_up_is_one_command(tmp_path, monkeypatch):
     import subprocess
     from types import SimpleNamespace
 
-    from wyrm_ids import cli as cli_module
+    from wyrm_vpn import cli as cli_module
     from wyrm_vpn import vpn as vpn_module
-    from wyrm_ids.cli import cmd_vpn
+    from wyrm_vpn.cli import cmd_vpn
 
     path = tmp_path / "config.json"
     Config().save(path)
@@ -193,8 +193,8 @@ def test_vpn_enable_ikev2_one_shot(tmp_path, monkeypatch):
     import subprocess
     from types import SimpleNamespace
 
-    from wyrm_ids import cli as cli_module
-    from wyrm_ids.cli import cmd_vpn
+    from wyrm_vpn import cli as cli_module
+    from wyrm_vpn.cli import cmd_vpn
 
     path = tmp_path / "config.json"
     cfg0 = Config()
@@ -276,8 +276,8 @@ def _ikev2_seed_config(tmp_path):
 
 
 def test_vpn_enable_ikev2_pq_proposal_is_opt_in(tmp_path, monkeypatch, capsys):
-    from wyrm_ids import cli as cli_module
-    from wyrm_ids.cli import cmd_vpn
+    from wyrm_vpn import cli as cli_module
+    from wyrm_vpn.cli import cmd_vpn
 
     _ikev2_seed_config(tmp_path)
     monkeypatch.setattr(cli_module, "is_root", lambda: True)
@@ -294,8 +294,8 @@ def test_vpn_enable_ikev2_pq_proposal_is_opt_in(tmp_path, monkeypatch, capsys):
 
 
 def test_vpn_enable_ikev2_without_pq_keeps_default_proposals(tmp_path, monkeypatch):
-    from wyrm_ids import cli as cli_module
-    from wyrm_ids.cli import cmd_vpn
+    from wyrm_vpn import cli as cli_module
+    from wyrm_vpn.cli import cmd_vpn
 
     _ikev2_seed_config(tmp_path)
     monkeypatch.setattr(cli_module, "is_root", lambda: True)
@@ -327,7 +327,7 @@ def test_vpn_apply_prints_strongswan_result(monkeypatch, tmp_path, capsys):
     from types import SimpleNamespace
 
     from wyrm_vpn import vpn as vpn_module
-    from wyrm_ids.cli import cmd_vpn
+    from wyrm_vpn.cli import cmd_vpn
 
     path = tmp_path / "config.json"
     Config().save(path)
@@ -361,7 +361,7 @@ def test_vpn_apply_prints_strongswan_result(monkeypatch, tmp_path, capsys):
 
 
 def test_write_swanctl_tool_config(tmp_path):
-    from wyrm_ids.cli import _write_swanctl_tool_config
+    from wyrm_vpn.cli import _write_swanctl_tool_config
 
     target = tmp_path / "strongswan.d" / "swanctl.conf"
     _write_swanctl_tool_config(target)

@@ -102,7 +102,7 @@ def test_cli_profile_issue_does_not_print_secret(tmp_path, monkeypatch, capsys):
     import json
     from types import SimpleNamespace
 
-    from wyrm_ids import cli as cli_module
+    from wyrm_vpn import cli as cli_module
     from wyrm.config import Config
 
     path = tmp_path / "config.json"
@@ -137,7 +137,7 @@ def test_cli_profile_issue_does_not_print_secret(tmp_path, monkeypatch, capsys):
 def test_cli_profile_issue_uses_auto_mdns_endpoint(tmp_path, monkeypatch, capsys):
     from types import SimpleNamespace
 
-    from wyrm_ids import cli as cli_module
+    from wyrm_vpn import cli as cli_module
     from wyrm.config import Config
 
     path = tmp_path / "config.json"
