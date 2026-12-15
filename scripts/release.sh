@@ -20,7 +20,7 @@
 #     systemd-creds --user credential (WYRM_SIGN_CRED); it is never exported
 #
 # Outputs:
-#   dist/wyrmwood-<version>.tar.gz
+#   dist/wyrm-<version>.tar.gz
 #   dist/SHA256SUMS
 #   dist/SHA256SUMS.sig          (Ed25519, OpenSSL, required)
 #   dist/SHA256SUMS.mldsa.sig    (ML-DSA-65, optional)
@@ -133,7 +133,7 @@ fi
 VERSION="$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["project"]["version"])' "$SRC_REPO/pyproject.toml")"
 REF="$(git -C "$SRC_REPO" rev-parse HEAD)"
 mkdir -p "$DIST"
-OUT="$DIST/wyrmwood-$VERSION.tar.gz"
+OUT="$DIST/wyrm-$VERSION.tar.gz"
 
 STAGE="$(mktemp -d /tmp/wyrm-release.XXXXXX)"
 git -C "$SRC_REPO" archive --format=tar "$REF" \
@@ -153,7 +153,7 @@ rm -f "$DIST/SHA256SUMS" "$DIST/SHA256SUMS.sig" "$DIST/SHA256SUMS.mldsa.sig" \
   cd "$DIST"
   files=()
   for file in \
-    "wyrmwood-$VERSION.tar.gz" \
+    "wyrm-$VERSION.tar.gz" \
     "wyrmwood_${VERSION}_all.deb" \
     "wyrmwood-${VERSION}-py3-none-any.whl" \
     "wyrmwood-${VERSION}.tar.gz" \

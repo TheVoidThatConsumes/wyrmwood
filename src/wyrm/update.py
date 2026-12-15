@@ -73,8 +73,9 @@ def _candidate_dirs() -> list[Path]:
     for root in MEDIA_ROOTS:
         if not root.is_dir():
             continue
-        dirs.extend(path.parent for path in root.glob("*/*/wyrmwood-*.tar.gz"))
-        dirs.extend(path.parent for path in root.glob("*/wyrmwood-*.tar.gz"))
+        for pattern in ("*/*/", "*/"):
+            for name in ("wyrm-*.tar.gz", "wyrmwood-*.tar.gz"):
+                dirs.extend(path.parent for path in root.glob(pattern + name))
     seen: set[Path] = set()
     unique: list[Path] = []
     for directory in dirs:
@@ -97,12 +98,17 @@ def discover(explicit: Path | None = None) -> list[Release]:
         if candidate is None:
             raise UpdateError(
                 f"{tarball} is not a signed release; SHA256SUMS and "
-                "SHA256SUMS.sig must sit next to wyrmwood-<version>.tar.gz"
+                "SHA256SUMS.sig must sit next to wyrm-<version>.tar.gz"
             )
         return [candidate]
     releases: dict[str, Release] = {}
     for directory in _candidate_dirs():
-        for tarball in directory.glob("wyrmwood-*.tar.gz"):
+        for tarball in sorted(
+            {
+                *directory.glob("wyrm-*.tar.gz"),
+                *directory.glob("wyrmwood-*.tar.gz"),
+            }
+        ):
             candidate = _candidate_from_tarball(tarball)
             if candidate is None:
                 continue

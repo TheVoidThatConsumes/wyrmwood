@@ -11,7 +11,7 @@
 #
 # Usage (as root):
 #   sudo bash packaging/deploy-host.sh [--with-vpn-suricata] [GIT-REF]
-#   sudo bash packaging/deploy-host.sh --release dist/wyrmwood-X.tar.gz --verify-openssl <ed25519.pub> [--with-vpn-suricata]
+#   sudo bash packaging/deploy-host.sh --release dist/wyrm-X.tar.gz --verify-openssl <ed25519.pub> [--with-vpn-suricata]
 #   legacy <= 0.2.x: add --verify <minisign.pub> when the tarball has a .minisig
 #
 #
@@ -67,15 +67,15 @@ if [ -z "$RELEASE" ] && [ "$REF_EXPLICIT" = 0 ]; then
   candidates=()
   for dir in /var/lib/wyrm/updates "$SRC_REPO/dist" "$PWD/dist" "$PWD"; do
     [ -d "$dir" ] || continue
-    for tarball in "$dir"/wyrmwood-*.tar.gz; do
+    for tarball in "$dir"/{wyrm,wyrmwood}-*.tar.gz; do
       [ -f "$tarball" ] || continue
       [ -f "$dir/SHA256SUMS" ] && [ -f "$dir/SHA256SUMS.sig" ] || continue
       candidates+=("$tarball")
     done
   done
-  for tarball in /media/*/*/wyrmwood-*.tar.gz \
-                 /run/media/*/*/wyrmwood-*.tar.gz \
-                 /mnt/*/wyrmwood-*.tar.gz; do
+  for tarball in /media/*/*/{wyrm,wyrmwood}-*.tar.gz \
+                 /run/media/*/*/{wyrm,wyrmwood}-*.tar.gz \
+                 /mnt/*/{wyrm,wyrmwood}-*.tar.gz; do
     [ -f "$tarball" ] || continue
     dir="$(dirname "$tarball")"
     [ -f "$dir/SHA256SUMS" ] && [ -f "$dir/SHA256SUMS.sig" ] || continue

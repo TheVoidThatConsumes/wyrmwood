@@ -49,7 +49,7 @@ WYRM_SIGN_PASS_FILE=$WYRM_KEY_DIR/passphrase \
   scripts/release.sh $WYRM_KEY_DIR
 
 # outputs:
-#   dist/wyrmwood-<version>.tar.gz
+#   dist/wyrm-<version>.tar.gz        (product bundle)
 #   dist/SHA256SUMS
 #   dist/SHA256SUMS.sig          (Ed25519, OpenSSL, required)
 #   dist/SHA256SUMS.mldsa.sig    (ML-DSA-65, optional)
@@ -118,9 +118,9 @@ is only valid for the image id and layer digests it records.
 
 ```bash
 gh release create v<version> \
+  dist/wyrm-<version>.tar.gz \
   dist/wyrmwood_<version>_all.deb \
   dist/wyrmwood-<version>-py3-none-any.whl \
-  dist/wyrmwood-<version>.tar.gz \
   dist/wyrmwood-<version>.tar.gz \
   dist/wyrmwood-<version>-image-attestation.json \
   dist/wyrmwood-<version>-image-attestation.json.sig \
@@ -146,6 +146,6 @@ The explicit form below remains available for a fixed path or a legacy key:
 
 ```bash
 sudo bash packaging/deploy-host.sh \
-  --release dist/wyrmwood-<version>.tar.gz \
+  --release dist/wyrm-<version>.tar.gz \
   --verify-openssl packaging/wyrm-release-ed25519.pub
 ```

@@ -165,7 +165,7 @@ def test_release_script_signs_and_checks_tree():
     release = (PACKAGING / ".." / "scripts" / "release.sh").read_text(encoding="utf-8")
     assert "minisign -S" not in release
     assert "working tree is dirty" in release
-    assert "wyrmwood-$VERSION.tar.gz" in release
+    assert "wyrm-$VERSION.tar.gz" in release
     assert (
         "pyproject.toml README.md LICENSE NOTICE SUPPORT.md SECURITY.md "
         "TRADEMARK.md MANIFEST.in"
