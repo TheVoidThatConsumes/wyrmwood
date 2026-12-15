@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Iterable
 
 from .alerts import SEVERITY_ORDER
+from .classification import label as attack_label
 from .util import redact_mac
 
 
@@ -98,14 +99,15 @@ def build_markdown(
 
     lines.append("## Alerts")
     lines.append("")
-    lines.append("| Time | Type | Sev | Src | Dst | BSSID | Count | Evidence |")
-    lines.append("|---|---|---|---|---|---|---:|---|")
+    lines.append("| Time | Type | Sev | ATT&CK | Src | Dst | BSSID | Count | Evidence |")
+    lines.append("|---|---|---|---|---|---|---|---:|---|")
     for row in sorted(rows, key=lambda r: str(r.get("timestamp", "")), reverse=True):
         lines.append(
-            "| {ts} | {type} | {sev} | {src} | {dst} | {bssid} | {count} | {ev} |".format(
+            "| {ts} | {type} | {sev} | {attack} | {src} | {dst} | {bssid} | {count} | {ev} |".format(
                 ts=str(row.get("timestamp", ""))[:19],
                 type=row.get("type", ""),
                 sev=row.get("severity", ""),
+                attack=attack_label(row.get("type")) or "-",
                 src=row.get("src_mac") or "-",
                 dst=row.get("dst_mac") or "-",
                 bssid=row.get("bssid") or "-",
@@ -144,10 +146,16 @@ def build_csv(alerts: Iterable[dict], *, redact: bool = False, salt: str = "") -
         "first_seen",
         "last_seen",
         "evidence",
+        "attack",
     ]
     buf = io.StringIO()
     writer = csv.DictWriter(buf, fieldnames=fields, extrasaction="ignore")
     writer.writeheader()
     for row in rows:
-        writer.writerow({k: _csv_safe(row.get(k, "")) for k in fields})
+        writer.writerow(
+            {
+                **{k: _csv_safe(row.get(k, "")) for k in fields if k != "attack"},
+                "attack": _csv_safe(attack_label(row.get("type"))),
+            }
+        )
     return buf.getvalue()

@@ -44,3 +44,15 @@ def test_csv():
     text = build_csv(ROWS)
     assert text.startswith("timestamp,type,severity")
     assert "DEAUTH_FLOOD" in text
+
+
+def test_report_includes_attack_classification():
+    from wyrm.report import build_csv, build_markdown
+
+    rows = [{"timestamp": "2026-12-14T00:00:00Z", "type": "DEAUTH_FLOOD", "severity": "high"}]
+    markdown = build_markdown(rows)
+    assert "ATT&CK" in markdown
+    assert "T1498 Network Denial of Service" in markdown
+    csv_text = build_csv(rows)
+    assert csv_text.startswith("timestamp,type,severity")
+    assert "T1498 Network Denial of Service" in csv_text

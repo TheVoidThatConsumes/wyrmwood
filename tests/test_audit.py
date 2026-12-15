@@ -163,3 +163,17 @@ def test_collect_scan_failure_is_a_coverage_gap(monkeypatch, tmp_path):
     assert findings[0]["non_scored"] is True
     assert "Operation not permitted" in findings[0]["description"]
     assert warnings and "Operation not permitted" in warnings[0]
+
+
+def test_audit_description_carries_attack_context():
+    from wyrm import audit
+    from wyrm.detector import Alert
+
+    alert = Alert(
+        timestamp="2026-12-14T00:00:00Z", type="EVIL_TWIN", severity="high",
+        src_mac="02:00:00:00:00:01", dst_mac=None, bssid="02:00:00:00:00:03",
+        ssid="Corp", channel=6, count=1, window_seconds=10,
+        first_seen="2026-12-14T00:00:00Z", last_seen="2026-12-14T00:00:00Z",
+    )
+    finding = audit.finding(alert, interface="wlan1")
+    assert "T1557 Adversary-in-the-Middle" in finding["description"]

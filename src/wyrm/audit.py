@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from . import __version__
+from .classification import label as attack_label
 
 TOOL_NAME = "wyrmwood"
 ENVELOPE_SCHEMA_VERSION = "1.0"
@@ -101,7 +102,11 @@ def finding(alert: Any, *, interface: str | None = None) -> dict:
         "description": (
             f"Wireless IDS alert {alert_type}"
             + (f" for SSID {ssid!r}" if ssid else "")
-            + "."
+            + (
+                f" ATT&CK: {attack_label(alert_type)}."
+                if attack_label(alert_type)
+                else "."
+            )
         ),
         "location": _location(alert, interface),
         "evidence": evidence,
