@@ -201,7 +201,7 @@ def mgmt(subtype: int, ts: float = 1000.0, protected: bool = False):
         addr2=STA,
         addr3=AP,
     )
-    pkt.FCfield.protected = 1 if protected else 0
+    pkt.FCfield = 0x40 if protected else 0
     pkt.time = ts
     return pkt
 

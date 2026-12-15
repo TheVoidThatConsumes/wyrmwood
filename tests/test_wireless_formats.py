@@ -371,6 +371,29 @@ def test_management_order_bit_adds_ht_control():
     assert frame.header_len == 28
 
 
+def test_protected_management_payload_is_not_parsed_as_ies():
+    raw = _beacon(b"\x00\x04Fake", fc=0x4080)  # protected bit set
+    frame = wireless.parse_frame(raw)
+    assert frame.protected is True
+    assert frame.ies == ()
+    assert frame.ie_truncated is False
+
+
+def test_fragment_continuation_is_not_parsed_as_ies():
+    raw = bytearray(_beacon(b"\x00\x04Fake"))
+    struct.pack_into("<H", raw, 22, 1)  # fragment number 1
+    frame = wireless.parse_frame(bytes(raw))
+    assert frame.ies == ()
+    assert frame.ie_truncated is False
+
+
+def test_power_management_bit_does_not_suppress_ies():
+    # Regression guard: bits 12-15 of FC are power/more-data/protected/order,
+    # not the fragment number.
+    frame = wireless.parse_frame(_beacon(fc=0x1080))
+    assert wireless.ssid(frame) == "Test"
+
+
 def test_explicit_fcs_override():
     raw = _beacon() + b"\xde\xad\xbe\xef"
     with_fcs = wireless.parse_frame(raw, linktype=105, fcs=True)

@@ -357,6 +357,11 @@ def parse_frame(
     header_len = _header_len(fc, frame_type, subtype)
     if len(view) < header_len:
         raise WirelessError("truncated 802.11 header")
+    # The fragment number is the low nibble of Sequence Control (offset 22),
+    # not part of the frame control word.
+    fragment_number = (
+        struct.unpack_from("<H", view, 22)[0] & 0xF if header_len >= 24 else 0
+    )
     addr1 = _mac(view[4:10])
     addr2 = _mac(view[10:16]) if header_len >= 16 else None
     addr3 = _mac(view[16:22]) if header_len >= 22 else None
@@ -366,22 +371,26 @@ def parse_frame(
             channel, signal, noise, (), False, header_len, bool(fcs),
         )
     end = len(view)
-    offset = header_len + _MGMT_FIXED.get(subtype, 0)
     ies: list[tuple[int, memoryview]] = []
-    truncated = offset > end
-    while offset + 2 <= end and len(ies) < MAX_IE_COUNT:
-        ie_id = view[offset]
-        length = view[offset + 1]
-        start = offset + 2
-        stop = start + length
-        if stop > end:
-            truncated = True
-            break
-        ies.append((ie_id, view[start:stop]))
-        offset = stop
+    if protected or fragment_number:
+        # Encrypted payload, or a fragment continuation: no IE list to parse.
+        truncated = False
     else:
-        if offset + 2 <= end:
-            truncated = True
+        offset = header_len + _MGMT_FIXED.get(subtype, 0)
+        truncated = offset > end
+        while offset + 2 <= end and len(ies) < MAX_IE_COUNT:
+            ie_id = view[offset]
+            length = view[offset + 1]
+            start = offset + 2
+            stop = start + length
+            if stop > end:
+                truncated = True
+                break
+            ies.append((ie_id, view[start:stop]))
+            offset = stop
+        else:
+            if offset + 2 <= end:
+                truncated = True
     return Frame(
         timestamp, frame_type, subtype, protected, addr1, addr2, addr3,
         channel, signal, noise, tuple(ies), truncated, header_len, bool(fcs),
