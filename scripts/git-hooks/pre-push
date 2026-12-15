@@ -20,7 +20,7 @@ if [ -x "$root/.venv/bin/python" ]; then
 fi
 
 echo "pre-push: pytest"
-PYTHONPATH=src "$py" -m pytest -q || exit 1
+"$py" -m pytest -q || exit 1
 
 echo "pre-push: sigma lint"
 "$py" scripts/sigma-lint.py packaging/sigma || exit 1

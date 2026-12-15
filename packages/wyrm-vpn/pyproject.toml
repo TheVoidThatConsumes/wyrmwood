@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wyrm-vpn"
+version = "0.3.0"
+description = "Optional VPN add-on for Wyrmwood: WireGuard, IKEv2/strongSwan, profiles and endpoint discovery"
+readme = { text = "The optional Wyrmwood VPN add-on: WireGuard and IKEv2/strongSwan management, per-device profiles, QR artifacts, mDNS endpoint advertisement and handshake watching. Depends only on wyrm-common.", content-type = "text/markdown" }
+requires-python = ">=3.11"
+license = "Apache-2.0"
+authors = [{ name = "Wyrm contributors" }]
+dependencies = [
+    "wyrm-common>=0.3.0",
+    "cryptography>=49.0.0",
+    "qrcode>=7.4",
+]
+
+[project.entry-points."wyrm.commands"]
+vpn = "wyrm_vpn.cli:register"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]

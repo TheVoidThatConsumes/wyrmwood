@@ -13,7 +13,10 @@ import pytest
 from wyrm.config import Config, HoneypotListenerConfig
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "src"
+SRC = os.pathsep.join(
+    str(ROOT / "packages" / name / "src")
+    for name in ("wyrmtap", "wyrm-common", "wyrm-ids", "wyrm-vpn", "wyrm-pot")
+)
 
 
 def _free_host_port() -> int:

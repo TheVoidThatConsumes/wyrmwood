@@ -12,34 +12,30 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{ name = "Wyrm contributors" }]
 keywords = ["wifi", "ids", "802.11", "deauth", "security", "monitor-mode"]
-dependencies = ["cryptography>=49.0.0", "qrcode>=7.4", "wyrmtap>=0.1.0"]
+dependencies = [
+    "wyrm-common>=0.3.0",
+    "wyrmtap>=0.1.0",
+    "wyrm-ids>=0.3.0",
+    "wyrm-vpn>=0.3.0",
+    "wyrm-pot>=0.3.0",
+]
 
 [project.optional-dependencies]
 test = ["pytest>=8", "PyYAML>=6.0", "scapy>=2.6.0", "hypothesis>=6"]
 
-[project.scripts]
-wyrm = "wyrm.cli:main"
-wyrmd = "wyrm_ids.wyrmd:main"
-
-[project.entry-points."wyrm.commands"]
-ids = "wyrm_ids.cli:register"
-vpn = "wyrm_vpn.cli:register"
-pot = "wyrm_pot.cli:register"
-
 [tool.setuptools]
-package-dir = { "" = "src" }
-
-[tool.setuptools.packages.find]
-where = ["src"]
+# Meta-package: the code ships in the workspace distributions.
+packages = []
 
 [tool.uv.workspace]
 members = ["packages/*"]
 
 [tool.uv.sources]
 wyrmtap = { workspace = true }
-
-[tool.setuptools.package-data]
-wyrm = ["py.typed"]
+wyrm-common = { workspace = true }
+wyrm-ids = { workspace = true }
+wyrm-vpn = { workspace = true }
+wyrm-pot = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

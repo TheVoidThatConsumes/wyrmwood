@@ -20,7 +20,9 @@ from pathlib import Path
 
 from scapy.all import Dot11, Dot11AssoReq, Dot11Beacon, Dot11Deauth, Dot11Disas, Dot11Elt, Dot11ProbeResp, RadioTap, wrpcap
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+_root = Path(__file__).resolve().parents[1]
+for _package in ("wyrmtap", "wyrm-common", "wyrm-ids", "wyrm-vpn", "wyrm-pot"):
+    sys.path.insert(0, str(_root / "packages" / _package / "src"))
 
 from wyrm.config import Config, DetectionConfig
 from wyrm_ids.detector import process_pcap_full

@@ -27,7 +27,7 @@ def test_packaging_version_is_consistent():
     match = re.search(r'(?m)^version\s*=\s*"([^"]+)"', project)
     assert match, "pyproject version missing"
     version = match.group(1)
-    init = (ROOT / "src" / "wyrm" / "__init__.py").read_text(encoding="utf-8")
+    init = (ROOT / "packages" / "wyrm-common" / "src" / "wyrm" / "__init__.py").read_text(encoding="utf-8")
     assert f'__version__ = "{version}"' in init
 
 

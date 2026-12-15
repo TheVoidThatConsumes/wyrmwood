@@ -27,7 +27,14 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv python install ${{ matrix.python-version }}
       - run: uv venv --python ${{ matrix.python-version }}
-      - run: uv pip install -e packages/wyrmtap -e ".[test]"
+      - run: |
+          uv pip install \
+            -e packages/wyrmtap \
+            -e packages/wyrm-common \
+            -e packages/wyrm-ids \
+            -e packages/wyrm-vpn \
+            -e packages/wyrm-pot \
+            -e ".[test]"
       - run: uv run python scripts/sigma-lint.py packaging/sigma
       - run: uv run python scripts/sigma-registry.py --check packaging/sigma
       - run: uv run pytest -q
@@ -51,7 +58,14 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
       - run: python -m pip install --upgrade pip
-      - run: pip install -e packages/wyrmtap -e ".[test]"
+      - run: |
+          pip install \
+            -e packages/wyrmtap \
+            -e packages/wyrm-common \
+            -e packages/wyrm-ids \
+            -e packages/wyrm-vpn \
+            -e packages/wyrm-pot \
+            -e ".[test]"
       - run: pytest -q tests/test_platform.py tests/test_scan.py
       - run: python -m wyrm.cli capabilities --json
 
@@ -60,7 +74,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      - run: uvx --python 3.12 bandit -q -r src/wyrm -c .bandit
+      - run: uvx --python 3.12 bandit -q -r packages -c .bandit
 
   docker:
     # Build + deb validation: PRs, release tags, or manual runs only.

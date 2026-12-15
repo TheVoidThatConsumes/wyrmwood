@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wyrm-ids"
+version = "0.3.0"
+description = "802.11 intrusion detection core for Wyrmwood: capture, detector, outbox, health and control"
+readme = { text = "The Wyrmwood IDS core: monitor-mode capture supervision, the 802.11 detector, the delivery outbox, health heartbeats, the local control API, device timelines and the `wyrmd` supervisor.", content-type = "text/markdown" }
+requires-python = ">=3.11"
+license = "Apache-2.0"
+authors = [{ name = "Wyrm contributors" }]
+dependencies = [
+    "wyrm-common>=0.3.0",
+    "wyrmtap>=0.1.0",
+    "cryptography>=49.0.0",
+]
+
+[project.optional-dependencies]
+vpn = ["wyrm-vpn>=0.3.0"]
+pot = ["wyrm-pot>=0.3.0"]
+
+[project.scripts]
+wyrmd = "wyrm_ids.wyrmd:main"
+
+[project.entry-points."wyrm.commands"]
+ids = "wyrm_ids.cli:register"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]

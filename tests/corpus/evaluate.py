@@ -18,7 +18,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "src"))
+for _package in ("wyrmtap", "wyrm-common", "wyrm-ids", "wyrm-vpn", "wyrm-pot"):
+    sys.path.insert(0, str(ROOT / "packages" / _package / "src"))
 
 from wyrm.config import DetectionConfig
 from wyrm_ids.detector import process_pcap_full

@@ -301,7 +301,7 @@ def test_honeypot_has_no_firewall_nat_or_redirect_commands():
     from pathlib import Path
 
     source = (
-        Path(__file__).resolve().parents[1] / "src" / "wyrm_pot" / "honeypot.py"
+        Path(__file__).resolve().parents[1] / "packages" / "wyrm-pot" / "src" / "wyrm_pot" / "honeypot.py"
     ).read_text(encoding="utf-8").lower()
     for token in (
         "iptables",

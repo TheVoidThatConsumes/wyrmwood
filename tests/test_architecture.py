@@ -12,13 +12,21 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "src"
 
 CASES = [
     # package directory, forbidden top-level imports
-    (SRC / "wyrm", {"wyrm_ids", "wyrm_vpn", "wyrm_pot", "wyrmtap"}),
-    (SRC / "wyrm_vpn", {"wyrm_ids", "wyrm_pot", "wyrmtap"}),
-    (SRC / "wyrm_pot", {"wyrm_ids", "wyrm_vpn", "wyrmtap"}),
+    (
+        ROOT / "packages" / "wyrm-common" / "src" / "wyrm",
+        {"wyrm_ids", "wyrm_vpn", "wyrm_pot", "wyrmtap"},
+    ),
+    (
+        ROOT / "packages" / "wyrm-vpn" / "src" / "wyrm_vpn",
+        {"wyrm_ids", "wyrm_pot", "wyrmtap"},
+    ),
+    (
+        ROOT / "packages" / "wyrm-pot" / "src" / "wyrm_pot",
+        {"wyrm_ids", "wyrm_vpn", "wyrmtap"},
+    ),
     (
         ROOT / "packages" / "wyrmtap" / "src" / "wyrmtap",
         {"wyrm", "wyrm_ids", "wyrm_vpn", "wyrm_pot"},

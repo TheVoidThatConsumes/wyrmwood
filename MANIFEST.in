@@ -7,9 +7,7 @@ include LICENSE
 include pyproject.toml
 include Dockerfile
 include docker-compose.yml
-recursive-include src *.py
-include src/wyrm/py.typed
-graft packages
+recursive-include packaging *
 prune packages/*/build
 prune packages/*/dist
 recursive-include packaging *

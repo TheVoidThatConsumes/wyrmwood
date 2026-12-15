@@ -281,7 +281,11 @@ def test_real_outbox_worker_delivers_under_supervisor(tmp_path):
         outbox.close()
 
     env = dict(os.environ)
-    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
+    root = Path(__file__).resolve().parents[1]
+    env["PYTHONPATH"] = os.pathsep.join(
+        str(root / "packages" / name / "src")
+        for name in ("wyrmtap", "wyrm-common", "wyrm-ids", "wyrm-vpn", "wyrm-pot")
+    )
     supervisor = Supervisor(
         cfg,
         config_path,

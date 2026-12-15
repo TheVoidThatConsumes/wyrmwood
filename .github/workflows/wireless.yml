@@ -6,7 +6,7 @@ name: Wireless parser
 on:
   push:
     paths:
-      - "src/wyrm/wireless.py"
+      - "packages/wyrmtap/src/wyrmtap/_parser.py"
       - "tests/test_wireless.py"
       - "tests/test_wireless_formats.py"
       - "tests/test_wireless_properties.py"
@@ -17,7 +17,7 @@ on:
       - ".github/workflows/wireless.yml"
   pull_request:
     paths:
-      - "src/wyrm/wireless.py"
+      - "packages/wyrmtap/src/wyrmtap/_parser.py"
       - "tests/test_wireless.py"
       - "tests/test_wireless_formats.py"
       - "tests/test_wireless_properties.py"
@@ -46,7 +46,14 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
       - run: python -m pip install --upgrade pip
-      - run: pip install -e packages/wyrmtap -e ".[test]"
+      - run: |
+          pip install \
+            -e packages/wyrmtap \
+            -e packages/wyrm-common \
+            -e packages/wyrm-ids \
+            -e packages/wyrm-vpn \
+            -e packages/wyrm-pot \
+            -e ".[test]"
       - name: Install tshark (differential oracle)
         run: |
           sudo apt-get update

@@ -233,7 +233,13 @@ PIP_INSTALL=(--no-cache-dir --constraint "$SCRIPT_DIR/requirements.lock")
 if [ -n "$WHEELHOUSE" ]; then
   PIP_INSTALL+=(--no-index --find-links "$WHEELHOUSE")
 fi
-"$VENV/bin/pip" install "${PIP_INSTALL[@]}" "$SCRIPT_DIR/packages/wyrmtap" "$SCRIPT_DIR"
+"$VENV/bin/pip" install "${PIP_INSTALL[@]}" \
+  "$SCRIPT_DIR/packages/wyrmtap" \
+  "$SCRIPT_DIR/packages/wyrm-common" \
+  "$SCRIPT_DIR/packages/wyrm-ids" \
+  "$SCRIPT_DIR/packages/wyrm-vpn" \
+  "$SCRIPT_DIR/packages/wyrm-pot" \
+  "$SCRIPT_DIR"
 
 echo "[4/7] writing config"
 if [ ! -f "$CONFIG" ]; then

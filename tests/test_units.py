@@ -171,7 +171,7 @@ def test_release_script_signs_and_checks_tree():
         "TRADEMARK.md MANIFEST.in"
     ) in release
     assert "requirements.lock packaging" in release
-    assert "':(exclude)packaging/deb' packages src" in release
+    assert "':(exclude)packaging/deb' packages" in release
     assert "SHA256SUMS" in release
     assert "openssl pkeyutl -sign -rawin" in release
     assert "SHA256SUMS.sig" in release

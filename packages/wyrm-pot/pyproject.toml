@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wyrm-pot"
+version = "0.3.0"
+description = "Optional passive honeypot add-on for Wyrmwood"
+readme = { text = "The optional Wyrmwood honeypot add-on: passive SSH-labelled and generic TCP listeners that report events through the shared wyrm.events hook. Depends only on wyrm-common.", content-type = "text/markdown" }
+requires-python = ">=3.11"
+license = "Apache-2.0"
+authors = [{ name = "Wyrm contributors" }]
+dependencies = ["wyrm-common>=0.3.0"]
+
+[project.entry-points."wyrm.commands"]
+pot = "wyrm_pot.cli:register"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
