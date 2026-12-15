@@ -1285,15 +1285,21 @@ Common causes:
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -e '.[test]'          # latest deps
-# or, for reproducible pinned dependencies:
-.venv/bin/pip install -r requirements-dev.lock
+# install every workspace package plus the test extras
+.venv/bin/pip install -e packages/wyrmtap -e packages/wyrm-common \
+    -e packages/wyrm-ids -e packages/wyrm-vpn -e packages/wyrm-pot -e '.[test]'
+# or, for reproducible pinned third-party dependencies:
+.venv/bin/pip install -r requirements-dev.lock   # then the -e packages above
 .venv/bin/pytest -q
 ```
 
+With uv, `uv sync --all-packages --all-extras` installs the same workspace set
+from `uv.lock`.
+
 Tests use synthetic Scapy frames (a test extra) only; no hardware or root required.
 CI (`.github/workflows/ci.yml`) runs the suite on Python 3.11-3.14,
-bandit, and a Docker build + fixture smoke test on every push and PR.
+bandit, the package isolation matrix (`.github/workflows/packages.yml`), and a
+Docker build + fixture smoke test on every push and PR.
 Enable the bundled pre-push checks with `bash scripts/install-hooks.sh`
 (pytest, Sigma lint, shell syntax, whitespace; bypass with `SKIP_PREPUSH=1`).
 

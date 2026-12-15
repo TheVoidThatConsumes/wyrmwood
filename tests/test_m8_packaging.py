@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,6 +30,21 @@ def test_packaging_version_is_consistent():
     version = match.group(1)
     init = (ROOT / "packages" / "wyrm-common" / "src" / "wyrm" / "__init__.py").read_text(encoding="utf-8")
     assert f'__version__ = "{version}"' in init
+
+
+def test_component_versions_match_the_product():
+    root = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    version = root["project"]["version"]
+    for package in ("wyrm-common", "wyrm-ids", "wyrm-vpn", "wyrm-pot"):
+        metadata = tomllib.loads(
+            (ROOT / "packages" / package / "pyproject.toml").read_text(encoding="utf-8")
+        )
+        assert metadata["project"]["version"] == version, package
+    # wyrmtap is versioned and released independently of the product.
+    metadata = tomllib.loads(
+        (ROOT / "packages" / "wyrmtap" / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    assert metadata["project"]["name"] == "wyrmtap"
 
 
 def test_packaging_manifest_has_no_secret_paths():
