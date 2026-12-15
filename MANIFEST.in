@@ -8,6 +8,7 @@ include pyproject.toml
 include Dockerfile
 include docker-compose.yml
 recursive-include src *.py
+include src/wyrm/py.typed
 recursive-include packaging *
 prune packaging/deb
 prune tests

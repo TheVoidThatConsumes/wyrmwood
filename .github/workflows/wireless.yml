@@ -1,0 +1,67 @@
+name: Wireless parser
+
+# Independent CI for wyrm.wireless: this suite does not need hardware, root,
+# libpcap or tshark, so it runs on hosted runners across all supported Python
+# versions instead of the self-hosted sensor runner.
+on:
+  push:
+    paths:
+      - "src/wyrm/wireless.py"
+      - "tests/test_wireless.py"
+      - "tests/test_wireless_formats.py"
+      - "tests/test_wireless_properties.py"
+      - "tests/test_wireless_perf.py"
+      - "tests/test_wireless_differential.py"
+      - "docs/WIRELESS-API.md"
+      - "pyproject.toml"
+      - ".github/workflows/wireless.yml"
+  pull_request:
+    paths:
+      - "src/wyrm/wireless.py"
+      - "tests/test_wireless.py"
+      - "tests/test_wireless_formats.py"
+      - "tests/test_wireless_properties.py"
+      - "tests/test_wireless_perf.py"
+      - "tests/test_wireless_differential.py"
+      - "docs/WIRELESS-API.md"
+      - "pyproject.toml"
+      - ".github/workflows/wireless.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  parser:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - run: python -m pip install --upgrade pip
+      - run: pip install -e ".[test]"
+      - name: Install tshark (differential oracle)
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tshark
+      - name: API version
+        run: |
+          python -c "import wyrm.wireless as w; assert w.WIRELESS_API_VERSION == 1"
+      - name: Stdlib-only import (no site-packages)
+        run: |
+          python -S -c "import sys; sys.path.insert(0, 'src'); import wyrm.wireless"
+      - name: Parser tests
+        run: |
+          pytest -q \
+            tests/test_wireless.py \
+            tests/test_wireless_formats.py \
+            tests/test_wireless_properties.py \
+            tests/test_wireless_perf.py \
+            tests/test_wireless_differential.py
