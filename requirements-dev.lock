@@ -3,6 +3,8 @@
 -r requirements.lock
 scapy==2.8.0
 pytest==9.2.0
+hypothesis==6.174.1
+sortedcontainers==2.4.0
 pluggy==1.7.0
 iniconfig==2.3.1
 packaging==26.4
