@@ -41,6 +41,7 @@ a pile of hand-edited systemd units.
 | `PMF_DOWNGRADE` | BSSID beaconed MFPC and later dropped it | optional (`detect_pmf_downgrade`) |
 | `MULTICHANNEL_BSSID` | Same BSSID on multiple channels in one window | optional (`detect_multichannel`) |
 | `MALFORMED_IE` | SSID element longer than 32 octets | optional (`detect_malformed_ie`) |
+| `WEIRD` | Structured IE anomalies: truncated/oversized elements, malformed RSN/WPS | optional (`detect_weird`) |
 | `WPS_BRUTE` | WPS-IE association/probe storm from one source | optional (`detect_wps`, `wps_threshold`) |
 | `CHANNEL_SWITCH_ANNOUNCEMENT` | Beacon carries a CSA element | optional (`detect_csa`) |
 | `MAC_ROTATION` | Many MACs share one multi-SSID probe fingerprint | optional (`detect_mac_rotation`, `mac_rotation_threshold`) |

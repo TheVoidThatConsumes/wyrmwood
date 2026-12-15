@@ -66,6 +66,7 @@ class Frame:
     signal: int | None
     noise: int | None
     ies: tuple[tuple[int, memoryview], ...]
+    ie_truncated: bool = False
 
     def ie_values(self, ie_id: int) -> list[memoryview]:
         return [value for item_id, value in self.ies if item_id == ie_id]
@@ -170,18 +171,23 @@ def parse_frame(
     end = len(view) - 4 if fcs and len(view) >= 4 else len(view)
     offset = header + _MGMT_FIXED.get(subtype, 0)
     ies: list[tuple[int, memoryview]] = []
+    truncated = False
     while offset + 2 <= end and len(ies) < MAX_IE_COUNT:
         ie_id = view[offset]
         length = view[offset + 1]
         start = offset + 2
         stop = start + length
         if stop > end:
+            truncated = True
             break
         ies.append((ie_id, view[start:stop]))
         offset = stop
+    else:
+        if offset + 2 <= end:
+            truncated = True
     return Frame(
         timestamp, frame_type, subtype, protected, addr1, addr2, addr3,
-        channel, signal, noise, tuple(ies),
+        channel, signal, noise, tuple(ies), truncated,
     )
 
 
@@ -206,22 +212,10 @@ def rsn_mfpc(frame: Frame) -> bool | None:
     values = frame.ie_values(48)
     if not values:
         return None
-    info = values[0]
     try:
-        if len(info) < 8:
-            return None
-        pairwise = int.from_bytes(info[6:8], "little")
-        offset = 8 + 4 * pairwise
-        if len(info) < offset + 2:
-            return None
-        akm = int.from_bytes(info[offset : offset + 2], "little")
-        offset += 2 + 4 * akm
-        if len(info) < offset + 2:
-            return None
-        caps = int.from_bytes(info[offset : offset + 2], "little")
-    except (ValueError, IndexError):
+        return parse_rsn(values[0])["mfpc"]
+    except WirelessError:
         return None
-    return bool(caps & 0x0080)
 
 
 def rsn_digest(frame: Frame) -> str | None:
@@ -252,6 +246,88 @@ def fingerprint(frame: Frame, full_ie_ids: Iterable[int] = ()) -> str:
             digest.update(b"\x00")
             digest.update(value)
     return f"v2:{digest.hexdigest()}"
+
+
+def parse_rsn(value: memoryview | bytes) -> dict:
+    """Decode an RSN element; raises WirelessError when it is malformed."""
+    info = bytes(value)
+    if len(info) < 2:
+        raise WirelessError("RSN element truncated")
+    version = int.from_bytes(info[0:2], "little")
+
+    def take(offset: int, size: int) -> int:
+        if offset + size > len(info):
+            raise WirelessError("RSN element truncated")
+        return int.from_bytes(info[offset : offset + size], "little")
+
+    offset = 2
+    if offset + 4 > len(info):
+        raise WirelessError("RSN group cipher missing")
+    group = take(offset, 4)
+    offset += 4
+    pairwise_count = take(offset, 2)
+    offset += 2
+    pairwise = []
+    for _ in range(pairwise_count):
+        pairwise.append(take(offset, 4))
+        offset += 4
+    akm_count = take(offset, 2)
+    offset += 2
+    akm = []
+    for _ in range(akm_count):
+        akm.append(take(offset, 4))
+        offset += 4
+    capabilities = take(offset, 2) if offset + 2 <= len(info) else 0
+    return {
+        "version": version,
+        "group_cipher": group,
+        "pairwise_ciphers": pairwise,
+        "akm_suites": akm,
+        "capabilities": capabilities,
+        "mfpc": bool(capabilities & 0x0080),
+        "mfpr": bool(capabilities & 0x0040),
+    }
+
+
+def parse_wps(value: memoryview | bytes) -> dict | None:
+    """Decode a WPS vendor element (00:50:f2 type 04), or None if not WPS."""
+    info = bytes(value)
+    if len(info) < 4 or info[:4] != b"\x00\x50\xf2\x04":
+        return None
+    attributes: dict[int, bytes] = {}
+    offset = 4
+    while offset + 4 <= len(info):
+        attr = int.from_bytes(info[offset : offset + 2], "big")
+        length = int.from_bytes(info[offset + 2 : offset + 4], "big")
+        body = info[offset + 4 : offset + 4 + length]
+        if len(body) < length:
+            raise WirelessError("WPS attribute truncated")
+        attributes[attr] = body
+        offset += 4 + length
+    return {"oui": "00:50:f2", "type": 4, "attributes": attributes}
+
+
+def weird_reasons(frame: Frame) -> list[str]:
+    """Structured, non-fatal anomalies for a management frame."""
+    reasons: list[str] = []
+    if frame.ie_truncated:
+        reasons.append("ie-truncated")
+    if len(frame.ies) >= MAX_IE_COUNT:
+        reasons.append("ie-limit")
+    for ie_id, value in frame.ies:
+        if ie_id == 0 and len(value) > 32:
+            reasons.append("ssid-too-long")
+        elif ie_id == 48:
+            try:
+                parse_rsn(value)
+            except WirelessError as exc:
+                reasons.append(f"rsn-malformed:{exc}")
+        elif ie_id == 221 and bytes(value[:4]) == b"\x00\x50\xf2\x04":
+            try:
+                parse_wps(value)
+            except WirelessError as exc:
+                reasons.append(f"wps-malformed:{exc}")
+    return sorted(set(reasons))
 
 
 # --- pcap / pcapng -----------------------------------------------------------

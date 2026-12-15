@@ -20,6 +20,7 @@ from .wireless import (
     ssid as _wireless_ssid,
     ssid_len as _wireless_ssid_len,
     ssids as _wireless_ssids,
+    weird_reasons as _wireless_weird_reasons,
 )
 
 from .config import Config, DetectionConfig
@@ -950,6 +951,37 @@ class Detector:
             frame_end=frame_no,
         )
 
+    def _weird_alert(
+        self,
+        *,
+        bssid: str,
+        ssid: str | None,
+        ts: float,
+        frame_no: int,
+        channel: int | None,
+        reasons: list[str],
+    ) -> Alert | None:
+        key = ("WEIRD", bssid)
+        last = self._last_alert.get(key)
+        if last is not None and ts - last < self.config.window_seconds:
+            return None
+        self._last_alert[key] = ts
+        return self._make_alert(
+            type_="WEIRD",
+            severity="low",
+            src=bssid,
+            dst=None,
+            bssid=bssid,
+            ssid=ssid,
+            channel=channel,
+            count=len(reasons),
+            first_ts=ts,
+            last_ts=ts,
+            frame_start=frame_no,
+            frame_end=frame_no,
+            evidence=json.dumps({"reasons": reasons}, sort_keys=True),
+        )
+
     def _channel_check(
         self, *, bssid: str, channel: int, ts: float, frame_no: int
     ) -> Alert | None:
@@ -1356,6 +1388,20 @@ class Detector:
                 self._dev_counters[dst]["disassocs_rx"] += 1
 
         alerts: list[Alert] = []
+
+        if self.config.detect_weird:
+            reasons = _wireless_weird_reasons(frame)
+            if reasons:
+                weird = self._weird_alert(
+                    bssid=bssid or "unknown",
+                    ssid=_ssid(frame),
+                    ts=ts,
+                    frame_no=frame_no,
+                    channel=channel,
+                    reasons=reasons,
+                )
+                if weird:
+                    alerts.append(weird)
 
         if subtype in (12, 10):  # deauth / disassoc
             pmf = self._pmf_alert(

@@ -191,6 +191,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--since", default=None)
     p.add_argument("--limit", type=int, default=None)
     p.add_argument("--apply", action="store_true", help="actually install blocks")
+    p.add_argument(
+        "--verify-audit",
+        action="store_true",
+        help="verify the response audit hash chain and exit",
+    )
     p.add_argument("--json", action="store_true")
 
     p = sub.add_parser(
@@ -908,9 +913,29 @@ def cmd_audit(args) -> int:
 
 
 def cmd_respond(args) -> int:
-    from .respond import respond
+    from .respond import respond, verify_audit_chain
 
     config = _load(args)
+    if args.verify_audit:
+        from pathlib import Path
+
+        result = verify_audit_chain(
+            Path(config.state_dir) / "response-audit.jsonl"
+        )
+        if args.json:
+            print(json.dumps(result, indent=2, sort_keys=True))
+        elif result["ok"]:
+            print(
+                f"audit chain OK: {result['checked']} row(s), "
+                f"legacy {result['legacy']}"
+            )
+        else:
+            print(
+                f"audit chain BROKEN at row {result.get('broken_at')}: "
+                f"{result.get('error')}",
+                file=sys.stderr,
+            )
+        return 0 if result["ok"] else 1
     if args.apply and not config.response.enabled:
         print(
             "wyrm: --apply requires response.enabled=true in the config",

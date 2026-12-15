@@ -25,6 +25,7 @@
     "detect_kick_loop": false,
     "detect_mac_rotation": false,
     "detect_malformed_ie": false,
+    "detect_weird": false,
     "detect_multichannel": false,
     "detect_pmf_downgrade": false,
     "detect_rogue_ap": true,

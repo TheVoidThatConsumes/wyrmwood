@@ -141,3 +141,37 @@ def test_response_config_is_validated_and_round_trips(tmp_path):
     loaded.response.min_severity = "nope"
     with pytest.raises(ValueError, match="response.min_severity"):
         loaded.validate()
+
+
+def test_response_audit_is_hash_chained_and_detects_tampering(tmp_path):
+    from wyrm.respond import audit, verify_audit_chain
+
+    cfg = _config(tmp_path)
+    audit(cfg, {"alert_type": "DEAUTH_FLOOD", "result": "dry-run"})
+    audit(cfg, {"alert_type": "EVIL_TWIN", "result": "skipped"})
+    path = Path(cfg.state_dir) / "response-audit.jsonl"
+    result = verify_audit_chain(path)
+    assert result["ok"] is True
+    assert result["checked"] == 2
+    rows = path.read_text().splitlines()
+    tampered = json.loads(rows[1])
+    tampered["result"] = "applied"
+    rows[1] = json.dumps(tampered, sort_keys=True)
+    path.write_text("\n".join(rows) + "\n")
+    broken = verify_audit_chain(path)
+    assert broken["ok"] is False
+    assert broken["broken_at"] == 2
+
+
+def test_response_audit_tolerates_legacy_rows(tmp_path):
+    from wyrm.respond import audit, verify_audit_chain
+
+    cfg = _config(tmp_path)
+    path = Path(cfg.state_dir) / "response-audit.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('{"legacy": true}\n')
+    audit(cfg, {"alert_type": "DEAUTH_FLOOD", "result": "dry-run"})
+    result = verify_audit_chain(path)
+    assert result["ok"] is True
+    assert result["legacy"] == 1
+    assert result["checked"] == 1

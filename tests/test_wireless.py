@@ -291,3 +291,38 @@ def test_corpus_parity_with_scapy():
                 assert expected[10] == wireless.rsn_digest(frame), path
                 assert expected[11] == len(frame.ies), path
     assert frames > 1000
+
+
+def test_parse_rsn_structured_and_malformed():
+    good = bytes.fromhex("0100000fac040100000fac040100000fac028000")
+    decoded = wireless.parse_rsn(good)
+    assert decoded["version"] == 1
+    assert decoded["mfpc"] is True
+    assert decoded["pairwise_ciphers"] == [0x04AC0F00]
+    for bad in (b"", b"\x01\x00", b"\x01\x00\x00\x0f\xac\x04\x02\x00"):
+        try:
+            wireless.parse_rsn(bad)
+        except wireless.WirelessError:
+            pass
+        else:
+            raise AssertionError(f"accepted malformed RSN {bad!r}")
+
+
+def test_weird_reasons_are_structured():
+    addr = bytes.fromhex("020000000001")
+    header = (
+        struct.pack("<H", 0x0080) + b"\x00\x00" + b"\xff" * 6 + addr + addr + b"\x00\x00"
+    )
+    fixed = struct.pack("<QHH", 0, 100, 0x0431)
+    ies = (
+        bytes([0, 40]) + b"A" * 40
+        + bytes([48, 3]) + b"\x01\x00\x00"
+        + bytes([221, 8]) + bytes.fromhex("0050f20400010063")
+        + bytes([221, 10]) + b"short"
+    )
+    frame = wireless.parse_frame(_radiotap() + header + fixed + ies)
+    reasons = wireless.weird_reasons(frame)
+    assert "ssid-too-long" in reasons
+    assert any(reason.startswith("rsn-malformed") for reason in reasons)
+    assert any(reason.startswith("wps-malformed") for reason in reasons)
+    assert "ie-truncated" in reasons

@@ -10,6 +10,7 @@ The block is effective only where the traffic actually crosses this host
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -98,19 +99,79 @@ def _save_state(config: Config, state: dict) -> None:
         raise
 
 
+def _canonical(value: dict) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+
+
+def _last_audit_hash(path: Path) -> str:
+    try:
+        last = ""
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                if line.strip():
+                    last = line
+        return str(json.loads(last).get("hash") or "")
+    except (OSError, ValueError):
+        return ""
+
+
 def audit(config: Config, entry: dict) -> None:
+    """Append a hash-chained audit row (tamper-evident, append-only)."""
     path = _audit_path(config)
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         **entry,
     }
+    previous = _last_audit_hash(path)
+    digest = hashlib.sha256(
+        (previous + _canonical(payload)).encode("utf-8")
+    ).hexdigest()
+    record = {**payload, "prev": previous, "hash": digest}
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     try:
-        os.write(fd, (json.dumps(payload, sort_keys=True) + "\n").encode("utf-8"))
+        os.write(fd, (_canonical(record) + "\n").encode("utf-8"))
         os.fsync(fd)
     finally:
         os.close(fd)
+
+
+def verify_audit_chain(path: str | os.PathLike[str]) -> dict:
+    """Verify the audit hash chain; legacy unchained rows are counted."""
+    prev = ""
+    checked = 0
+    legacy = 0
+    try:
+        handle = open(path, "r", encoding="utf-8", errors="replace")
+    except OSError as exc:
+        return {"ok": False, "checked": 0, "legacy": 0, "error": str(exc)}
+    with handle:
+        for lineno, line in enumerate(handle, 1):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except ValueError:
+                return {
+                    "ok": False, "checked": checked, "legacy": legacy,
+                    "broken_at": lineno, "error": "invalid JSON",
+                }
+            stored = row.pop("hash", None)
+            row_prev = row.pop("prev", None)
+            if stored is None:
+                legacy += 1
+                continue
+            digest = hashlib.sha256(
+                (prev + _canonical(row)).encode("utf-8")
+            ).hexdigest()
+            if row_prev != prev or digest != stored:
+                return {
+                    "ok": False, "checked": checked, "legacy": legacy,
+                    "broken_at": lineno, "error": "chain mismatch",
+                }
+            prev = stored
+            checked += 1
+    return {"ok": True, "checked": checked, "legacy": legacy, "last_hash": prev}
 
 
 def decide(

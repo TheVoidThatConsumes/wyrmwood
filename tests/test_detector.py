@@ -871,3 +871,21 @@ def test_random_source_auth_flood_is_aggregated():
     assert alerts
     assert alerts[0].src_mac is None
     assert alerts[0].bssid == AP
+
+
+def test_weird_detection_is_opt_in_and_throttled():
+    from wyrm.detector import detect_packets
+
+    pkt = (
+        RadioTap()
+        / Dot11(type=0, subtype=8, addr1=AP, addr2=AP, addr3=AP)
+        / Dot11Beacon()
+        / Dot11Elt(ID=0, info=b"A" * 40)
+    )
+    assert not any(a.type == "WEIRD" for a in detect_packets([pkt], DetectionConfig(window_seconds=10)))
+    cfg = DetectionConfig(window_seconds=10, detect_weird=True)
+    first = detect_packets([pkt], cfg)
+    assert [a.type for a in first].count("WEIRD") == 1
+    assert "ssid-too-long" in first[0].evidence
+    both = detect_packets([pkt, pkt], cfg)
+    assert [a.type for a in both].count("WEIRD") == 1

@@ -157,6 +157,9 @@ class DetectionConfig:
     detect_multichannel: bool = False
     detect_pmf_downgrade: bool = False
     detect_malformed_ie: bool = False
+    # Structured, low-severity anomalies (truncated/oversized IEs, malformed
+    # RSN/WPS). Off by default: they are noisy on hostile captures.
+    detect_weird: bool = False
     # M8 roadmap detections.
     detect_wps: bool = False
     wps_threshold: int = 10
@@ -734,6 +737,7 @@ class Config:
             "detect_multichannel",
             "detect_pmf_downgrade",
             "detect_malformed_ie",
+            "detect_weird",
             "detect_wps",
             "detect_csa",
             "detect_mac_rotation",
