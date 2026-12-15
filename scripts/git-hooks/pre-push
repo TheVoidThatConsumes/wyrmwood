@@ -12,11 +12,18 @@ fi
 root=$(git rev-parse --show-toplevel) || exit 1
 cd "$root" || exit 1
 
+# Prefer the project venv: the hook runs outside any activated shell and the
+# system interpreter usually lacks the test extras (hypothesis, scapy, ...).
+py=python3
+if [ -x "$root/.venv/bin/python" ]; then
+    py="$root/.venv/bin/python"
+fi
+
 echo "pre-push: pytest"
-PYTHONPATH=src python3 -m pytest -q || exit 1
+PYTHONPATH=src "$py" -m pytest -q || exit 1
 
 echo "pre-push: sigma lint"
-python3 scripts/sigma-lint.py packaging/sigma || exit 1
+"$py" scripts/sigma-lint.py packaging/sigma || exit 1
 
 echo "pre-push: shell syntax"
 for f in scripts/*.sh packaging/*.sh; do

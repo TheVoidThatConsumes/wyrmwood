@@ -11,13 +11,28 @@ import struct
 import pytest
 from hypothesis import HealthCheck, given, settings, strategies as st
 
-from wyrm import wireless
+import wyrmtap as wireless
 
 SETTINGS = settings(
     max_examples=250,
     deadline=None,
     suppress_health_check=[HealthCheck.function_scoped_fixture],
 )
+
+# Fixed-size radiotap fields used to build structured headers. Kept local so
+# the test exercises the public parser surface, not private tables.
+KNOWN_FIELDS = {
+    0: (8, 8),    # TSFT
+    1: (1, 1),    # Flags
+    3: (4, 2),    # Channel
+    5: (1, 1),    # dBm antenna signal
+    6: (1, 1),    # dBm antenna noise
+    19: (3, 1),   # MCS
+    20: (8, 4),   # A-MPDU status
+    21: (12, 2),  # VHT
+    22: (12, 8),  # Timestamp
+    23: (12, 2),  # HE
+}
 
 
 # --- generic record fuzzing -------------------------------------------------
@@ -70,11 +85,11 @@ def test_iter_capture_is_total(tmp_path, data):
 
 @st.composite
 def radiotap_headers(draw):
-    known = sorted(wireless._RT_FIELDS)
+    known = sorted(KNOWN_FIELDS)
     bits = draw(st.lists(st.sampled_from(known), max_size=5, unique=True))
     entries = []
     for bit in sorted(bits):
-        size, _align = wireless._RT_FIELDS[bit]
+        size, _align = KNOWN_FIELDS[bit]
         entries.append((bit, size, draw(st.binary(min_size=size, max_size=size))))
     present = 0
     for bit, _size, _payload in entries:
@@ -89,7 +104,7 @@ def test_radiotap_headers_are_total(header, payload):
     data = b""
     offset = 12  # 8-byte fixed header + one presence word
     for bit, size, field in entries:
-        _size, align = wireless._RT_FIELDS[bit]
+        _size, align = KNOWN_FIELDS[bit]
         data += b"\x00" * (-(offset + len(data)) % align)
         data += field
         assert len(field) == size

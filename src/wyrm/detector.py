@@ -8,7 +8,7 @@ from collections import Counter, defaultdict, deque
 from dataclasses import asdict, dataclass
 from typing import Iterable, Iterator
 
-from .wireless import (
+from wyrmtap import (
     Frame,
     WirelessError,
     fingerprint as _wireless_fingerprint,

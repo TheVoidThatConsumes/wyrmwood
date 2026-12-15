@@ -28,7 +28,7 @@ mkdir -p "$STAGE/opt/wyrm/wyrm-src" "$STAGE/DEBIAN"
 # Product payload only: never ship research/, tests/, docs/, scripts/, or
 # build artifacts inside the .deb.
 git -C "$SRC_REPO" archive --format=tar HEAD -- \
-  pyproject.toml README.md LICENSE requirements.lock packaging src \
+  pyproject.toml README.md LICENSE requirements.lock packaging packages src \
   | tar -x -C "$STAGE/opt/wyrm/wyrm-src"
 chmod -R u=rwX,go=rX "$STAGE/opt"
 rm -rf "$STAGE/opt/wyrm/wyrm-src/packaging/deb"

@@ -46,7 +46,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
       - run: python -m pip install --upgrade pip
-      - run: pip install -e ".[test]"
+      - run: pip install -e packages/wyrmtap -e ".[test]"
       - name: Install tshark (differential oracle)
         run: |
           sudo apt-get update
@@ -60,7 +60,7 @@ jobs:
       - name: Type check (strict)
         run: |
           pip install mypy==2.4.1
-          mypy --strict src/wyrm/wireless.py
+          mypy --strict packages/wyrmtap/src/wyrmtap/_parser.py
       - name: Parser tests
         run: |
           pytest -q \

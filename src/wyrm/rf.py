@@ -78,7 +78,7 @@ def aggregate_pcap(
     Non-radiotap or non-802.11 files yield no windows. The function is
     read-only and never opens a capture socket.
     """
-    from .wireless import iter_frames
+    from wyrmtap import iter_frames
 
     buckets: dict[tuple[int, int], dict] = {}
     min_time: float | None = None

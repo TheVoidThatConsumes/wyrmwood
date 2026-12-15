@@ -9,6 +9,9 @@ include Dockerfile
 include docker-compose.yml
 recursive-include src *.py
 include src/wyrm/py.typed
+graft packages
+prune packages/*/build
+prune packages/*/dist
 recursive-include packaging *
 prune packaging/deb
 prune tests

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from wyrm import wireless
+import wyrmtap as wireless
 
 TSHARK = shutil.which("tshark")
 pytestmark = pytest.mark.skipif(TSHARK is None, reason="tshark not installed")

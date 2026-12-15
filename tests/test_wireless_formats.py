@@ -11,7 +11,7 @@ import struct
 
 import pytest
 
-from wyrm import wireless
+import wyrmtap as wireless
 
 
 # --- builders ---------------------------------------------------------------

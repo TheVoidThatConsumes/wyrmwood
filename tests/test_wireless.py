@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import struct
 
-from wyrm import wireless
+import wyrmtap as wireless
 
 
 def _radiotap(freq=2437, signal=-50, fcs=False):

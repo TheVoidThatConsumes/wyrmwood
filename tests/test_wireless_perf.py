@@ -10,7 +10,7 @@ import struct
 import time
 import tracemalloc
 
-from wyrm import wireless
+import wyrmtap as wireless
 
 
 def _beacon(ies: bytes, *, fc: int = 0x0080) -> bytes:

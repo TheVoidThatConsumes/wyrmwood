@@ -14,7 +14,8 @@ RUN apt-get update \
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
-RUN pip install --no-cache-dir .
+COPY packages ./packages
+RUN pip install --no-cache-dir ./packages/wyrmtap .
 
 # Non-root service user for detector/outbox. The capture service overrides
 # this to root in docker-compose.yml because monitor-mode changes need
