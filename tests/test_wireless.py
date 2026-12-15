@@ -326,3 +326,11 @@ def test_weird_reasons_are_structured():
     assert any(reason.startswith("rsn-malformed") for reason in reasons)
     assert any(reason.startswith("wps-malformed") for reason in reasons)
     assert "ie-truncated" in reasons
+
+
+def test_public_api_surface_is_declared():
+    for name in wireless.__all__:
+        assert hasattr(wireless, name), name
+    assert wireless.WIRELESS_API_VERSION == 1
+    assert "parse_frame" in wireless.__all__
+    assert "iter_capture" in wireless.__all__
