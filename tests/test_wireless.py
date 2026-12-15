@@ -180,3 +180,114 @@ def test_scapy_parity_for_header_fields():
     assert frame.channel == 36
     assert frame.signal == -61
     assert wireless.ssid(frame) == "Parity"
+
+
+def test_mutated_frames_only_raise_wireless_error():
+    import random
+
+    rng = random.Random(20261215)
+    seeds = [_radiotap() + _beacon(), _beacon(), _radiotap(fcs=True) + _beacon(fcs=b"\x00\x00\x00\x00")]
+    for _ in range(3000):
+        data = bytearray(rng.choice(seeds))
+        op = rng.randrange(4)
+        if op == 0:
+            data = data[: rng.randrange(len(data) + 1)]
+        elif op == 1:
+            for _ in range(rng.randint(1, 4)):
+                if data:
+                    data[rng.randrange(len(data))] = rng.randrange(256)
+        elif op == 2:
+            data += rng.randbytes(rng.randrange(8))
+        else:
+            pos = rng.randrange(len(data) + 1)
+            data[pos:pos] = rng.randbytes(rng.randrange(1, 6))
+        try:
+            wireless.parse_frame(bytes(data))
+        except wireless.WirelessError:
+            pass
+
+
+def test_corpus_parity_with_scapy():
+    import hashlib
+    import itertools
+    from pathlib import Path
+
+    from scapy.all import Dot11, Dot11Elt, PcapReader, RadioTap
+
+    def scapy_ies(pkt):
+        elt = pkt.getlayer(Dot11Elt)
+        while elt is not None:
+            yield elt
+            payload = getattr(elt, "payload", None)
+            nxt = payload.getlayer(Dot11Elt) if payload is not None else None
+            if nxt is elt:
+                break
+            elt = nxt
+
+    def scapy_fields(pkt):
+        d11 = pkt.getlayer(Dot11)
+        if d11 is None:
+            return None
+        rt = pkt.getlayer(RadioTap)
+        freq = getattr(rt, "ChannelFrequency", None) if rt is not None else None
+        signal = getattr(rt, "dBm_AntSignal", None) if rt is not None else None
+        ssids, mfpc, digest = [], None, None
+        ies = list(scapy_ies(pkt))
+        for elt in ies:
+            ie_id = getattr(elt, "ID", None)
+            info = getattr(elt, "info", b"")
+            if ie_id == 0:
+                ssids.append(info.decode("utf-8", "replace"))
+            elif ie_id == 48:
+                digest = hashlib.sha256(info).hexdigest()
+        return (
+            int(d11.type),
+            int(d11.subtype),
+            bool(d11.FCfield.protected),
+            getattr(d11, "addr1", None),
+            getattr(d11, "addr2", None),
+            getattr(d11, "addr3", None),
+            wireless.freq_to_channel(freq),
+            signal,
+            ssids,
+            mfpc,
+            digest,
+            len(ies),
+        )
+
+    root = Path(__file__).resolve().parents[1]
+    files = sorted(root.rglob("tests/**/*.pcap"))
+    assert files, "corpus pcaps missing"
+    frames = 0
+    for path in files:
+        with PcapReader(str(path)) as reader:
+            for scapy_pkt, frame in itertools.zip_longest(reader, wireless.iter_frames(path)):
+                if scapy_pkt is None or frame is None:
+                    raise AssertionError(f"frame count mismatch in {path}")
+                expected = scapy_fields(scapy_pkt)
+                if expected is None:
+                    continue
+                frames += 1
+                assert (
+                    expected[0],
+                    expected[1],
+                    expected[2],
+                    expected[3],
+                    expected[4],
+                    expected[5],
+                    expected[6],
+                    expected[7],
+                ) == (
+                    frame.type,
+                    frame.subtype,
+                    frame.protected,
+                    frame.addr1,
+                    frame.addr2,
+                    frame.addr3,
+                    frame.channel,
+                    frame.signal,
+                ), path
+                assert expected[8] == wireless.ssids(frame), path
+                assert expected[10] == wireless.rsn_digest(frame), path
+                assert expected[11] == len(frame.ies), path
+    assert frames > 1000
