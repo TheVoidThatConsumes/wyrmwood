@@ -67,6 +67,14 @@ CASES = [
         ["wyrm-common", "wyrmtap", "wyrm-ids"],
         [
             ("ok", ["wyrm", "detect", "--help"]),
+            (
+                "ok",
+                [
+                    "python",
+                    "-c",
+                    "import wyrm_ids.health, wyrm_ids.control, wyrm_ids.doctor",
+                ],
+            ),
             ("fail", ["wyrm", "vpn", "--help"]),
             ("fail", ["python", "-c", "import wyrm_vpn"]),
             ("fail", ["python", "-c", "import wyrm_pot"]),

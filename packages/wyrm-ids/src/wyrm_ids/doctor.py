@@ -16,6 +16,32 @@ from .outbox import Outbox
 from .system import expected_monitor_channel
 from wyrm.util import human_age, parse_link_flags, run, which
 
+try:  # wyrm-vpn is an optional add-on
+    from wyrm_vpn.mdns import status as mdns_status
+    from wyrm_vpn.vpn import interface_state, lan_cidr, network_state, profile_state
+except ImportError:  # pragma: no cover - exercised by the package matrix
+
+    def interface_state(name: str) -> tuple[bool, bool]:
+        return False, False
+
+    def lan_cidr():
+        return None
+
+    def network_state(config: Config):
+        return None
+
+    def profile_state(config: Config):
+        return None
+
+    def mdns_status(config: Config) -> dict:
+        return {}
+
+
+try:  # wyrm-pot is an optional add-on
+    from wyrm_pot.honeypot import STATE_STALE_SECONDS
+except ImportError:  # pragma: no cover - exercised by the package matrix
+    STATE_STALE_SECONDS = 0
+
 
 @dataclass
 class Check:
@@ -591,7 +617,6 @@ def _check_ocelli_transport(config: Config) -> Check:
 
 def _check_strongswan(config: Config) -> list[Check]:
     from wyrm.config import _check_secret_file
-    from wyrm_vpn.vpn import interface_state
 
     cfg = config.vpn
     strong = cfg.strongswan
@@ -711,7 +736,6 @@ def _check_strongswan(config: Config) -> list[Check]:
 
 def _check_vpn_network(config: Config) -> list[Check]:
     """Detect firewall drift after an uplink change and profile pinning."""
-    from wyrm_vpn.vpn import lan_cidr, network_state, profile_state
 
     checks: list[Check] = []
     current = lan_cidr()
@@ -761,7 +785,6 @@ def _check_vpn_network(config: Config) -> list[Check]:
     elif endpoint and endpoint != "auto":
         checks.append(Check("vpn endpoint", "PASS", str(endpoint)))
     else:
-        from wyrm_vpn.mdns import status as mdns_status
 
         mdns = mdns_status(config)
         backend = mdns.get("backend")
@@ -815,7 +838,6 @@ def _check_vpn_network(config: Config) -> list[Check]:
 
 
 def _check_vpn(config: Config) -> list[Check]:
-    from wyrm_vpn.vpn import interface_state
 
     cfg = config.vpn
     present, up = interface_state(cfg.interface)
@@ -1003,8 +1025,6 @@ def _check_vpn(config: Config) -> list[Check]:
 
 
 def _check_honeypot(config: Config) -> list[Check]:
-    from wyrm_pot.honeypot import STATE_STALE_SECONDS
-
     hp = config.honeypot
     state_path = Path(config.state_dir) / "honeypot-state.json"
     if not hp.enabled:

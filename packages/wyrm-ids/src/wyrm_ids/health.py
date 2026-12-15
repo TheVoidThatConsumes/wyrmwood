@@ -17,14 +17,60 @@ from pathlib import Path
 from wyrm import __version__
 from wyrm.config import Config
 from wyrm.contracts import HEALTH_INTERVAL_SECONDS, HEALTH_STALE_AFTER_SECONDS, health_event
-from wyrm_pot.honeypot import STATE_STALE_SECONDS, collect_honeypot_health
 from .fleet import fleet_status
-from wyrm_vpn.mdns import status as mdns_status
 from .outbox import Outbox
 from .system import capture_interfaces, hop_plan_for, mirror_status
 from wyrm.util import run, which
-from wyrm_vpn.vpn import VPN_CONNECTED_WITHIN_SECONDS, collect_vpn_health, lan_cidr, lan_interface, lan_ip, network_state, profile_state
 from .wyrmd import component_states as daemon_component_states
+
+try:  # wyrm-pot is an optional add-on
+    from wyrm_pot.honeypot import STATE_STALE_SECONDS, collect_honeypot_health
+except ImportError:  # pragma: no cover - exercised by the package matrix
+    STATE_STALE_SECONDS = 0
+
+    def collect_honeypot_health(config: Config):
+        return None
+
+
+try:  # wyrm-vpn is an optional add-on
+    from wyrm_vpn.mdns import status as mdns_status
+    from wyrm_vpn.vpn import (
+        VPN_CONNECTED_WITHIN_SECONDS,
+        collect_vpn_health,
+        lan_cidr,
+        lan_interface,
+        lan_ip,
+        network_state,
+        profile_state,
+    )
+except ImportError:  # pragma: no cover - exercised by the package matrix
+    VPN_CONNECTED_WITHIN_SECONDS = 60
+
+    def mdns_status(config: Config) -> dict:
+        return {}
+
+    def collect_vpn_health(config: Config) -> dict:
+        return {
+            "enabled": False,
+            "provider": None,
+            "state": "unavailable",
+            "peers": [],
+        }
+
+    def lan_cidr():
+        return None
+
+    def lan_interface():
+        return None
+
+    def lan_ip():
+        return None
+
+    def network_state(config: Config):
+        return None
+
+    def profile_state(config: Config):
+        return None
 
 
 def _service_state(unit: str) -> str:

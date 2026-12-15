@@ -19,9 +19,43 @@ from urllib.parse import urlparse
 from wyrm import __version__
 from wyrm.config import Config
 from .health import collect_health
-from wyrm_vpn import ike_peers
-from wyrm_vpn.profiles import ProfileError, ProfileStore, build_configured_profile
-from wyrm_vpn.vpn import read_vpn_live_state
+
+try:  # wyrm-vpn is an optional add-on
+    from wyrm_vpn import ike_peers
+    from wyrm_vpn.profiles import ProfileError, ProfileStore, build_configured_profile
+    from wyrm_vpn.vpn import read_vpn_live_state
+except ImportError:  # pragma: no cover - exercised by the package matrix
+    ike_peers = None  # type: ignore[assignment]
+
+    class ProfileError(Exception):
+        """Profile operations are unavailable without wyrm-vpn."""
+
+    class ProfileStore:
+        """Placeholder that keeps the control server up without wyrm-vpn."""
+
+        def __init__(self, path=None):
+            self.path = path
+
+        def list(self):
+            raise ProfileError("wyrm-vpn is not installed")
+
+        def issue(self, *args, **kwargs):
+            raise ProfileError("wyrm-vpn is not installed")
+
+        def consume(self, *args, **kwargs):
+            raise ProfileError("wyrm-vpn is not installed")
+
+        def rotate(self, *args, **kwargs):
+            raise ProfileError("wyrm-vpn is not installed")
+
+        def revoke(self, *args, **kwargs):
+            raise ProfileError("wyrm-vpn is not installed")
+
+    def build_configured_profile(*args, **kwargs):
+        raise ProfileError("wyrm-vpn is not installed")
+
+    def read_vpn_live_state(config):
+        return {}
 
 LOG = logging.getLogger("wyrm_ids.control")
 
