@@ -10,7 +10,7 @@
                  ██████
 ```
 
-# Wyrmwood
+# Wyrmwood™
 
 [![CI](https://github.com/TheVoidThatConsumes/wyrmwood/actions/workflows/ci.yml/badge.svg)](https://github.com/TheVoidThatConsumes/wyrmwood/actions)
 
