@@ -504,6 +504,7 @@ def probe_multi(src, ssids, ts=1000.0, wps=False):
 def assoc_wps(src=STA, bssid=AP, ts=1000.0, wps=True):
     layers = [
         Dot11(type=0, subtype=0, addr1=bssid, addr2=src, addr3=bssid),
+        Dot11AssoReq(cap=0x431, listen_interval=1),
         Dot11Elt(ID=0, info=b"HomeNet"),
     ]
     if wps:

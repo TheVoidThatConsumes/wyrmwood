@@ -63,32 +63,10 @@ def _frequency_to_channel(frequency: int | None) -> int | None:
     return None
 
 
-def _radio_metrics(packet) -> tuple[int | None, int | None, int | None]:
-    from scapy.all import Dot11, RadioTap
-
-    if not packet.haslayer(RadioTap) or not packet.haslayer(Dot11):
+def _frame_metrics(frame) -> tuple[int | None, int | None, int | None]:
+    if frame.type != 0:
         return None, None, None
-    radio = packet[RadioTap]
-    dot11 = packet[Dot11]
-    if getattr(dot11, "type", None) != 0:
-        return None, None, None
-    channel = None
-    frequency = getattr(radio, "ChannelFrequency", None)
-    if frequency is None:
-        frequency = getattr(radio, "ChannelPlusFrequency", None)
-    if isinstance(frequency, int):
-        channel = frequency if 1 <= frequency <= 233 else _frequency_to_channel(frequency)
-    if channel is None:
-        channel_number = getattr(radio, "ChannelPlusNumber", None)
-        if isinstance(channel_number, int) and 1 <= channel_number <= 233:
-            channel = channel_number
-    signal = getattr(radio, "dBm_AntSignal", None)
-    noise = getattr(radio, "dBm_AntNoise", None)
-    return (
-        channel,
-        int(signal) if isinstance(signal, (int, float)) else None,
-        int(noise) if isinstance(noise, (int, float)) else None,
-    )
+    return frame.channel, frame.signal, frame.noise
 
 
 def aggregate_pcap(
@@ -100,29 +78,28 @@ def aggregate_pcap(
     Non-radiotap or non-802.11 files yield no windows. The function is
     read-only and never opens a capture socket.
     """
-    from scapy.all import PcapReader
+    from .wireless import iter_frames
 
     buckets: dict[tuple[int, int], dict] = {}
     min_time: float | None = None
     max_time: float | None = None
-    with PcapReader(str(path)) as reader:
-        for packet in reader:
-            channel, signal, noise = _radio_metrics(packet)
-            if channel is None:
-                continue
-            packet_time = float(packet.time)
-            min_time = packet_time if min_time is None else min(min_time, packet_time)
-            max_time = packet_time if max_time is None else max(max_time, packet_time)
-            start = int(packet_time // window_seconds) * window_seconds
-            bucket = buckets.setdefault(
-                (channel, start),
-                {"frames": 0, "signals": [], "noises": []},
-            )
-            bucket["frames"] += 1
-            if signal is not None:
-                bucket["signals"].append(signal)
-            if noise is not None:
-                bucket["noises"].append(noise)
+    for frame in iter_frames(path):
+        channel, signal, noise = _frame_metrics(frame)
+        if channel is None:
+            continue
+        packet_time = frame.timestamp
+        min_time = packet_time if min_time is None else min(min_time, packet_time)
+        max_time = packet_time if max_time is None else max(max_time, packet_time)
+        start = int(packet_time // window_seconds) * window_seconds
+        bucket = buckets.setdefault(
+            (channel, start),
+            {"frames": 0, "signals": [], "noises": []},
+        )
+        bucket["frames"] += 1
+        if signal is not None:
+            bucket["signals"].append(signal)
+        if noise is not None:
+            bucket["noises"].append(noise)
 
     windows: list[RFWindow] = []
     for (channel, start), bucket in sorted(

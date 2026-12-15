@@ -1,0 +1,182 @@
+from __future__ import annotations
+
+import struct
+
+from wyrm import wireless
+
+
+def _radiotap(freq=2437, signal=-50, fcs=False):
+    present = 0x28 | (0x02 if fcs else 0)
+    fields = b""
+    if fcs:
+        fields += bytes([0x10])          # Flags, 1 byte
+        fields += b"\x00"                # pad for 2-byte Channel alignment
+    fields += struct.pack("<HH", freq, 0x00A0)
+    fields += struct.pack("<b", signal)
+    length = 8 + len(fields)
+    return struct.pack("<BBHI", 0, 0, length, present) + fields
+
+
+def _ies():
+    rsn = (
+        bytes.fromhex("0100")
+        + bytes.fromhex("000fac04")
+        + bytes.fromhex("0100")
+        + bytes.fromhex("000fac04")
+        + bytes.fromhex("0100")
+        + bytes.fromhex("000fac02")
+        + bytes.fromhex("8000")
+    )
+    return (
+        bytes([0, 4]) + b"Test"
+        + bytes([1, 4]) + bytes([0x82, 0x84, 0x8b, 0x96])
+        + bytes([48, len(rsn)]) + rsn
+        + bytes([45, 2]) + bytes([0x1b, 0x00])
+        + bytes([221, 9]) + bytes.fromhex("0050f204104a0001ff")
+    )
+
+
+def _beacon(*, fcs=b"", fc=0x0080):
+    addr = bytes.fromhex("020000000001")
+    header = (
+        struct.pack("<H", fc)
+        + struct.pack("<H", 0)
+        + b"\xff" * 6
+        + addr
+        + addr
+        + struct.pack("<H", 0)
+    )
+    fixed = struct.pack("<QHH", 0, 100, 0x0431)
+    return header + fixed + _ies() + fcs
+
+
+def _pcap(records, linktype=127):
+    out = struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, linktype)
+    for ts, data in records:
+        out += struct.pack("<IIII", int(ts), int((ts % 1) * 1e6), len(data), len(data))
+        out += data
+    return out
+
+
+def _block(block_type, body, endian="<"):
+    length = 12 + len(body)
+    return (
+        struct.pack(endian + "II", block_type, length)
+        + body
+        + struct.pack(endian + "I", length)
+    )
+
+
+def _pcapng(records, linktype=127):
+    shb_body = (
+        struct.pack("<I", 0x1A2B3C4D)
+        + struct.pack("<HH", 1, 0)
+        + struct.pack("<q", -1)
+    )
+    idb_body = struct.pack("<HHI", linktype, 0, 65535)
+    out = _block(0x0A0D0D0A, shb_body) + _block(1, idb_body)
+    for ts, data in records:
+        ticks = int(ts * 1_000_000)
+        body = struct.pack(
+            "<IIIII", 0, ticks >> 32, ticks & 0xFFFFFFFF, len(data), len(data)
+        ) + data + b"\x00" * ((4 - len(data) % 4) % 4)
+        out += _block(6, body)
+    return out
+
+
+def test_parse_radiotap_metadata_and_ies():
+    raw = _radiotap() + _beacon()
+    frame = wireless.parse_frame(raw)
+    assert frame.type == 0 and frame.subtype == 8
+    assert frame.channel == 6
+    assert frame.signal == -50
+    assert frame.addr2 == "02:00:00:00:00:01"
+    assert frame.addr3 == "02:00:00:00:00:01"
+    assert wireless.ssid(frame) == "Test"
+    assert wireless.ssid_len(frame) == 4
+    assert wireless.rsn_mfpc(frame) is True
+    assert wireless.has_wps(frame) is True
+    assert wireless.rsn_digest(frame)
+    assert wireless.fingerprint(frame, [48, 221]).startswith("v2:")
+
+
+def test_raw_80211_without_radiotap():
+    frame = wireless.parse_frame(_beacon(), linktype=105)
+    assert frame.channel is None
+    assert frame.signal is None
+    assert wireless.ssid(frame) == "Test"
+
+
+def test_fcs_is_stripped_when_radiotap_flags_say_present():
+    raw = _radiotap(fcs=True) + _beacon(fcs=b"\xde\xad\xbe\xef")
+    frame = wireless.parse_frame(raw)
+    assert [value.tobytes() for value in frame.ie_values(0)] == [b"Test"]
+    assert frame.has_ie(221)
+
+
+def test_pcap_reader_yields_records():
+    data = _pcap([(1000.5, _radiotap() + _beacon())])
+    path = "/tmp/wyrm-wireless-test.pcap"
+    open(path, "wb").write(data)
+    records = list(wireless.iter_capture(path))
+    assert len(records) == 1
+    assert records[0][1] == 127
+    assert abs(records[0][0] - 1000.5) < 0.001
+    frames = list(wireless.iter_frames(path))
+    assert wireless.ssid(frames[0]) == "Test"
+
+
+def test_pcapng_reader_yields_records():
+    data = _pcapng([(2000.25, _radiotap() + _beacon())])
+    path = "/tmp/wyrm-wireless-test.pcapng"
+    open(path, "wb").write(data)
+    records = list(wireless.iter_capture(path))
+    assert len(records) == 1
+    assert abs(records[0][0] - 2000.25) < 0.01
+    assert records[0][1] == 127
+
+
+def test_truncated_and_malformed_inputs_do_not_crash():
+    for raw in (
+        b"",
+        b"\x00\x00",
+        _radiotap()[:6],
+        _radiotap() + _beacon()[:5],
+        _radiotap() + _beacon()[:22],
+        _radiotap() + _beacon() + b"\x00\x01\xff",
+    ):
+        try:
+            wireless.parse_frame(raw)
+        except wireless.WirelessError:
+            pass
+
+
+def test_truncated_ie_is_ignored_not_read_past_buffer():
+    bad = _beacon()[:-12] + bytes([0, 200]) + b"short"
+    frame = wireless.parse_frame(_radiotap() + bad)
+    assert wireless.ssid(frame) == "Test"
+    assert 200 not in [ie_id for ie_id, _ in frame.ies]
+
+
+def test_scapy_parity_for_header_fields():
+    from scapy.all import Dot11, Dot11Beacon, Dot11Elt, RadioTap
+
+    pkt = (
+        RadioTap(
+            present="Channel+dBm_AntSignal",
+            ChannelFrequency=5180,
+            dBm_AntSignal=-61,
+        )
+        / Dot11(type=0, subtype=8, addr1="ff:ff:ff:ff:ff:ff",
+                addr2="02:00:00:00:00:aa", addr3="02:00:00:00:00:bb")
+        / Dot11Beacon()
+        / Dot11Elt(ID=0, info=b"Parity")
+    )
+    frame = wireless.parse_frame(bytes(pkt))
+    assert frame.type == 0 and frame.subtype == 8
+    assert frame.addr1 == "ff:ff:ff:ff:ff:ff"
+    assert frame.addr2 == "02:00:00:00:00:aa"
+    assert frame.addr3 == "02:00:00:00:00:bb"
+    assert frame.channel == 36
+    assert frame.signal == -61
+    assert wireless.ssid(frame) == "Parity"

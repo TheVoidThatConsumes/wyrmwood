@@ -436,7 +436,7 @@ adapter(s) in monitor mode (optional channel hopping)
 tcpdump -y IEEE802_11_RADIO  →  rotating pcap spool
         │
         ▼
-Scapy parser  →  sliding-window detector  →  alerts.jsonl
+radiotap/802.11 parser  →  sliding-window detector  →  alerts.jsonl
         │
         ├── wyrm alerts / report
         └── EVE / webhook / syslog / Elastic / Ocelli
@@ -1290,7 +1290,7 @@ python3 -m venv .venv
 .venv/bin/pytest -q
 ```
 
-Tests use synthetic Scapy frames only; no hardware or root required.
+Tests use synthetic Scapy frames (a test extra) only; no hardware or root required.
 CI (`.github/workflows/ci.yml`) runs the suite on Python 3.11-3.14,
 bandit, and a Docker build + fixture smoke test on every push and PR.
 Enable the bundled pre-push checks with `bash scripts/install-hooks.sh`

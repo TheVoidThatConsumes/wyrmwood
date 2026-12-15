@@ -8,7 +8,19 @@ from collections import Counter, defaultdict, deque
 from dataclasses import asdict, dataclass
 from typing import Iterable, Iterator
 
-from scapy.all import Dot11, Dot11Elt, PcapReader, RadioTap
+from .wireless import (
+    Frame,
+    WirelessError,
+    fingerprint as _wireless_fingerprint,
+    has_wps as _wireless_has_wps,
+    iter_frames,
+    parse_frame,
+    rsn_digest as _wireless_rsn_digest,
+    rsn_mfpc as _wireless_rsn_mfpc,
+    ssid as _wireless_ssid,
+    ssid_len as _wireless_ssid_len,
+    ssids as _wireless_ssids,
+)
 
 from .config import Config, DetectionConfig
 from .contracts import SCHEMA_VERSION, SOURCE_IDS, alert_identity, stable_id
@@ -56,6 +68,7 @@ def _levenshtein(left: str, right: str) -> int:
     return previous[-1]
 
 LOG = logging.getLogger("wyrm.detector")
+_FINGERPRINT_SCHEME = "v2"
 
 
 @dataclass
@@ -92,213 +105,62 @@ class Alert:
         return asdict(self)
 
 
-def _packet_time(pkt) -> float:
-    try:
-        return float(pkt.time)
-    except (TypeError, ValueError):
-        return 0.0
-
-
-def _channel(pkt, default: int | None) -> int | None:
-    try:
-        rt = pkt.getlayer(RadioTap)
-        if rt is not None:
-            raw = getattr(rt, "ChannelFrequency", None)
-            if raw is None:
-                # Older Scapy uses Channel; reading the field dict avoids the
-                # deprecation warning that getattr(rt, "Channel") raises.
-                raw = getattr(rt, "fields", {}).get("Channel")
-            if raw:
-                return freq_to_channel(raw) or default
-    except Exception as exc:
-        LOG.debug("radiotap channel parse failed: %s", exc)
-    return default
-
-
-def _ssid(pkt) -> str | None:
-    elt = pkt.getlayer(Dot11Elt)
-    while elt is not None:
-        if getattr(elt, "ID", None) == 0:
-            info = getattr(elt, "info", b"")
-            if isinstance(info, bytes):
-                return safe_text(info.decode("utf-8", "replace"))
-            return safe_text(info)
-        payload = getattr(elt, "payload", None)
-        nxt = payload.getlayer(Dot11Elt) if payload is not None else None
-        if nxt is elt:
-            break
-        elt = nxt
-    return None
-
-
-def _ssid_len(pkt) -> int | None:
-    """Length of the SSID element in octets, or None if absent."""
-    elt = pkt.getlayer(Dot11Elt)
-    while elt is not None:
-        if getattr(elt, "ID", None) == 0:
-            info = getattr(elt, "info", b"")
-            if isinstance(info, bytes):
-                return len(info)
-            return len(str(info).encode("utf-8"))
-        payload = getattr(elt, "payload", None)
-        nxt = payload.getlayer(Dot11Elt) if payload is not None else None
-        if nxt is elt:
-            break
-        elt = nxt
-    return None
-
-
-def _rsn_mfpc(pkt) -> bool | None:
-    """Parse the RSN element (ID 48) and return whether MFPC is set.
-
-    True = Management Frame Protection Capable, False = RSN present without
-    MFPC, None = no RSN element or unparseable.
-    """
-    elt = pkt.getlayer(Dot11Elt)
-    while elt is not None:
-        if getattr(elt, "ID", None) == 48:
-            info = getattr(elt, "info", b"")
-            if not isinstance(info, bytes):
-                return None
-            try:
-                if len(info) < 8:
-                    return None
-                pairwise = int.from_bytes(info[6:8], "little")
-                off = 8 + 4 * pairwise
-                if len(info) < off + 2:
-                    return None
-                akm = int.from_bytes(info[off : off + 2], "little")
-                off += 2 + 4 * akm
-                if len(info) < off + 2:
-                    return None
-                caps = int.from_bytes(info[off : off + 2], "little")
-            except (ValueError, IndexError):
-                return None
-            return bool(caps & 0x0080)
-        payload = getattr(elt, "payload", None)
-        nxt = payload.getlayer(Dot11Elt) if payload is not None else None
-        if nxt is elt:
-            break
-        elt = nxt
-    return None
-
-
-def _probe_ssids(pkt) -> list[str]:
-    """All SSID elements carried by one management frame, in order."""
-    ssids: list[str] = []
-    elt = pkt.getlayer(Dot11Elt)
-    while elt is not None:
-        if getattr(elt, "ID", None) == 0:
-            info = getattr(elt, "info", b"")
-            if isinstance(info, bytes):
-                ssids.append(info.decode("utf-8", "replace"))
-            else:
-                ssids.append(str(info))
-        payload = getattr(elt, "payload", None)
-        nxt = payload.getlayer(Dot11Elt) if payload is not None else None
-        if nxt is elt:
-            break
-        elt = nxt
-    return ssids
-
-
-def _has_ie(pkt, ie_id: int) -> bool:
-    elt = pkt.getlayer(Dot11Elt)
-    while elt is not None:
-        if getattr(elt, "ID", None) == ie_id:
-            return True
-        payload = getattr(elt, "payload", None)
-        nxt = payload.getlayer(Dot11Elt) if payload is not None else None
-        if nxt is elt:
-            break
-        elt = nxt
-    return False
-
-
-def _has_wps_ie(pkt) -> bool:
-    """True when a WPS vendor element (221, OUI 00:50:F2, type 04) is present."""
-    elt = pkt.getlayer(Dot11Elt)
-    while elt is not None:
-        if getattr(elt, "ID", None) == 221:
-            info = getattr(elt, "info", b"")
-            if isinstance(info, bytes) and len(info) >= 4 and info[:4] == b"\x00\x50\xf2\x04":
-                return True
-        payload = getattr(elt, "payload", None)
-        nxt = payload.getlayer(Dot11Elt) if payload is not None else None
-        if nxt is elt:
-            break
-        elt = nxt
-    return False
-
-
-def _beacon_fingerprint(pkt, full_ie_ids) -> str:
-    """Hash of the beacon's IE structure and values (SSID excluded).
-
-    Kismet-style fingerprinting, scheme v2: IEs listed in ``full_ie_ids``
-    contribute their complete payload (a marker byte distinguishes "full
-    value present" from "ID only"); all other IEs contribute their ID only.
-    The SSID is excluded so a rename does not read as a fingerprint change.
-    """
-    import hashlib
-
-    digest = hashlib.sha256()
-    full = set(full_ie_ids)
-    elt = pkt.getlayer(Dot11Elt)
-    while elt is not None:
-        ie_id = getattr(elt, "ID", None)
-        if isinstance(ie_id, int) and ie_id != 0:
-            digest.update(bytes([ie_id]))
-            info = getattr(elt, "info", b"")
-            if ie_id in full and isinstance(info, bytes):
-                digest.update(b"\x00")  # marker: full value present
-                digest.update(info)
-        payload = getattr(elt, "payload", None)
-        nxt = payload.getlayer(Dot11Elt) if payload is not None else None
-        if nxt is elt:
-            break
-        elt = nxt
-    return f"{_FINGERPRINT_SCHEME}:{digest.hexdigest()}"
-
-
-_FINGERPRINT_SCHEME = "v2"
-
-
-def _rsn_digest(pkt) -> str | None:
-    """SHA-256 of the RSN element payload, or None when absent."""
-    import hashlib
-
-    elt = pkt.getlayer(Dot11Elt)
-    while elt is not None:
-        if getattr(elt, "ID", None) == 48:
-            info = getattr(elt, "info", b"")
-            if isinstance(info, bytes):
-                return hashlib.sha256(info).hexdigest()
+def _as_frame(packet) -> Frame | None:
+    """Accept a parsed Frame or a Scapy-style packet (tests/back-compat)."""
+    if isinstance(packet, Frame):
+        return packet
+    if hasattr(packet, "getlayer"):
+        try:
+            timestamp = float(getattr(packet, "time", 0.0) or 0.0)
+            return parse_frame(bytes(packet), timestamp=timestamp)
+        except (TypeError, ValueError, WirelessError):
             return None
-        payload = getattr(elt, "payload", None)
-        nxt = payload.getlayer(Dot11Elt) if payload is not None else None
-        if nxt is elt:
-            break
-        elt = nxt
     return None
 
 
-def _signal_dbm(pkt) -> int | None:
-    try:
-        rt = pkt.getlayer(RadioTap)
-        if rt is None:
-            return None
-        value = getattr(rt, "dBm_AntSignal", None)
-        return int(value) if isinstance(value, (int, float)) else None
-    except Exception:
-        return None
+def _ssid(packet) -> str | None:
+    frame = _as_frame(packet)
+    return _wireless_ssid(frame) if frame is not None else None
 
 
-def _protected(d11) -> bool | None:
-    """802.11 Protected Frame flag (used by 802.11w/PMF)."""
-    try:
-        return bool(getattr(d11, "FCfield").protected)
-    except Exception:
-        return None
+def _ssid_len(packet) -> int | None:
+    frame = _as_frame(packet)
+    return _wireless_ssid_len(frame) if frame is not None else None
+
+
+def _rsn_mfpc(packet) -> bool | None:
+    frame = _as_frame(packet)
+    return _wireless_rsn_mfpc(frame) if frame is not None else None
+
+
+def _probe_ssids(packet) -> list[str]:
+    frame = _as_frame(packet)
+    return _wireless_ssids(frame) if frame is not None else []
+
+
+def _has_ie(packet, ie_id: int) -> bool:
+    frame = _as_frame(packet)
+    return frame.has_ie(ie_id) if frame is not None else False
+
+
+def _has_wps_ie(packet) -> bool:
+    frame = _as_frame(packet)
+    return _wireless_has_wps(frame) if frame is not None else False
+
+
+def _beacon_fingerprint(packet, full_ie_ids) -> str:
+    frame = _as_frame(packet)
+    return _wireless_fingerprint(frame, full_ie_ids) if frame is not None else "v2:"
+
+
+def _rsn_digest(packet) -> str | None:
+    frame = _as_frame(packet)
+    return _wireless_rsn_digest(frame) if frame is not None else None
+
+
+def _signal_dbm(packet) -> int | None:
+    frame = _as_frame(packet)
+    return frame.signal if frame is not None else None
 
 
 class Detector:
@@ -1447,21 +1309,21 @@ class Detector:
                 summary[mac]["vendor"] = vendor
         return summary
 
-    def feed(self, pkt, frame_no: int) -> list[Alert]:
+    def feed(self, packet, frame_no: int) -> list[Alert]:
         self._bound_tables()
-        d11 = pkt.getlayer(Dot11)
-        if d11 is None or int(getattr(d11, "type", -1)) != 0:
+        frame = _as_frame(packet)
+        if frame is None or frame.type != 0:
             return []
 
-        subtype = int(getattr(d11, "subtype", -1))
-        ts = _packet_time(pkt)
+        subtype = frame.subtype
+        ts = frame.timestamp
         self._prune_state(ts)
-        channel = _channel(pkt, self.default_channel)
-        protected = _protected(d11)
+        channel = frame.channel or self.default_channel
+        protected = frame.protected
 
-        src = mac_norm(getattr(d11, "addr2", None))
-        dst = mac_norm(getattr(d11, "addr1", None))
-        bssid = mac_norm(getattr(d11, "addr3", None)) or src
+        src = mac_norm(frame.addr2)
+        dst = mac_norm(frame.addr1)
+        bssid = mac_norm(frame.addr3) or src
         if bssid in {"ff:ff:ff:ff:ff:ff", "00:00:00:00:00:00"}:
             bssid = src
 
@@ -1588,7 +1450,7 @@ class Detector:
                 protected=protected,
             )
             result = [alert] if alert else []
-            if self.config.detect_wps and _has_wps_ie(pkt):
+            if self.config.detect_wps and _has_wps_ie(frame):
                 wps = self._window_alert(
                     key=("WPS", src, bssid),
                     ts=ts,
@@ -1688,7 +1550,7 @@ class Detector:
             )
             if aggregate:
                 alerts.append(aggregate)
-            if self.config.detect_wps and _has_wps_ie(pkt):
+            if self.config.detect_wps and _has_wps_ie(frame):
                 wps = self._window_alert(
                     key=("WPS", src, bssid),
                     ts=ts,
@@ -1708,7 +1570,7 @@ class Detector:
             if self.config.detect_mac_rotation:
                 rotation = self._mac_rotation_alert(
                     src=src,
-                    ssids=_probe_ssids(pkt),
+                    ssids=_probe_ssids(frame),
                     ts=ts,
                     frame_no=frame_no,
                     channel=channel,
@@ -1725,7 +1587,7 @@ class Detector:
                 or self.config.detect_pmf_downgrade
             ):
                 return []
-            ssid = _ssid(pkt)
+            ssid = _ssid(frame)
             if not ssid:
                 return []
             if self.config.detect_karma and src is not None:
@@ -1742,7 +1604,7 @@ class Detector:
                     if alert:
                         alerts.append(alert)
                 if self.config.detect_malformed_ie:
-                    length = _ssid_len(pkt)
+                    length = _ssid_len(frame)
                     if length is not None and length > 32:
                         alert = self._malformed_ie_alert(
                             bssid=bssid, ssid=ssid, ts=ts, frame_no=frame_no, channel=channel
@@ -1753,7 +1615,7 @@ class Detector:
                     alert = self._pmf_check(
                         bssid=bssid,
                         ssid=ssid,
-                        mfpc=_rsn_mfpc(pkt),
+                        mfpc=_rsn_mfpc(frame),
                         ts=ts,
                         frame_no=frame_no,
                         channel=channel,
@@ -1763,7 +1625,7 @@ class Detector:
             return alerts
 
         if subtype == 8:  # beacon
-            ssid = _ssid(pkt)
+            ssid = _ssid(frame)
             seen = self._beacons[src or "unknown"]
             cutoff = ts - self.config.window_seconds
             for old_ssid, old_ts in list(seen.items()):
@@ -1785,7 +1647,7 @@ class Detector:
                     if alert:
                         alerts.append(alert)
                 if self.config.detect_malformed_ie:
-                    length = _ssid_len(pkt)
+                    length = _ssid_len(frame)
                     if length is not None and length > 32:
                         alert = self._malformed_ie_alert(
                             bssid=bssid, ssid=ssid, ts=ts, frame_no=frame_no, channel=channel
@@ -1796,7 +1658,7 @@ class Detector:
                     alert = self._pmf_check(
                         bssid=bssid,
                         ssid=ssid,
-                        mfpc=_rsn_mfpc(pkt),
+                        mfpc=_rsn_mfpc(frame),
                         ts=ts,
                         frame_no=frame_no,
                         channel=channel,
@@ -1809,7 +1671,7 @@ class Detector:
                     )
                     if alert:
                         alerts.append(alert)
-                if self.config.detect_csa and _has_ie(pkt, 37):
+                if self.config.detect_csa and _has_ie(frame, 37):
                     alert = self._csa_alert(
                         bssid=bssid, ts=ts, frame_no=frame_no, channel=channel
                     )
@@ -1819,7 +1681,7 @@ class Detector:
                     alert = self._fingerprint_alert(
                         bssid=bssid,
                         fingerprint=_beacon_fingerprint(
-                            pkt, self.config.fingerprint_ie_ids
+                            frame, self.config.fingerprint_ie_ids
                         ),
                         ts=ts,
                         frame_no=frame_no,
@@ -1836,7 +1698,7 @@ class Detector:
                 if self.config.detect_security_downgrade:
                     alert = self._security_alert(
                         bssid=bssid,
-                        digest=_rsn_digest(pkt),
+                        digest=_rsn_digest(frame),
                         ts=ts,
                         frame_no=frame_no,
                         channel=channel,
@@ -1844,7 +1706,7 @@ class Detector:
                     if alert:
                         alerts.append(alert)
                 if self.config.detect_signal_deviation:
-                    signal = _signal_dbm(pkt)
+                    signal = _signal_dbm(frame)
                     if signal is not None:
                         alert = self._signal_alert(
                             bssid=bssid,
@@ -2038,7 +1900,7 @@ def process_pcap_full(
         if state_directory is not None and persist_state
         else None
     )
-    reader = PcapReader(str(path))
+    reader = iter_frames(path)
     try:
         alerts: list[Alert] = []
         if detector is None:
@@ -2052,8 +1914,8 @@ def process_pcap_full(
         else:
             detector.evidence = str(path)
         frames = 0
-        for frame_no, pkt in enumerate(reader, 1):
-            alerts.extend(detector.feed(pkt, frame_no))
+        for frame_no, frame in enumerate(reader, 1):
+            alerts.extend(detector.feed(frame, frame_no))
             frames = frame_no
         alerts.extend(detector.finish())
         detector.save_state()
@@ -2084,13 +1946,10 @@ def process_pcap_full(
                 LOG.exception("behavioral baseline update failed for %s", path)
         return result
     finally:
-        reader.close()
+        close = getattr(reader, "close", None)
+        if close is not None:
+            close()
 
 
 def iter_pcap(path: str) -> Iterator:
-    reader = PcapReader(str(path))
-    try:
-        for pkt in reader:
-            yield pkt
-    finally:
-        reader.close()
+    yield from iter_frames(path)
