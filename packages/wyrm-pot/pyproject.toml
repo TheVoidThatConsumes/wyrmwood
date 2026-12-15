@@ -9,6 +9,7 @@ description = "Optional passive honeypot add-on for Wyrmwood"
 readme = { text = "The optional Wyrmwood honeypot add-on: passive SSH-labelled and generic TCP listeners that report events through the shared wyrm.events hook. Depends only on wyrm-common.", content-type = "text/markdown" }
 requires-python = ">=3.11"
 license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Wyrm contributors" }]
 dependencies = ["wyrm-common>=0.3.0"]
 

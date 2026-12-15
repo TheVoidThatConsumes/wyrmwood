@@ -221,13 +221,25 @@ if [ -d "$STAGE/wheelhouse" ]; then
   # backend (setuptools/wheel) as well as runtime wheels; never contact PyPI.
   PIP_INSTALL+=(--no-index --find-links "$STAGE/wheelhouse")
 fi
-"$VENV/bin/pip" install "${PIP_INSTALL[@]}" "$STAGE" | tail -3
-STAGE_VERSION="$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["project"]["version"])' "$STAGE/pyproject.toml")"
-INSTALLED_VERSION="$("$VENV/bin/wyrm" --version | awk '{print $2}')"
-if [ "$INSTALLED_VERSION" != "$STAGE_VERSION" ]; then
-  echo "wyrm: installed CLI is $INSTALLED_VERSION, expected $STAGE_VERSION" >&2
-  exit 1
-fi
+# Install every workspace distribution, not just the empty meta-package:
+# with --no-deps, installing "$STAGE" alone would leave old components in place.
+"$VENV/bin/pip" install "${PIP_INSTALL[@]}" \
+  "$STAGE/packages/wyrmtap" \
+  "$STAGE/packages/wyrm-common" \
+  "$STAGE/packages/wyrm-ids" \
+  "$STAGE/packages/wyrm-vpn" \
+  "$STAGE/packages/wyrm-pot" \
+  "$STAGE" | tail -3
+for project in "" packages/wyrmtap packages/wyrm-common packages/wyrm-ids \
+               packages/wyrm-vpn packages/wyrm-pot; do
+  expected="$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["project"]["version"])' "$STAGE/$project/pyproject.toml")"
+  name="$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["project"]["name"])' "$STAGE/$project/pyproject.toml")"
+  installed="$("$VENV/bin/pip" show "$name" 2>/dev/null | sed -n 's/^Version: //p')"
+  if [ "$installed" != "$expected" ]; then
+    echo "wyrm: $name is $installed, expected $expected" >&2
+    exit 1
+  fi
+done
 if ! "$VENV/bin/wyrm" config-migrate --help >/dev/null 2>&1; then
   echo "wyrm: installed CLI is missing config-migrate; refusing to continue" >&2
   exit 1

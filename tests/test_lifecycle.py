@@ -359,3 +359,25 @@ def test_python_contract_matches_compatibility_ci_and_readme():
     assert ci_versions == supported
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert f"Python {minimum}" in readme or f"3.11" in readme
+
+
+def test_component_distributions_ship_license_and_notice():
+    for package in (ROOT / "packages").iterdir():
+        if not (package / "pyproject.toml").is_file():
+            continue
+        assert (package / "LICENSE").is_file(), package
+        assert (package / "NOTICE").is_file(), package
+        project = (package / "pyproject.toml").read_text(encoding="utf-8")
+        assert 'license-files = ["LICENSE", "NOTICE"]' in project, package
+
+
+def test_workspace_dependencies_are_bounded():
+    root = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    ids = (ROOT / "packages" / "wyrm-ids" / "pyproject.toml").read_text(
+        encoding="utf-8"
+    )
+    for name in ("wyrm-common", "wyrm-ids", "wyrm-vpn", "wyrm-pot"):
+        assert f'"{name}~=0.3.0"' in root
+    assert '"wyrmtap~=0.1.0"' in root
+    assert '"wyrm-common~=0.3.0"' in ids
+    assert '"wyrmtap~=0.1.0"' in ids

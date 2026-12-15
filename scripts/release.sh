@@ -152,14 +152,25 @@ rm -f "$DIST/SHA256SUMS" "$DIST/SHA256SUMS.sig" "$DIST/SHA256SUMS.mldsa.sig" \
 (
   cd "$DIST"
   files=()
-  for file in \
-    "wyrm-$VERSION.tar.gz" \
-    "wyrmwood_${VERSION}_all.deb" \
-    "wyrmwood-${VERSION}-py3-none-any.whl" \
-    "wyrmwood-${VERSION}.tar.gz" \
-    "wyrmwood-$VERSION-image-attestation.json"; do
-    [ -f "$file" ] && files+=("$file")
-  done
+  add() { [ -f "$1" ] && files+=("$1"); }
+  add "wyrm-$VERSION.tar.gz"
+  add "wyrmwood_${VERSION}_all.deb"
+  add "wyrmwood-$VERSION-image-attestation.json"
+  # Every workspace distribution: the meta-package and each component.
+  while IFS= read -r project; do
+    read -r name version < <(python3 - "$project" <<'PYEOF'
+import sys, tomllib
+project = tomllib.load(open(sys.argv[1], "rb"))["project"]
+print(project["name"], project["version"])
+PYEOF
+)
+    normalized="${name//-/_}"
+    add "${normalized}-${version}-py3-none-any.whl"
+    add "${normalized}-${version}.tar.gz"
+  done < <(
+    printf '%s\n' "$SRC_REPO/pyproject.toml"
+    find "$SRC_REPO/packages" -name pyproject.toml | sort
+  )
   if [ "${#files[@]}" -gt 0 ]; then
     sha256sum "${files[@]}" > SHA256SUMS
   fi

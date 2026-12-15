@@ -9,15 +9,15 @@ description = "Monitor-mode 802.11 IDS: deauth, disassoc and beacon-flood detect
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Wyrm contributors" }]
 keywords = ["wifi", "ids", "802.11", "deauth", "security", "monitor-mode"]
 dependencies = [
-    "wyrm-common>=0.3.0",
-    "wyrmtap>=0.1.0",
-    "wyrm-ids>=0.3.0",
-    "wyrm-vpn>=0.3.0",
-    "wyrm-pot>=0.3.0",
+    "wyrm-common~=0.3.0",
+    "wyrmtap~=0.1.0",
+    "wyrm-ids~=0.3.0",
+    "wyrm-vpn~=0.3.0",
+    "wyrm-pot~=0.3.0",
 ]
 
 [project.optional-dependencies]

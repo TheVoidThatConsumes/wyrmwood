@@ -9,6 +9,7 @@ description = "Shared contracts, configuration, utilities and CLI dispatcher for
 readme = { text = "Shared layer for the Wyrmwood packages: contracts, configuration, utilities, the alert model and the `wyrm` command dispatcher.", content-type = "text/markdown" }
 requires-python = ">=3.11"
 license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Wyrm contributors" }]
 dependencies = []
 

@@ -367,3 +367,34 @@ def test_release_tarball_ships_support_and_security_docs():
     release = (PACKAGING / ".." / "scripts" / "release.sh").read_text(encoding="utf-8")
     assert "SUPPORT.md" in release
     assert "SECURITY.md" in release
+
+
+def test_deploy_installs_and_verifies_every_distribution():
+    deploy = (PACKAGING / "deploy-host.sh").read_text(encoding="utf-8")
+    for package in (
+        "wyrmtap",
+        "wyrm-common",
+        "wyrm-ids",
+        "wyrm-vpn",
+        "wyrm-pot",
+    ):
+        assert f'"$STAGE/packages/{package}"' in deploy
+    assert 'pip" show "$name"' in deploy
+    assert '"$installed" != "$expected"' in deploy
+
+
+def test_release_manifest_covers_every_distribution():
+    release = (PACKAGING / ".." / "scripts" / "release.sh").read_text(
+        encoding="utf-8"
+    )
+    assert 'find "$SRC_REPO/packages" -name pyproject.toml' in release
+    assert '${normalized}-${version}-py3-none-any.whl' in release
+    assert '${normalized}-${version}.tar.gz' in release
+
+
+def test_build_packages_script_builds_the_workspace():
+    script = (PACKAGING / ".." / "scripts" / "build-packages.sh").read_text(
+        encoding="utf-8"
+    )
+    assert "uv build --out-dir" in script
+    assert '"$SRC_REPO"/packages/*' in script

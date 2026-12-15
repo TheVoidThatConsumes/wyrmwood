@@ -567,7 +567,7 @@ def test_strongswan_doctor_accepts_active_apply_unit(monkeypatch):
         if unit == "wyrm-vpn.service"
         else ("FAIL", "inactive"),
     )
-    monkeypatch.setattr("wyrm_vpn.vpn.interface_state", lambda name: (True, True))
+    monkeypatch.setattr("wyrm_ids.doctor.interface_state", lambda name: (True, True))
 
     checks = _check_strongswan(cfg)
     assert all(check.status != "FAIL" for check in checks)
@@ -591,7 +591,7 @@ def test_strongswan_doctor_flags_wireguard_watcher(monkeypatch):
     monkeypatch.setattr("wyrm_ids.doctor.which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr("wyrm_ids.doctor._unit_enabled", lambda unit: "enabled")
     monkeypatch.setattr("wyrm_ids.doctor._service_state", lambda unit: ("PASS", "active"))
-    monkeypatch.setattr("wyrm_vpn.vpn.interface_state", lambda name: (True, True))
+    monkeypatch.setattr("wyrm_ids.doctor.interface_state", lambda name: (True, True))
 
     checks = _check_strongswan(cfg)
     watch = next(

@@ -430,3 +430,32 @@ def test_vpn_short_verbs_issue_the_expected_profile_kind():
     assert args.action == "ios"
     args = parser.parse_args(["vpn", "wireguard", "phone"])
     assert args.action == "wireguard"
+
+
+def test_broken_command_entry_point_does_not_brick_the_cli(monkeypatch, capsys):
+    from wyrm import cli as cli_module
+
+    class Broken:
+        name = "vpn"
+        value = "wyrm_vpn.cli:register"
+
+        def load(self):
+            raise ImportError("cannot import wyrm_vpn")
+
+    class Good:
+        name = "ids"
+        value = "wyrm_ids.cli:register"
+
+        def load(self):
+            def register(sub):
+                sub.add_parser("ids")
+
+            return register
+
+    monkeypatch.setattr(
+        cli_module, "entry_points", lambda group: [Broken(), Good()]
+    )
+    parser = cli_module.build_parser()
+    args = parser.parse_args(["ids"])
+    assert args.command == "ids"
+    assert "skipping command 'vpn'" in capsys.readouterr().err

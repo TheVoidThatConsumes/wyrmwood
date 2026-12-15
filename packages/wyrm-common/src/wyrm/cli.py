@@ -16,8 +16,14 @@ from .config import DEFAULT_CONFIG_PATH
 
 def _register_commands(subparsers) -> None:
     for entry in entry_points(group="wyrm.commands"):
-        register = entry.load()
-        register(subparsers)
+        try:
+            register = entry.load()
+            register(subparsers)
+        except Exception as exc:  # a broken add-on must not brick the CLI
+            print(
+                f"wyrm: skipping command {entry.name!r} ({entry.value}): {exc}",
+                file=sys.stderr,
+            )
 
 
 def build_parser() -> argparse.ArgumentParser:

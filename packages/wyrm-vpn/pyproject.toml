@@ -9,6 +9,7 @@ description = "Optional VPN add-on for Wyrmwood: WireGuard, IKEv2/strongSwan, pr
 readme = { text = "The optional Wyrmwood VPN add-on: WireGuard and IKEv2/strongSwan management, per-device profiles, QR artifacts, mDNS endpoint advertisement and handshake watching. Depends only on wyrm-common.", content-type = "text/markdown" }
 requires-python = ">=3.11"
 license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Wyrm contributors" }]
 dependencies = [
     "wyrm-common>=0.3.0",
