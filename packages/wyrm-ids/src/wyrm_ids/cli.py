@@ -576,9 +576,20 @@ def cmd_respond(args) -> int:
     from .respond import respond, verify_audit_chain
 
     config = _load(args)
+    state_dir = Path(config.state_dir)
+    writable = (
+        os.access(state_dir, os.W_OK)
+        if state_dir.exists()
+        else os.access(state_dir.parent, os.W_OK)
+    )
+    if not writable:
+        print(
+            "wyrm: respond needs root or a writable state_dir "
+            "(try sudo, or set state_dir in the config)",
+            file=sys.stderr,
+        )
+        return 2
     if args.verify_audit:
-        from pathlib import Path
-
         result = verify_audit_chain(
             Path(config.state_dir) / "response-audit.jsonl"
         )

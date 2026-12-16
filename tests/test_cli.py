@@ -459,3 +459,27 @@ def test_broken_command_entry_point_does_not_brick_the_cli(monkeypatch, capsys):
     args = parser.parse_args(["ids"])
     assert args.command == "ids"
     assert "skipping command 'vpn'" in capsys.readouterr().err
+
+
+def test_respond_explains_an_unwritable_state_dir(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from wyrm_ids.cli import cmd_respond
+    from wyrm.config import Config
+
+    path = tmp_path / "config.json"
+    Config(state_dir=str(tmp_path / "state")).save(path)
+    monkeypatch.setattr("wyrm_ids.cli.os.access", lambda *args: False)
+    rc = cmd_respond(
+        SimpleNamespace(
+            config=str(path),
+            apply=False,
+            verify_audit=False,
+            pcap=None,
+            since=None,
+            limit=None,
+            json=False,
+        )
+    )
+    assert rc == 2
+    assert "needs root or a writable state_dir" in capsys.readouterr().err
