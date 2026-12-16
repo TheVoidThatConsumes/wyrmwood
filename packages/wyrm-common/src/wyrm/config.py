@@ -266,7 +266,7 @@ class OutputConfig:
     webhook_url: str | None = None
     webhook_timeout: float = 5.0
     syslog_address: str | None = None
-    syslog_port: int = 420
+    syslog_port: int = 514
     syslog_protocol: str = "udp"  # udp | tcp | tls
     syslog_ca: str | None = None
     syslog_verify_tls: bool = True

@@ -96,22 +96,29 @@ when `ieee-data` is installed; set `detection.oui_file` to override it.
 Five-minute path on a Linux sensor with a dedicated monitor adapter:
 
 ```bash
-# 1. install (from a checkout; signed tarballs use deploy-host.sh)
-sudo bash packaging/install.sh --interface wlan1 --channel 6
-# 2. see what it can do
-sudo wyrm doctor
+sudo wyrm install          # fresh host: guided install and first run
+sudo wyrm update           # existing install: newest signed release
+sudo wyrm doctor           # what works, what doesn't
 sudo wyrm status
-# 3. optional console + UI
-sudo wyrm control          # pair a local Ocelli; restart Ocelli once
-# 4. phone/tablet VPN (optional)
-sudo wyrm vpn android tablet   # Android IKEv2 setup sheet
-sudo wyrm vpn ios tablet       # Apple IKEv2 mobileconfig
+sudo wyrm control          # optional console pairing
+sudo wyrm vpn android tablet   # optional Android IKEv2 sheet
+sudo wyrm vpn ios tablet       # optional Apple IKEv2 profile
 ```
 
-`wyrm install` is the guided equivalent: it writes the config, starts the
-`wyrmd` supervisor, and can wire a local or remote SIEM in one step. The
-control API is loopback-only unless a bearer token is configured. Nothing in
-the default path needs the internet.
+If `wyrm` is not installed yet, start from the signed `.deb` or the offline
+release USB once:
+
+```bash
+sudo bash packaging/deploy-host.sh
+```
+
+It discovers and verifies the newest signed release with no arguments. That
+bootstrap is only needed once; afterwards `wyrm update` is the path.
+
+`wyrm install` discovers the adapter and config, starts the `wyrmd`
+supervisor, and can wire a local or remote SIEM in one step. The control API
+is loopback-only unless a bearer token is configured. Nothing in the default
+path needs the internet.
 
 Requirements:
 

@@ -126,7 +126,7 @@
     "ocelli_verify_tls": true,
     "sensor_id": null,
     "syslog_address": null,
-    "syslog_port": 420,
+    "syslog_port": 514,
     "syslog_protocol": "udp",
     "webhook_timeout": 5.0,
     "webhook_url": null
