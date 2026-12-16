@@ -105,15 +105,15 @@ sudo wyrm vpn android tablet   # optional Android IKEv2 sheet
 sudo wyrm vpn ios tablet       # optional Apple IKEv2 profile
 ```
 
-If `wyrm` is not installed yet, start from the signed `.deb` or the offline
-release USB once:
+If `wyrm` is not installed yet, install the signed `.deb`, or from a release
+checkout run the installer once:
 
 ```bash
-sudo bash packaging/deploy-host.sh
+sudo bash packaging/install.sh
 ```
 
-It discovers and verifies the newest signed release with no arguments. That
-bootstrap is only needed once; afterwards `wyrm update` is the path.
+`deploy-host.sh` upgrades an existing install (it refuses when `/opt/wyrm` is
+absent). Once `wyrm` exists, `wyrm update` is the path.
 
 `wyrm install` discovers the adapter and config, starts the `wyrmd`
 supervisor, and can wire a local or remote SIEM in one step. The control API
