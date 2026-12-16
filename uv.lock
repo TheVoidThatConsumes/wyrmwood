@@ -456,7 +456,7 @@ wheels = [
 
 [[package]]
 name = "wyrm-canary"
-version = "0.3.1"
+version = "0.4.0"
 source = { editable = "packages/wyrm-canary" }
 dependencies = [
     { name = "wyrm-common" },
@@ -467,12 +467,12 @@ requires-dist = [{ name = "wyrm-common", editable = "packages/wyrm-common" }]
 
 [[package]]
 name = "wyrm-common"
-version = "0.3.1"
+version = "0.4.0"
 source = { editable = "packages/wyrm-common" }
 
 [[package]]
 name = "wyrm-ids"
-version = "0.3.1"
+version = "0.4.0"
 source = { editable = "packages/wyrm-ids" }
 dependencies = [
     { name = "cryptography" },
@@ -500,7 +500,7 @@ provides-extras = ["vpn", "pot"]
 
 [[package]]
 name = "wyrm-pot"
-version = "0.3.1"
+version = "0.4.0"
 source = { editable = "packages/wyrm-pot" }
 dependencies = [
     { name = "wyrm-common" },
@@ -511,7 +511,7 @@ requires-dist = [{ name = "wyrm-common", editable = "packages/wyrm-common" }]
 
 [[package]]
 name = "wyrm-vpn"
-version = "0.3.1"
+version = "0.4.0"
 source = { editable = "packages/wyrm-vpn" }
 dependencies = [
     { name = "cryptography" },
@@ -546,7 +546,7 @@ provides-extras = ["test"]
 
 [[package]]
 name = "wyrmwood"
-version = "0.3.1"
+version = "0.4.0"
 source = { editable = "." }
 dependencies = [
     { name = "wyrm-canary" },

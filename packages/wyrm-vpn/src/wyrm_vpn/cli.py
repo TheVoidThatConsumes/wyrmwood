@@ -309,10 +309,10 @@ def _queue_vpn_event(
 ) -> dict:
     from wyrm.contracts import vpn_event
 
-    if not config.outputs.ocelli_url:
-        return {"status": "disabled", "reason": "no Ocelli URL"}
+    if not config.outputs.oculi_url:
+        return {"status": "disabled", "reason": "no Oculi URL"}
     payload = vpn_event(
-        host=config.outputs.ocelli_host or socket.gethostname(),
+        host=config.outputs.oculi_host or socket.gethostname(),
         timestamp=now_iso(),
         event=event,
         interface=config.vpn.interface,
@@ -1007,7 +1007,7 @@ def cmd_vpn(args) -> int:
             _make_wyrm_readable_dir(private_dir)
             key_file = str(private_dir / "server.key")
             cert_file = str(x509_dir / "server.pem")
-            host = (config.outputs.ocelli_host or socket_module.gethostname()).strip()
+            host = (config.outputs.oculi_host or socket_module.gethostname()).strip()
             if not re.fullmatch(r"[A-Za-z0-9.-]{1,253}", host):
                 host = "wyrm.local"
             from wyrm_vpn.vpn import lan_ip

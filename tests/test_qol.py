@@ -99,30 +99,30 @@ def test_psk_setup_file_contains_secret_but_stdout_does_not(tmp_path, monkeypatc
 def test_config_show_redacts_secrets(tmp_path, capsys):
     path = tmp_path / "config.json"
     cfg = Config()
-    cfg.outputs.ocelli_token = "secret-token-123"
+    cfg.outputs.oculi_token = "secret-token-123"
     cfg.save(path)
     assert main(["--config", str(path), "config", "show"]) == 0
     data = json.loads(capsys.readouterr().out)
-    assert data["outputs"]["ocelli_token"] == "***"
+    assert data["outputs"]["oculi_token"] == "***"
     assert (
         main(["--config", str(path), "config", "show", "--show-secrets"]) == 0
     )
     data = json.loads(capsys.readouterr().out)
-    assert data["outputs"]["ocelli_token"] == "secret-token-123"
+    assert data["outputs"]["oculi_token"] == "secret-token-123"
 
 
-def test_config_ocelli_token_stdin(tmp_path, monkeypatch, capsys):
+def test_config_oculi_token_stdin(tmp_path, monkeypatch, capsys):
     path = tmp_path / "config.json"
     _ike_config(path)
     monkeypatch.setattr(sys, "stdin", io.StringIO("stdin-token-456\n"))
     rc = main(
-        ["--config", str(path), "config", "ocelli", "--url", "https://x", "--token-stdin"]
+        ["--config", str(path), "config", "oculi", "--url", "https://x", "--token-stdin"]
     )
     assert rc == 0
-    assert Config.load(path).outputs.ocelli_token == "stdin-token-456"
+    assert Config.load(path).outputs.oculi_token == "stdin-token-456"
 
 
-def test_config_ocelli_token_file(tmp_path, capsys):
+def test_config_oculi_token_file(tmp_path, capsys):
     path = tmp_path / "config.json"
     _ike_config(path)
     token_file = tmp_path / "tok"
@@ -133,7 +133,7 @@ def test_config_ocelli_token_file(tmp_path, capsys):
             "--config",
             str(path),
             "config",
-            "ocelli",
+            "oculi",
             "--url",
             "https://x",
             "--token-file",
@@ -141,7 +141,7 @@ def test_config_ocelli_token_file(tmp_path, capsys):
         ]
     )
     assert rc == 0
-    assert Config.load(path).outputs.ocelli_token == "file-token-789"
+    assert Config.load(path).outputs.oculi_token == "file-token-789"
 
 
 def test_ikev2_missing_swanctl_hint(tmp_path, monkeypatch, capsys):

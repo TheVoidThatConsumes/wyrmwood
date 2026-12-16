@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "product": "wyrmwood",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "event_schema": 1,
   "sigma": "2.1",
   "python": {
@@ -36,10 +36,10 @@
       "name": "Android",
       "deployment": "client",
       "support": "unsupported",
-      "notes": "Not a sensor platform. The built-in IKEv2/IPsec PSK client and the Ocelli web console are the supported roles. Monitor mode needs an old patched device or a USB adapter plus a custom kernel, and the OS throttles Wi-Fi scans."
+      "notes": "Not a sensor platform. The built-in IKEv2/IPsec PSK client and the Oculi web console are the supported roles. Monitor mode needs an old patched device or a USB adapter plus a custom kernel, and the OS throttles Wi-Fi scans."
     }
   ],
-  "ocelli": {
+  "oculi": {
     "event_schema": 1,
     "network_scope": "same-LAN",
     "offline_first": true,
@@ -47,8 +47,8 @@
     "public_relay": false,
     "cross_network": false,
     "notes": [
-      "Wyrm emits the versioned event envelope in src/wyrm/contracts.py; Ocelli consumes that envelope and the Sigma content pack.",
-      "Transport is direct to a local or same-LAN Ocelli endpoint. Wyrm ships no public relay and does not forward between networks; an operator-provided VPN endpoint is not a product default."
+      "Wyrm emits the versioned event envelope in src/wyrm/contracts.py; Oculi consumes that envelope and the Sigma content pack.",
+      "Transport is direct to a local or same-LAN Oculi endpoint. Wyrm ships no public relay and does not forward between networks; an operator-provided VPN endpoint is not a product default."
     ]
   },
   "content_pack": {
@@ -69,8 +69,8 @@
       "decided": true,
       "decided_on": "2026-12-07",
       "policy": "current_minor_full_plus_previous_minor_security",
-      "current_minor": "0.3",
-      "previous_minor": "0.2",
+      "current_minor": "0.4",
+      "previous_minor": "0.3",
       "previous_minor_security_until": "2027-06-07",
       "minimum_security_window_months": 6,
       "details": "The latest minor receives full support. When a new minor ships, the previous minor moves to security-only support for six months, then to end of life. Patch releases within a minor do not restart the clock.",
@@ -99,7 +99,7 @@
     "removal": {
       "status": "none_scheduled",
       "decided": true,
-      "notes": "No interface or content-pack version is scheduled for removal in 0.3.0."
+      "notes": "No content-pack version is scheduled for removal. 0.4.0 ships configuration schema 2: schema 1 configs are rejected with an actionable error and must be rebuilt or migrated manually. This is a one-time breaking rename recorded in the 0.4.0 release notes, outside the normal 90-day notice."
     },
     "emergency_exception": "A security fix may remove a vulnerable interface before the notice period. The advisory records the exception and the fixed version.",
     "announcement": [

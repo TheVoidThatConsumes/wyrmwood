@@ -66,17 +66,17 @@ def register(sub) -> None:
         "--siem",
         choices=["none", "local", "remote"],
         default="none",
-        help="none/local keep alerts on this appliance; remote wires Ocelli",
+        help="none/local keep alerts on this appliance; remote wires Oculi",
     )
     p.add_argument(
-        "--ocelli-url",
+        "--oculi-url",
         default=None,
-        help="Ocelli base URL (required with --siem remote)",
+        help="Oculi base URL (required with --siem remote)",
     )
     p.add_argument(
         "--token-file",
         default=None,
-        help="file containing the Ocelli bearer token (required with "
+        help="file containing the Oculi bearer token (required with "
         "--siem remote); the token is never printed or placed in argv",
     )
     p.add_argument(
@@ -191,12 +191,12 @@ def register(sub) -> None:
     p.add_argument("--interval", type=float, default=60.0)
 
     pfleet = sub.add_parser(
-        "fleet", help="signed fleet config-agent (Ocelli owns fleet state)"
+        "fleet", help="signed fleet config-agent (Oculi owns fleet state)"
     )
     pfleet.add_argument("action", nargs="?", default="status", choices=["status", "sync"])
     _add_config(pfleet)
 
-    p = sub.add_parser("outbox", help="inspect or run the Ocelli delivery outbox")
+    p = sub.add_parser("outbox", help="inspect or run the Oculi delivery outbox")
     _add_config(p)
     osub = p.add_subparsers(dest="action", required=False)
     p.set_defaults(action="status", json=False)
@@ -209,9 +209,9 @@ def register(sub) -> None:
     orun.add_argument("--force", action="store_true")
     orun.add_argument("--interval", type=float, default=2.0)
     orun.add_argument("--batch-size", type=int, default=10,
-                      help="events per poll (default 10; rate stays below Ocelli's limiter)")
+                      help="events per poll (default 10; rate stays below Oculi's limiter)")
 
-    p = sub.add_parser("nids", help="tail Suricata/Zeek logs into the Ocelli outbox")
+    p = sub.add_parser("nids", help="tail Suricata/Zeek logs into the Oculi outbox")
     _add_config(p)
     nsub = p.add_subparsers(dest="action", required=False)
     p.set_defaults(action="status", json=False)
@@ -266,15 +266,15 @@ def register(sub) -> None:
     cset = csub.add_parser("set")
     cset.add_argument("key")
     cset.add_argument("value")
-    cocelli = csub.add_parser("ocelli")
-    cocelli.add_argument("--url", required=True)
-    cocelli.add_argument("--token-file", default=None, help="read the token from a file")
-    cocelli.add_argument("--token-stdin", action="store_true", help="read the token from stdin")
-    cocelli.add_argument("--host", default=None)
-    cocelli.add_argument("--source", choices=["wyrm-ids", "wyrm"], default="wyrm-ids")
-    cocelli.add_argument("--ca", default=None)
-    cocelli.add_argument("--verify-tls", dest="verify_tls", action="store_true", default=True)
-    cocelli.add_argument("--no-verify-tls", dest="verify_tls", action="store_false")
+    coculi = csub.add_parser("oculi")
+    coculi.add_argument("--url", required=True)
+    coculi.add_argument("--token-file", default=None, help="read the token from a file")
+    coculi.add_argument("--token-stdin", action="store_true", help="read the token from stdin")
+    coculi.add_argument("--host", default=None)
+    coculi.add_argument("--source", choices=["wyrm-ids", "wyrm"], default="wyrm-ids")
+    coculi.add_argument("--ca", default=None)
+    coculi.add_argument("--verify-tls", dest="verify_tls", action="store_true", default=True)
+    coculi.add_argument("--no-verify-tls", dest="verify_tls", action="store_false")
     cret = csub.add_parser("retention")
     cret.add_argument("--pcap-days", type=int, required=True)
     cret.add_argument("--alert-days", type=int, default=None)
@@ -299,7 +299,7 @@ def register(sub) -> None:
     p.add_argument("--json", action="store_true")
     p.add_argument("--mac", default=None, help="show one device by MAC")
     p.add_argument("--emit", action="store_true",
-                   help="enqueue the full inventory to Ocelli")
+                   help="enqueue the full inventory to Oculi")
 
     p = sub.add_parser("mirror", help="AP mirror-port / SPAN capture (full L7)")
     _add_config(p)
@@ -321,17 +321,17 @@ def register(sub) -> None:
 
     p = sub.add_parser(
         "control",
-        help="enable the local control API and pair Ocelli",
+        help="enable the local control API and pair Oculi",
     )
     _add_config(p)
     csub = p.add_subparsers(dest="action", required=False)
     p.set_defaults(
-        action="enable", ocelli_config=None, ocelli_token_file=None, json=False
+        action="enable", oculi_config=None, oculi_token_file=None, json=False
     )
     cenable = csub.add_parser("enable")
     _add_config(cenable)
-    cenable.add_argument("--ocelli-config", default=None, metavar="PATH")
-    cenable.add_argument("--ocelli-token-file", default=None, metavar="PATH")
+    cenable.add_argument("--oculi-config", default=None, metavar="PATH")
+    cenable.add_argument("--oculi-token-file", default=None, metavar="PATH")
     cenable.add_argument("--json", action="store_true")
 
     p = sub.add_parser("update", help="install the newest signed release")
@@ -761,7 +761,7 @@ def cmd_replay(args) -> int:
         append_alerts(alerts, config.alert_file)
     sink_results = emit(alerts, config)
     queued = 0
-    if config.outputs.ocelli_url:
+    if config.outputs.oculi_url:
         outbox = Outbox.from_config(config)
         try:
             queued = outbox.enqueue(alerts, config, replay=True)
@@ -930,7 +930,7 @@ def _redacted_config(data: dict, show_secrets: bool = False) -> dict:
     if show_secrets:
         return out
     outputs = out.get("outputs") or {}
-    for key in ("ocelli_token", "elastic_api_key", "webhook_url"):
+    for key in ("oculi_token", "elastic_api_key", "webhook_url"):
         if outputs.get(key):
             outputs[key] = "***"
     control = out.get("control") or {}
@@ -979,7 +979,7 @@ def cmd_config(args) -> int:
             else repr(value)
         )
         changed = f"{args.key}={shown}"
-    elif args.action == "ocelli":
+    elif args.action == "oculi":
         token = None
         if args.token_file:
             try:
@@ -1002,7 +1002,7 @@ def cmd_config(args) -> int:
         if not token and sys.stdin.isatty():
             import getpass
 
-            token = getpass.getpass("Ocelli token: ").strip()
+            token = getpass.getpass("Oculi token: ").strip()
         if not token:
             print(
                 "wyrm: no token provided; use --token-stdin or --token-file",
@@ -1010,21 +1010,21 @@ def cmd_config(args) -> int:
             )
             return 2
         outputs = data["outputs"]
-        outputs["ocelli_url"] = args.url
-        outputs["ocelli_token"] = token
-        outputs["ocelli_source"] = args.source
-        outputs["ocelli_verify_tls"] = bool(args.verify_tls)
-        outputs["ocelli_ca"] = args.ca
+        outputs["oculi_url"] = args.url
+        outputs["oculi_token"] = token
+        outputs["oculi_source"] = args.source
+        outputs["oculi_verify_tls"] = bool(args.verify_tls)
+        outputs["oculi_ca"] = args.ca
         if args.ca:
             try:
-                outputs["ocelli_ca_sha256"] = hashlib.sha256(Path(args.ca).read_bytes()).hexdigest()
+                outputs["oculi_ca_sha256"] = hashlib.sha256(Path(args.ca).read_bytes()).hexdigest()
             except OSError as exc:
                 print(f"wyrm: cannot read CA: {exc}", file=sys.stderr)
                 return 2
         else:
-            outputs["ocelli_ca_sha256"] = None
-        outputs["ocelli_host"] = args.host
-        changed = f"ocelli_url={args.url} source={args.source}"
+            outputs["oculi_ca_sha256"] = None
+        outputs["oculi_host"] = args.host
+        changed = f"oculi_url={args.url} source={args.source}"
     elif args.action == "retention":
         data["retention"]["pcap_days"] = args.pcap_days
         if args.alert_days is not None:
@@ -1119,8 +1119,8 @@ def cmd_devices(args) -> int:
 
     config = _load(args)
     if args.emit:
-        if not config.outputs.ocelli_url:
-            print("wyrm: Ocelli is not configured", file=sys.stderr)
+        if not config.outputs.oculi_url:
+            print("wyrm: Oculi is not configured", file=sys.stderr)
             return 2
         events = build_device_events(config)
         from .outbox import Outbox
@@ -1244,7 +1244,7 @@ def cmd_mirror(args) -> int:
 
 
 def cmd_control(args) -> int:
-    from wyrm.pairing import PairingError, ocelli_running, pair_ocelli
+    from wyrm.pairing import PairingError, oculi_running, pair_oculi
 
     if not is_root():
         print(
@@ -1254,11 +1254,11 @@ def cmd_control(args) -> int:
         return 2
     config = _load(args)
     try:
-        result = pair_ocelli(
+        result = pair_oculi(
             config,
             args.config,
-            ocelli_config=getattr(args, "ocelli_config", None),
-            ocelli_token_file=getattr(args, "ocelli_token_file", None),
+            oculi_config=getattr(args, "oculi_config", None),
+            oculi_token_file=getattr(args, "oculi_token_file", None),
         )
     except PairingError as exc:
         print(f"wyrm: {exc}", file=sys.stderr)
@@ -1279,18 +1279,18 @@ def cmd_control(args) -> int:
         else:
             print("wyrm: control API configured, but wyrmd did not restart", file=sys.stderr)
         return 1
-    result["ocelli_restart_required"] = ocelli_running(
-        result.get("ocelli_user_uid")
+    result["oculi_restart_required"] = oculi_running(
+        result.get("oculi_user_uid")
     )
     if getattr(args, "json", False):
         print(json.dumps(result, indent=2, sort_keys=True))
     else:
         print(f"control API: enabled on 127.0.0.1:{result['port']}")
-        print(f"Ocelli config: {result['ocelli_config']}")
-        print(f"Ocelli token file: {result['ocelli_token_file']} (0600)")
+        print(f"Oculi config: {result['oculi_config']}")
+        print(f"Oculi token file: {result['oculi_token_file']} (0600)")
         print("wyrmd: restarted")
-        if result["ocelli_restart_required"]:
-            print("Ocelli: restart required to load the new token")
+        if result["oculi_restart_required"]:
+            print("Oculi: restart required to load the new token")
     return 0
 
 

@@ -2,7 +2,7 @@
 
 The appliance is same-LAN and offline-first: this wizard never configures a
 public relay, a cloud tenant, or a cross-network tunnel. It writes a validated
-config, optionally wires the remote Ocelli SIEM sink, and on a root host runs
+config, optionally wires the remote Oculi SIEM sink, and on a root host runs
 the packaged ``packaging/install.sh`` (or enables the already-installed
 ``wyrmd`` unit). Secrets are only ever read from files and are never printed
 or placed on a command line.
@@ -11,8 +11,8 @@ Typical use::
 
     sudo wyrm install --interface wlan1 --channel 6
     sudo wyrm install --siem remote \
-        --ocelli-url https://ocelli.example:8443 \
-        --token-file /root/ocelli.token
+        --oculi-url https://oculi.example:8443 \
+        --token-file /root/oculi.token
 """
 
 from __future__ import annotations
@@ -172,13 +172,13 @@ def _read_token(path: str) -> str:
 
 def _clear_remote_siem(config: Config) -> None:
     outputs = config.outputs
-    outputs.ocelli_url = None
-    outputs.ocelli_token = None
-    outputs.ocelli_ca = None
-    outputs.ocelli_ca_sha256 = None
-    outputs.ocelli_cert = None
-    outputs.ocelli_key = None
-    outputs.ocelli_host = None
+    outputs.oculi_url = None
+    outputs.oculi_token = None
+    outputs.oculi_ca = None
+    outputs.oculi_ca_sha256 = None
+    outputs.oculi_cert = None
+    outputs.oculi_key = None
+    outputs.oculi_host = None
 
 
 def _build_config(
@@ -189,7 +189,7 @@ def _build_config(
     input_fn,
 ) -> tuple[Config, str, str]:
     interface, channel, vpn, siem = _normalise(args)
-    ocelli_url = _get(args, "ocelli_url")
+    oculi_url = _get(args, "oculi_url")
     token_file = _get(args, "token_file")
 
     if interactive:
@@ -198,10 +198,10 @@ def _build_config(
         vpn = _prompt_choice(input_fn, "VPN", vpn, VPN_CHOICES)
         siem = _prompt_choice(input_fn, "SIEM", siem, SIEM_CHOICES)
         if siem == "remote":
-            ocelli_url = _prompt(input_fn, "Ocelli URL", ocelli_url or "")
+            oculi_url = _prompt(input_fn, "Oculi URL", oculi_url or "")
             token_file = _prompt(
                 input_fn,
-                "Ocelli token file (contents are never echoed)",
+                "Oculi token file (contents are never echoed)",
                 token_file or "",
             )
 
@@ -214,18 +214,18 @@ def _build_config(
     config.channel = channel
 
     if siem == "remote":
-        if not ocelli_url:
-            raise WizardError("remote SIEM requires --ocelli-url")
+        if not oculi_url:
+            raise WizardError("remote SIEM requires --oculi-url")
         if not token_file:
             raise WizardError("remote SIEM requires --token-file")
         token = _read_token(str(token_file))
-        config.outputs.ocelli_url = str(ocelli_url).strip()
-        config.outputs.ocelli_token = token
-        config.outputs.ocelli_source = "wyrm-ids"
+        config.outputs.oculi_url = str(oculi_url).strip()
+        config.outputs.oculi_token = token
+        config.outputs.oculi_source = "wyrm-ids"
     else:
-        if ocelli_url or token_file:
+        if oculi_url or token_file:
             print(
-                "wyrm: note: --ocelli-url/--token-file apply only to "
+                "wyrm: note: --oculi-url/--token-file apply only to "
                 "--siem remote; ignoring them",
                 file=sys.stderr,
             )
@@ -291,7 +291,7 @@ def _service_commands(
         ]
         if vpn == "strongswan":
             command.append("--with-ikev2")
-        # Never pass an Ocelli token: install.sh accepts one inline, but the
+        # Never pass an Oculi token: install.sh accepts one inline, but the
         # token is already in the 0600 config and must not enter argv.
         return [command], "", True
     if not shutil.which("systemctl"):
@@ -330,7 +330,7 @@ def _vpn_summary(choice: str, config: Config) -> str:
 def _siem_summary(choice: str) -> str:
     if choice == "remote":
         return (
-            "remote Ocelli sink at the operator-provided URL "
+            "remote Oculi sink at the operator-provided URL "
             "(token stored in config; no relay or cloud service is added)"
         )
     if choice == "local":
@@ -356,7 +356,7 @@ def _print_plan(
     print(f"  vpn:       {_vpn_summary(vpn, config)}")
     print(f"  siem:      {_siem_summary(siem)}")
     if siem == "remote":
-        print("  ocelli:    token would be read from the token file; value never printed")
+        print("  oculi:    token would be read from the token file; value never printed")
     print("planned actions:")
     if exists and not yes:
         print(
@@ -411,7 +411,7 @@ def _print_next_steps(config: Config, vpn: str, siem: str) -> None:
         else:
             print("  sudo wyrm vpn enable-ikev2 --psk   # LAN clients only")
     if siem == "remote":
-        print("  sudo wyrm outbox status   # confirm the Ocelli sink is draining")
+        print("  sudo wyrm outbox status   # confirm the Oculi sink is draining")
     print(f"  {LAN_ONLY_NOTE}")
 
 
@@ -542,7 +542,7 @@ def run_install(
     print(f"  vpn:       {_vpn_summary(vpn, config)}")
     print(f"  siem:      {_siem_summary(siem)}")
     if siem == "remote":
-        print("  ocelli:    configured; bearer token is in the config and was never printed")
+        print("  oculi:    configured; bearer token is in the config and was never printed")
 
     if note:
         print(f"wyrm: {note}")

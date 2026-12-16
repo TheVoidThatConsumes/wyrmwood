@@ -1,6 +1,6 @@
 """Signed fleet config-agent.
 
-Ocelli owns fleet state; this agent polls a signed config envelope, verifies it
+Oculi owns fleet state; this agent polls a signed config envelope, verifies it
 with an Ed25519 public key, caches the last-good copy, and runs offline. It
 never logs the bearer token, signature material, or config contents.
 """
@@ -18,7 +18,12 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, urlparse
-from urllib.request import Request, urlopen
+from urllib.request import (
+    HTTPSHandler,
+    HTTPRedirectHandler,
+    Request,
+    build_opener,
+)
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -64,15 +69,22 @@ def sensor_id(config: Config) -> str:
 def _read_secret_file(path: str, label: str) -> str:
     p = Path(path)
     try:
-        mode = stat.S_IMODE(p.stat().st_mode)
+        info = os.lstat(p)
     except OSError as exc:
         raise FleetError(f"cannot stat {label}: {exc}") from exc
-    if mode & 0o077:
+    if stat.S_ISLNK(info.st_mode):
+        raise FleetError(f"{label} must not be a symlink")
+    if not stat.S_ISREG(info.st_mode):
+        raise FleetError(f"{label} must be a regular file")
+    if stat.S_IMODE(info.st_mode) & 0o077:
         raise FleetError(f"{label} must not be group/world readable")
+    if info.st_uid not in {0, os.geteuid()}:
+        raise FleetError(f"{label} must be owned by root or the current user")
+    fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
     try:
-        return p.read_text(encoding="utf-8").strip()
-    except OSError as exc:
-        raise FleetError(f"cannot read {label}: {exc}") from exc
+        return os.read(fd, 1 << 20).decode("utf-8").strip()
+    finally:
+        os.close(fd)
 
 
 def token(config: Config) -> str:
@@ -187,7 +199,18 @@ def _require_secure_manager_url(config: Config) -> None:
         )
 
 
-def fetch_signed_config(config: Config, *, opener=urlopen) -> dict:
+def _no_redirect_opener(request, *, timeout, context):
+    class _NoRedirect(HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+
+    handlers = [_NoRedirect()]
+    if context is not None:
+        handlers.append(HTTPSHandler(context=context))
+    return build_opener(*handlers).open(request, timeout=timeout)
+
+
+def fetch_signed_config(config: Config, *, opener=_no_redirect_opener) -> dict:
     _require_secure_manager_url(config)
     request = Request(
         _url(config),

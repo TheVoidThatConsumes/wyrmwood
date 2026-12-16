@@ -35,8 +35,8 @@ fi
 SRC_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST="$SRC_REPO/dist"
 
-if ! git -C "$SRC_REPO" diff --quiet --exit-code; then
-  echo "release: working tree is dirty; commit or stash first" >&2
+if [ -n "$(git -C "$SRC_REPO" status --porcelain)" ]; then
+  echo "release: working tree is dirty (staged, unstaged or untracked); commit first" >&2
   exit 1
 fi
 if ! command -v openssl >/dev/null 2>&1; then
@@ -130,7 +130,9 @@ else
   exit 1
 fi
 
-VERSION="$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["project"]["version"])' "$SRC_REPO/pyproject.toml")"
+# Read the version from HEAD, the same revision the tarball is built from.
+VERSION="$(git -C "$SRC_REPO" show HEAD:pyproject.toml \
+  | python3 -c 'import sys,tomllib; print(tomllib.load(sys.stdin.buffer)["project"]["version"])')"
 REF="$(git -C "$SRC_REPO" rev-parse HEAD)"
 mkdir -p "$DIST"
 OUT="$DIST/wyrm-$VERSION.tar.gz"
@@ -145,17 +147,30 @@ fi
 tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \
   -C "$STAGE" -cf - . | gzip -n > "$OUT"
 
-# A signed manifest covers the tarball and convenience artifacts. New releases
-# do not create minisign signatures; remove stale ones for this version.
-rm -f "$DIST/SHA256SUMS" "$DIST/SHA256SUMS.sig" "$DIST/SHA256SUMS.mldsa.sig" \
-  "$DIST/SHA256SUMS.minisig" "$OUT.minisig"
+# A signed manifest covers the tarball and convenience artifacts. Build,
+# verify and sign a temporary manifest first: a failure must never destroy
+# the previous good one.
+SUMS_TMP="$DIST/SHA256SUMS.new"
+SIG_TMP="$DIST/SHA256SUMS.sig.new"
+ML_TMP="$DIST/SHA256SUMS.mldsa.sig.new"
+rm -f "$SUMS_TMP" "$SIG_TMP" "$ML_TMP"
 (
   cd "$DIST"
   files=()
-  add() { [ -f "$1" ] && files+=("$1"); }
+  add() {
+    if [ -f "$1" ]; then
+      files+=("$1")
+    else
+      echo "release: missing artifact: $1" >&2
+      return 1
+    fi
+  }
   add "wyrm-$VERSION.tar.gz"
   add "wyrmwood_${VERSION}_all.deb"
   add "wyrmwood-$VERSION-image-attestation.json"
+  add "wyrmwood-$VERSION-image-attestation.json.sig"
+  add "wyrmwood-$VERSION.spdx.json"
+  add "wyrmwood-$VERSION.cdx.json"
   # Every workspace distribution: the meta-package and each component.
   while IFS= read -r project; do
     read -r name version < <(python3 - "$project" <<'PYEOF'
@@ -171,29 +186,34 @@ PYEOF
     printf '%s\n' "$SRC_REPO/pyproject.toml"
     find "$SRC_REPO/packages" -name pyproject.toml | sort
   )
-  if [ "${#files[@]}" -gt 0 ]; then
-    sha256sum "${files[@]}" > SHA256SUMS
-  fi
+  sha256sum "${files[@]}" > "$(basename "$SUMS_TMP")"
 )
+( cd "$DIST" && sha256sum -c "$(basename "$SUMS_TMP")" >/dev/null )
 
 # --- OpenSSL Ed25519 (required) and ML-DSA-65 (optional) --------------------
 echo "release: signing SHA256SUMS with Ed25519 (OpenSSL)"
-openssl pkeyutl -sign -rawin -in "$DIST/SHA256SUMS" -inkey "$ED_KEY" \
-  -passin "file:$PASS_FILE" -out "$DIST/SHA256SUMS.sig"
+openssl pkeyutl -sign -rawin -in "$SUMS_TMP" -inkey "$ED_KEY" \
+  -passin "file:$PASS_FILE" -out "$SIG_TMP"
 openssl pkeyutl -verify -rawin -pubin -inkey "$ED_PUB" \
-  -in "$DIST/SHA256SUMS" -sigfile "$DIST/SHA256SUMS.sig"
+  -in "$SUMS_TMP" -sigfile "$SIG_TMP"
 
 if [ -f "$ML_KEY" ]; then
   if openssl pkeyutl -help 2>&1 | grep -q -- '-rawin'; then
     echo "release: signing SHA256SUMS with ML-DSA-65 (OpenSSL)"
-    openssl pkeyutl -sign -rawin -in "$DIST/SHA256SUMS" -inkey "$ML_KEY" \
-      -passin "file:$PASS_FILE" -out "$DIST/SHA256SUMS.mldsa.sig"
+    openssl pkeyutl -sign -rawin -in "$SUMS_TMP" -inkey "$ML_KEY" \
+      -passin "file:$PASS_FILE" -out "$ML_TMP"
     openssl pkeyutl -verify -rawin -pubin -inkey "$ML_PUB" \
-      -in "$DIST/SHA256SUMS" -sigfile "$DIST/SHA256SUMS.mldsa.sig"
+      -in "$SUMS_TMP" -sigfile "$ML_TMP"
   else
     echo "release: warning: openssl pkeyutl -rawin is unavailable; skipping optional ML-DSA-65 signature" >&2
   fi
 fi
+
+# Publish the new manifest only after every signature verified.
+mv "$SUMS_TMP" "$DIST/SHA256SUMS"
+mv "$SIG_TMP" "$DIST/SHA256SUMS.sig"
+[ -f "$ML_TMP" ] && mv "$ML_TMP" "$DIST/SHA256SUMS.mldsa.sig"
+rm -f "$DIST/SHA256SUMS.minisig" "$OUT.minisig"
 
 cat <<EOF
 release:

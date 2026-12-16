@@ -173,3 +173,23 @@ def test_vpn_verify_endpoint_unsupported_is_501(tmp_path, monkeypatch):
         assert "not running" in result["error"]
     finally:
         server.stop()
+
+
+def test_artifact_delivery_is_loopback_only():
+    from wyrm_ids.control import _is_loopback
+
+    assert _is_loopback("127.0.0.1") is True
+    assert _is_loopback("::1") is True
+    assert _is_loopback("192.168.1.5") is False
+
+
+def test_repeated_bad_tokens_are_throttled(tmp_path, monkeypatch):
+    server, base, _ = _start(tmp_path, monkeypatch)
+    try:
+        for _ in range(10):
+            status, _, _ = _request(base, "GET", "/version", "wrong")
+            assert status == 401
+        status, _, _ = _request(base, "GET", "/version", "wrong")
+        assert status == 429
+    finally:
+        server.stop()

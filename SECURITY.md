@@ -16,8 +16,8 @@ public issue with exploit details.
 - Do not run Wyrm on an interface that carries your only network connection.
 - Keep `/etc/wyrm/config.json` at `0640` or stricter. It should never contain a
   Wi-Fi password.
-- Sink credentials (Ocelli bearer token, Elastic API key, webhook URL) live in
-  the config. Prefer localhost/VPN transport and TLS; verify Ocelli's CA rather
+- Sink credentials (Oculi bearer token, Elastic API key, webhook URL) live in
+  the config. Prefer localhost/VPN transport and TLS; verify Oculi's CA rather
   than disabling verification outside a local lab.
 
 ## CVE response

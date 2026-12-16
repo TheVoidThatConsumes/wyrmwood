@@ -6,7 +6,7 @@ Usage:
 
 The linter intentionally depends only on PyYAML and the standard library so
 it can run in CI before the project package is installed. It validates the
-metadata, source names, identifiers and correlation references that Ocelli
+metadata, source names, identifiers and correlation references that Oculi
 relies on when it loads the pack.
 """
 from __future__ import annotations

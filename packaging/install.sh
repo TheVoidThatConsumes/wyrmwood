@@ -18,13 +18,13 @@ SKIP_PACKAGES="${WYRM_SKIP_PACKAGES:-0}"
 # The supervisor (wyrmd) is the default service model; --legacy-units opts
 # into the old split capture/detector/outbox model instead.
 LEGACY_UNITS=0
-# Optional one-shot wiring: Ocelli sink and sensor identity can be provided
+# Optional one-shot wiring: Oculi sink and sensor identity can be provided
 # here so a fresh install needs no post-install config commands.
-OCELLI_URL="${WYRM_OCELLI_URL:-}"
-OCELLI_TOKEN=""
-OCELLI_TOKEN_STDIN=0
-OCELLI_HOST="${WYRM_OCELLI_HOST:-}"
-OCELLI_CA="${WYRM_OCELLI_CA:-}"
+OCULI_URL="${WYRM_OCULI_URL:-}"
+OCULI_TOKEN=""
+OCULI_TOKEN_STDIN=0
+OCULI_HOST="${WYRM_OCULI_HOST:-}"
+OCULI_CA="${WYRM_OCULI_CA:-}"
 SENSOR_ID="${WYRM_SENSOR_ID:-}"
 
 while [ "$#" -gt 0 ]; do
@@ -36,35 +36,35 @@ while [ "$#" -gt 0 ]; do
     --with-ikev2) WITH_IKEV2=1; shift ;;
     --skip-packages) SKIP_PACKAGES=1; shift ;;
     --legacy-units) LEGACY_UNITS=1; shift ;;
-    --ocelli-url) OCELLI_URL="${2:?missing value}"; shift 2 ;;
-    --ocelli-token-stdin) OCELLI_TOKEN_STDIN=1; shift ;;
-    --ocelli-host) OCELLI_HOST="${2:?missing value}"; shift 2 ;;
-    --ocelli-ca) OCELLI_CA="${2:?missing value}"; shift 2 ;;
+    --oculi-url) OCULI_URL="${2:?missing value}"; shift 2 ;;
+    --oculi-token-stdin) OCULI_TOKEN_STDIN=1; shift ;;
+    --oculi-host) OCULI_HOST="${2:?missing value}"; shift 2 ;;
+    --oculi-ca) OCULI_CA="${2:?missing value}"; shift 2 ;;
     --sensor-id) SENSOR_ID="${2:?missing value}"; shift 2 ;;
     -h|--help)
-      echo "usage: sudo $0 [--interface wlan1] [--channel 6] [--allow-default-interface] [--with-live-test] [--with-ikev2] [--skip-packages] [--legacy-units] [--ocelli-url URL] [--ocelli-token-stdin] [--ocelli-host HOST] [--ocelli-ca CA] [--sensor-id NAME]"
+      echo "usage: sudo $0 [--interface wlan1] [--channel 6] [--allow-default-interface] [--with-live-test] [--with-ikev2] [--skip-packages] [--legacy-units] [--oculi-url URL] [--oculi-token-stdin] [--oculi-host HOST] [--oculi-ca CA] [--sensor-id NAME]"
       exit 0
       ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
 
-if [ "$OCELLI_TOKEN_STDIN" = 1 ]; then
+if [ "$OCULI_TOKEN_STDIN" = 1 ]; then
   if [ -t 0 ]; then
-    printf "Ocelli token: " >&2
-    IFS= read -rs OCELLI_TOKEN
+    printf "Oculi token: " >&2
+    IFS= read -rs OCULI_TOKEN
     printf "\n" >&2
   else
-    IFS= read -r OCELLI_TOKEN
+    IFS= read -r OCULI_TOKEN
   fi
 fi
-if [ -n "$OCELLI_URL" ] && [ -z "$OCELLI_TOKEN" ]; then
+if [ -n "$OCULI_URL" ] && [ -z "$OCULI_TOKEN" ]; then
   if [ -t 0 ]; then
-    printf "Ocelli token: " >&2
-    IFS= read -rs OCELLI_TOKEN
+    printf "Oculi token: " >&2
+    IFS= read -rs OCULI_TOKEN
     printf "\n" >&2
   else
-    echo "wyrm: --ocelli-url requires --ocelli-token-stdin in non-interactive installs" >&2
+    echo "wyrm: --oculi-url requires --oculi-token-stdin in non-interactive installs" >&2
     exit 2
   fi
 fi
@@ -229,7 +229,7 @@ fi
 if [ -z "$WHEELHOUSE" ]; then
   "$VENV/bin/pip" install --upgrade pip
 fi
-PIP_INSTALL=(--no-cache-dir --constraint "$SCRIPT_DIR/requirements.lock")
+PIP_INSTALL=(--no-cache-dir --force-reinstall --constraint "$SCRIPT_DIR/requirements.lock")
 if [ -n "$WHEELHOUSE" ]; then
   PIP_INSTALL+=(--no-index --find-links "$WHEELHOUSE")
 fi
@@ -256,28 +256,33 @@ chmod 0640 "$CONFIG"
 # Normalize old configs in place; upgrade keeps a timestamped backup and
 # preserves the existing mode/owner.
 TMP_UPGRADE="$(mktemp /tmp/wyrm-upgrade.XXXXXX.json)"
-"$VENV/bin/wyrm" config-migrate --config "$CONFIG" >"$TMP_UPGRADE"
-# Optional one-shot wiring: Ocelli sink + stable sensor identity.
-if [ -n "$OCELLI_URL" ] && [ -n "$OCELLI_TOKEN" ]; then
+if ! "$VENV/bin/wyrm" config-migrate --config "$CONFIG" >"$TMP_UPGRADE" 2>&1; then
+  echo "wyrm: the existing config is incompatible with this version" >&2
+  echo "      back it up, then either migrate it to schema 2 or run:" >&2
+  echo "      sudo wyrm install --yes" >&2
+  exit 2
+fi
+# Optional one-shot wiring: Oculi sink + stable sensor identity.
+if [ -n "$OCULI_URL" ] && [ -n "$OCULI_TOKEN" ]; then
   # The bearer token never goes through argv: write it to a 0600 temp file
-  # and hand the path to `config ocelli` (process listings/history safe).
-  TMP_TOKEN="$(mktemp /tmp/wyrm-ocelli-token.XXXXXX)"
-  printf '%s\n' "$OCELLI_TOKEN" > "$TMP_TOKEN"
+  # and hand the path to `config oculi` (process listings/history safe).
+  TMP_TOKEN="$(mktemp /tmp/wyrm-oculi-token.XXXXXX)"
+  printf '%s\n' "$OCULI_TOKEN" > "$TMP_TOKEN"
   chmod 0600 "$TMP_TOKEN"
-  OCELLI_ARGS=(--url "$OCELLI_URL" --token-file "$TMP_TOKEN")
-  if [ -n "$OCELLI_HOST" ]; then
-    OCELLI_ARGS+=(--host "$OCELLI_HOST")
+  OCULI_ARGS=(--url "$OCULI_URL" --token-file "$TMP_TOKEN")
+  if [ -n "$OCULI_HOST" ]; then
+    OCULI_ARGS+=(--host "$OCULI_HOST")
   fi
-  if [ -n "$OCELLI_CA" ]; then
-    if [ ! -r "$OCELLI_CA" ]; then
-      echo "wyrm: Ocelli CA is not readable: $OCELLI_CA" >&2
+  if [ -n "$OCULI_CA" ]; then
+    if [ ! -r "$OCULI_CA" ]; then
+      echo "wyrm: Oculi CA is not readable: $OCULI_CA" >&2
       exit 1
     fi
-    install -m 0640 -o root -g wyrm "$OCELLI_CA" /etc/wyrm/ocelli-ca.crt
-    OCELLI_ARGS+=(--ca /etc/wyrm/ocelli-ca.crt)
+    install -m 0640 -o root -g wyrm "$OCULI_CA" /etc/wyrm/oculi-ca.crt
+    OCULI_ARGS+=(--ca /etc/wyrm/oculi-ca.crt)
   fi
-  "$VENV/bin/wyrm" --config "$CONFIG" config ocelli "${OCELLI_ARGS[@]}" >/dev/null
-  echo "  wired Ocelli sink: $OCELLI_URL"
+  "$VENV/bin/wyrm" --config "$CONFIG" config oculi "${OCULI_ARGS[@]}" >/dev/null
+  echo "  wired Oculi sink: $OCULI_URL"
 fi
 if [ -n "$SENSOR_ID" ]; then
   "$VENV/bin/wyrm" --config "$CONFIG" config set outputs.sensor_id "$SENSOR_ID" >/dev/null
@@ -327,7 +332,7 @@ if [ "$LEGACY_UNITS" = "1" ]; then
   systemctl start wyrm-detector.service || true
   systemctl enable wyrm-outbox.service
   systemctl start wyrm-outbox.service || true
-  # Enable the heartbeat timer but do not start it until Ocelli accepts health.
+  # Enable the heartbeat timer but do not start it until Oculi accepts health.
   systemctl enable wyrm-health.timer
   systemctl enable wyrm-capture.service
   systemctl start wyrm-capture.service || \

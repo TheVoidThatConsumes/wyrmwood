@@ -10,6 +10,7 @@ The block is effective only where the traffic actually crosses this host
 """
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
@@ -21,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from wyrm.config import Config
+from wyrm.util import write_private_atomic
 
 TABLE = "wyrm_response"
 _RANK = {"info": 0, "low": 1, "medium": 2, "warning": 2, "high": 3, "critical": 4}
@@ -49,7 +51,7 @@ def _field(alert: Any, key: str) -> Any:
 def _is_mac(value: str) -> bool:
     import re
 
-    return bool(re.match(_MAC, value))
+    return bool(re.fullmatch(_MAC, value))
 
 
 def _is_ipv4(value: str) -> bool:
@@ -81,59 +83,56 @@ def _load_state(config: Config) -> dict:
 
 
 def _save_state(config: Config, state: dict) -> None:
-    path = _state_path(config)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(state, handle, indent=2, sort_keys=True)
-            handle.write("\n")
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
-    except Exception:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
-        raise
+    write_private_atomic(
+        _state_path(config),
+        (json.dumps(state, indent=2, sort_keys=True) + "\n").encode("utf-8"),
+    )
 
 
 def _canonical(value: dict) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"))
 
 
-def _last_audit_hash(path: Path) -> str:
+def _last_hash_from(raw: str) -> str:
+    last = ""
+    for line in raw.splitlines():
+        if line.strip():
+            last = line
     try:
-        last = ""
-        with path.open("r", encoding="utf-8", errors="replace") as handle:
-            for line in handle:
-                if line.strip():
-                    last = line
         return str(json.loads(last).get("hash") or "")
-    except (OSError, ValueError):
+    except ValueError:
         return ""
 
 
 def audit(config: Config, entry: dict) -> None:
-    """Append a hash-chained audit row (tamper-evident, append-only)."""
+    """Append a hash-chained audit row under an exclusive lock."""
     path = _audit_path(config)
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         **entry,
     }
-    previous = _last_audit_hash(path)
-    digest = hashlib.sha256(
-        (previous + _canonical(payload)).encode("utf-8")
-    ).hexdigest()
-    record = {**payload, "prev": previous, "hash": digest}
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    fd = os.open(
+        path,
+        os.O_RDWR | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0),
+        0o600,
+    )
     try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        size = os.fstat(fd).st_size
+        os.lseek(fd, 0, os.SEEK_SET)
+        previous = _last_hash_from(os.read(fd, size).decode("utf-8", "replace"))
+        digest = hashlib.sha256(
+            (previous + _canonical(payload)).encode("utf-8")
+        ).hexdigest()
+        record = {**payload, "prev": previous, "hash": digest}
         os.write(fd, (_canonical(record) + "\n").encode("utf-8"))
         os.fsync(fd)
     finally:
-        os.close(fd)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
 
 
 def verify_audit_chain(path: str | os.PathLike[str]) -> dict:
@@ -159,6 +158,11 @@ def verify_audit_chain(path: str | os.PathLike[str]) -> dict:
             stored = row.pop("hash", None)
             row_prev = row.pop("prev", None)
             if stored is None:
+                if checked:
+                    return {
+                        "ok": False, "checked": checked, "legacy": legacy,
+                        "broken_at": lineno, "error": "unchained row after chain",
+                    }
                 legacy += 1
                 continue
             digest = hashlib.sha256(
@@ -240,6 +244,16 @@ def block_script(target: str, seconds: int) -> str:
     )
 
 
+def _nft_table_exists() -> bool:
+    proc = subprocess.run(
+        ["nft", "list", "table", "inet", TABLE],
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    return proc.returncode == 0
+
+
 def _nft(script: str) -> None:
     proc = subprocess.run(
         ["nft", "-f", "-"],
@@ -283,7 +297,8 @@ def respond(
         audit(config, entry)
         return entry
     try:
-        _nft(ensure_script())
+        if not _nft_table_exists():
+            _nft(ensure_script())
         _nft(block_script(str(decision.target), config.response.block_seconds))
     except (OSError, subprocess.SubprocessError, ResponseError) as exc:
         entry["result"] = "error"

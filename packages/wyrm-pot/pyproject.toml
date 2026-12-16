@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wyrm-pot"
-version = "0.3.1"
+version = "0.4.0"
 description = "Passive honeypot listeners with connection and rate caps for early warning."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -25,7 +25,7 @@ classifiers = [
     "Topic :: System :: Networking :: Monitoring",
 ]
 authors = [{ name = "Wyrm contributors" }]
-dependencies = ["wyrm-common>=0.3.0"]
+dependencies = ["wyrm-common~=0.4.0"]
 
 [project.entry-points."wyrm.commands"]
 pot = "wyrm_pot.cli:register"

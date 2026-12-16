@@ -241,7 +241,7 @@ def test_build_device_events_emits_changed_inventory(tmp_path):
     from wyrm_ids.devices import build_device_events
 
     cfg = Config(state_dir=str(tmp_path / "state"))
-    cfg.outputs.ocelli_host = "sensor-1"
+    cfg.outputs.oculi_host = "sensor-1"
     cfg.outputs.sensor_id = "sensor-wifi-01"
     store = DeviceStore(device_store_path(cfg))
     store.merge(
@@ -270,7 +270,7 @@ def test_build_device_events_skips_randomized_macs(tmp_path):
     from wyrm_ids.devices import build_device_events
 
     cfg = Config(state_dir=str(tmp_path / "state"))
-    cfg.outputs.ocelli_host = "sensor-1"
+    cfg.outputs.oculi_host = "sensor-1"
     cfg.outputs.sensor_id = "sensor-wifi-01"
     store = DeviceStore(device_store_path(cfg))
     for mac in ("fe:fb:24:44:51:8d", "02:00:00:00:00:01", "aa:bb:cc:dd:ee:ff"):

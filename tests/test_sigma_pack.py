@@ -250,13 +250,13 @@ def test_correlation_count_fixtures_satisfy_condition():
 def test_registry_ownership_and_deprecation_contract():
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     assert manifest["content_owner"] == "wyrmwood"
-    assert manifest["evaluation_owner"] == "ocelli"
+    assert manifest["evaluation_owner"] == "oculi"
     assert all(rule["owner"] == "wyrmwood" for rule in manifest["rules"])
     assert all(
-        correlation["owner"] == "ocelli"
+        correlation["owner"] == "oculi"
         for correlation in manifest["correlations"]
     )
     assert "must not re-implement" in manifest["duplicate_policy"]
     assert manifest["deprecated"] == []
     assert manifest["compatibility"]["sigma"] == "2.1"
-    assert manifest["compatibility"]["ocelli_event_schema"] == 1
+    assert manifest["compatibility"]["oculi_event_schema"] == 1

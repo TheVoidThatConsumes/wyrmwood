@@ -177,7 +177,9 @@ def safe_text(value: object, limit: int = 512) -> str:
     return cleaned[:limit]
 
 
-def write_private_atomic(path, data: bytes, mode: int = 0o600) -> None:
+def write_private_atomic(
+    path, data: bytes, mode: int = 0o600, uid: int | None = None, gid: int | None = None
+) -> None:
     """Write ``data`` to ``path`` via a unique O_EXCL temp + fsync + rename.
 
     A fixed ``<name>.tmp`` can be pre-created or raced by another process.
@@ -190,6 +192,8 @@ def write_private_atomic(path, data: bytes, mode: int = 0o600) -> None:
     tmp = Path(tmp_name)
     try:
         os.fchmod(fd, mode)
+        if uid is not None:
+            os.fchown(fd, uid, -1 if gid is None else gid)
         os.write(fd, data)
         os.fsync(fd)
         os.close(fd)

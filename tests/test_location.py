@@ -162,7 +162,7 @@ def test_query_gpsd_unreachable():
 
 def test_export_includes_sensor_position(tmp_path):
     cfg = Config(state_dir=str(tmp_path / "state"))
-    cfg.outputs.ocelli_host = "sensor-north"
+    cfg.outputs.oculi_host = "sensor-north"
     cfg.location.sensors = [
         {"name": "sensor-north", "x": 0, "y": 20, "lat": 52.52, "lon": 13.405}
     ]

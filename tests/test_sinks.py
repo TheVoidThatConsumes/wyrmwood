@@ -9,7 +9,7 @@ import pytest
 from wyrm.config import Config
 from wyrm_ids.detector import Alert
 from wyrm_ids.outbox import Outbox
-from wyrm_ids.sinks import _post_json, emit, eve_event, ocelli_event
+from wyrm_ids.sinks import _post_json, emit, eve_event, oculi_event
 
 
 def make_alert() -> Alert:
@@ -38,8 +38,8 @@ def test_eve_event_shape():
     assert ev["wifi"]["bssid"] == "bb:bb:bb:bb:bb:bb"
 
 
-def test_ocelli_event_shape():
-    ev = ocelli_event(make_alert(), host="sensor-1")
+def test_oculi_event_shape():
+    ev = oculi_event(make_alert(), host="sensor-1")
     assert ev["event_type"] == "alert"
     assert ev["source"] == "wyrm-ids"
     assert ev["host"] == "sensor-1"
@@ -95,9 +95,9 @@ def test_outbox_posts_envelope(tmp_path):
     thread.start()
     try:
         cfg = Config(state_dir=str(tmp_path / "state"))
-        cfg.outputs.ocelli_url = f"http://127.0.0.1:{server.server_port}"
-        cfg.outputs.ocelli_token = "test-token"
-        cfg.outputs.ocelli_host = "sensor-1"
+        cfg.outputs.oculi_url = f"http://127.0.0.1:{server.server_port}"
+        cfg.outputs.oculi_token = "test-token"
+        cfg.outputs.oculi_host = "sensor-1"
         outbox = Outbox.from_config(cfg)
         try:
             assert outbox.enqueue([make_alert()], cfg) == 1

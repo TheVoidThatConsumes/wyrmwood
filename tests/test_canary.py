@@ -21,7 +21,7 @@ def _config(tmp_path, **overrides) -> Config:
         spool_dir=str(tmp_path / "spool"),
         alert_file=str(tmp_path / "alerts.jsonl"),
     )
-    cfg.outputs.ocelli_host = "sensor"
+    cfg.outputs.oculi_host = "sensor"
     cfg.canary.enabled = True
     for key, value in overrides.items():
         setattr(cfg.canary, key, value)
@@ -93,7 +93,7 @@ def test_record_hit_is_metadata_only_and_rate_limited(tmp_path, monkeypatch):
         cfg, store, token.id,
         peer_ip="192.0.2.10", peer_port=5555, protocol="tcp", port=8099,
         http_method="GET", http_path=f"/c/{token.id}?token=SHOULD-NOT-STORE",
-        user_agent="curl/8", limiter=limiter,
+        limiter=limiter,
     )
     assert event["source"] == "wyrm-canary"
     assert event["data"]["canary"]["http_path"] == f"/c/{token.id}"
@@ -206,3 +206,30 @@ def test_canary_run_is_explicit_and_needs_no_enabled_flag(tmp_path, monkeypatch)
     rc = cmd_canary(SimpleNamespace(config=str(path), canary_action="run"))
     assert rc == 0
     assert called
+
+
+def test_canary_config_rejects_strings_wildcards_and_bad_zones(tmp_path):
+    import pytest
+
+    cfg = _config(tmp_path)
+    cfg.canary.allow_lan = "false"  # type: ignore[assignment]
+    with pytest.raises(ValueError, match="allow_lan must be boolean"):
+        cfg.validate()
+    cfg = _config(tmp_path, bind="0.0.0.0", allow_lan=True)
+    with pytest.raises(ValueError, match="concrete unicast"):
+        cfg.validate()
+    cfg = _config(tmp_path, bind="::1")
+    with pytest.raises(ValueError, match="must be IPv4"):
+        cfg.validate()
+    cfg = _config(tmp_path, zone="not a zone")
+    with pytest.raises(ValueError, match="zone must be a DNS name"):
+        cfg.validate()
+    cfg = _config(tmp_path, bind="192.0.2.10", allow_lan=True)
+    cfg.validate()
+
+
+def test_hit_limiter_is_bounded():
+    limiter = canary.HitLimiter(5, max_keys=3)
+    for index in range(10):
+        limiter.allow("token", f"192.0.2.{index}", now=1000 + index)
+    assert len(limiter._hits) <= 3

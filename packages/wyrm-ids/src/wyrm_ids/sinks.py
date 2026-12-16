@@ -11,7 +11,7 @@ from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_ope
 
 from wyrm.alerts import append_jsonl
 from wyrm.config import Config, OutputConfig
-from wyrm.contracts import OCELLI_SEVERITY, SEVERITY_LABEL, SIGNATURE_IDS, alert_envelope
+from wyrm.contracts import OCULI_SEVERITY, SEVERITY_LABEL, SIGNATURE_IDS, alert_envelope
 from .detector import Alert
 
 LOG = logging.getLogger("wyrm_ids.sinks")
@@ -71,8 +71,8 @@ def eve_event(alert: Alert) -> dict:
     }
 
 
-def ocelli_event(alert: Alert, host: str, source: str | None = None) -> dict:
-    """Ocelli event envelope; the outbox owns delivery."""
+def oculi_event(alert: Alert, host: str, source: str | None = None) -> dict:
+    """Oculi event envelope; the outbox owns delivery."""
     return alert_envelope(alert, host, source=source)
 
 
@@ -118,15 +118,15 @@ def _post_json(
             return {"raw": raw.decode("utf-8", "replace")}
 
 
-def _ocelli_context(cfg: OutputConfig) -> ssl.SSLContext | None:
-    if not cfg.ocelli_url or not cfg.ocelli_url.lower().startswith("https://"):
+def _oculi_context(cfg: OutputConfig) -> ssl.SSLContext | None:
+    if not cfg.oculi_url or not cfg.oculi_url.lower().startswith("https://"):
         return None
-    ctx = ssl.create_default_context(cafile=cfg.ocelli_ca)
-    if not cfg.ocelli_verify_tls:
+    ctx = ssl.create_default_context(cafile=cfg.oculi_ca)
+    if not cfg.oculi_verify_tls:
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
-    if cfg.ocelli_cert and cfg.ocelli_key:
-        ctx.load_cert_chain(cfg.ocelli_cert, cfg.ocelli_key)
+    if cfg.oculi_cert and cfg.oculi_key:
+        ctx.load_cert_chain(cfg.oculi_cert, cfg.oculi_key)
     return ctx
 
 

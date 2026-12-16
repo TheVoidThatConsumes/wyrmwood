@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copy an Ocelli agent token into Wyrm's config (no token on argv/stdout)."""
+"""Copy an Oculi agent token into Wyrm's config (no token on argv/stdout)."""
 from __future__ import annotations
 
 import argparse
@@ -38,9 +38,9 @@ def main() -> int:
         return 2
 
     # The service user cannot traverse /home/<user>. Keep a copy inside
-    # /etc/wyrm so wyrm-outbox can verify Ocelli's certificate.
+    # /etc/wyrm so wyrm-outbox can verify Oculi's certificate.
     if verify and ca:
-        target = Path("/etc/wyrm/ocelli-ca.crt")
+        target = Path("/etc/wyrm/oculi-ca.crt")
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ca, target)
@@ -56,24 +56,24 @@ def main() -> int:
             return 2
 
     config = Config.load(args.config)
-    config.outputs.ocelli_url = args.url
-    config.outputs.ocelli_token = token
-    config.outputs.ocelli_source = "wyrm-ids"
-    config.outputs.ocelli_verify_tls = verify
-    config.outputs.ocelli_ca = ca if verify else None
+    config.outputs.oculi_url = args.url
+    config.outputs.oculi_token = token
+    config.outputs.oculi_source = "wyrm-ids"
+    config.outputs.oculi_verify_tls = verify
+    config.outputs.oculi_ca = ca if verify else None
     if verify and ca:
-        config.outputs.ocelli_ca_sha256 = hashlib.sha256(Path(ca).read_bytes()).hexdigest()
+        config.outputs.oculi_ca_sha256 = hashlib.sha256(Path(ca).read_bytes()).hexdigest()
     else:
-        config.outputs.ocelli_ca_sha256 = None
-    config.outputs.ocelli_host = args.host
+        config.outputs.oculi_ca_sha256 = None
+    config.outputs.oculi_host = args.host
     config.retention.pcap_days = args.pcap_days
     config.retention.alert_days = args.alert_days
     config.save(args.config)
 
     print(f"updated {args.config}")
-    print(f"  ocelli_url={config.outputs.ocelli_url}")
-    print(f"  ocelli_verify_tls={config.outputs.ocelli_verify_tls}")
-    print(f"  ocelli_ca_sha256={config.outputs.ocelli_ca_sha256}")
+    print(f"  oculi_url={config.outputs.oculi_url}")
+    print(f"  oculi_verify_tls={config.outputs.oculi_verify_tls}")
+    print(f"  oculi_ca_sha256={config.outputs.oculi_ca_sha256}")
     print(f"  retention.pcap_days={config.retention.pcap_days}")
     return 0
 

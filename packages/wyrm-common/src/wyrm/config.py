@@ -29,7 +29,7 @@ DEFAULT_ALERT_FILE = str(platform_paths.alert_file())
 DEFAULT_STATE_DIR = str(platform_paths.state_dir())
 DEFAULT_LOG_DIR = str(platform_paths.log_dir())
 DEFAULT_MIRROR_SPOOL_DIR = str(platform_paths.mirror_spool_dir())
-CONFIG_SCHEMA_VERSION = 1
+CONFIG_SCHEMA_VERSION = 2
 _IFACE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,14}$")
 _HOSTNAME_RE = re.compile(
     r"^(?=.{1,253}\.?$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*"
@@ -273,17 +273,17 @@ class OutputConfig:
     elastic_url: str | None = None
     elastic_index: str = "wyrm-alerts"
     elastic_api_key: str | None = None
-    ocelli_url: str | None = None
-    ocelli_token: str | None = None
-    ocelli_source: str = "wyrm-ids"
-    ocelli_verify_tls: bool = True
-    ocelli_ca: str | None = None
-    ocelli_ca_sha256: str | None = None
-    ocelli_cert: str | None = None
-    ocelli_key: str | None = None
-    ocelli_host: str | None = None
+    oculi_url: str | None = None
+    oculi_token: str | None = None
+    oculi_source: str = "wyrm-ids"
+    oculi_verify_tls: bool = True
+    oculi_ca: str | None = None
+    oculi_ca_sha256: str | None = None
+    oculi_cert: str | None = None
+    oculi_key: str | None = None
+    oculi_host: str | None = None
     # Stable sensor identity for enterprise multi-sensor deployments
-    # (Ocelli requirement): a name like sensor-wifi-01, never an IP, and
+    # (Oculi requirement): a name like sensor-wifi-01, never an IP, and
     # never the same label for two capture roles on one box.
     sensor_id: str | None = None
 
@@ -335,7 +335,7 @@ class VpnConfig:
     public_endpoint: str | None = None
     # Stable name clients dial instead of a LAN IP. A LAN change must never
     # invalidate an issued profile; resolve this name to the current address
-    # (DNS, mDNS or the Ocelli endpoint record).
+    # (DNS, mDNS or the Oculi endpoint record).
     endpoint_name: str | None = None
     # Android's built-in IKEv2 editor does not resolve .local names. Set this
     # to a literal LAN address or a DNS name the Android resolver can reach;
@@ -420,7 +420,7 @@ class ControlConfig:
 
 @dataclass
 class FleetConfig:
-    """Signed fleet config-agent. Ocelli owns fleet state; Wyrm caches/offline."""
+    """Signed fleet config-agent. Oculi owns fleet state; Wyrm caches/offline."""
 
     enabled: bool = False
     manager_url: str | None = None
@@ -492,13 +492,19 @@ class Config:
     def from_dict(cls, data: dict[str, Any]) -> "Config":
         if not isinstance(data, dict):
             raise ValueError("config must be a JSON object")
-        raw_version = data.get("schema_version", 1)
+        raw_version = data.get("schema_version", CONFIG_SCHEMA_VERSION)
         if not _is_int(raw_version) or raw_version < 1:
             raise ValueError("schema_version must be a positive integer")
         if raw_version > CONFIG_SCHEMA_VERSION:
             raise ValueError(
                 f"config schema {raw_version} is newer than supported "
                 f"{CONFIG_SCHEMA_VERSION}"
+            )
+        if raw_version < CONFIG_SCHEMA_VERSION:
+            raise ValueError(
+                f"config schema {raw_version} is no longer supported; back it "
+                f"up and run `wyrm install` (this build needs schema "
+                f"{CONFIG_SCHEMA_VERSION})"
             )
         # Reject unknown keys loudly: a misspelled section or key would
         # otherwise silently fall back to defaults (audit W-4).
@@ -991,24 +997,24 @@ class Config:
                 and bool(re.fullmatch(r"[A-Za-z0-9._-]+", out.elastic_index)),
                 "outputs.elastic_index must contain only letters, digits, dot, underscore or dash",
             )
-        if out.ocelli_url:
-            check(_is_http_url(out.ocelli_url), "outputs.ocelli_url must be http(s)")
+        if out.oculi_url:
+            check(_is_http_url(out.oculi_url), "outputs.oculi_url must be http(s)")
         check(
-            out.ocelli_source in {"wyrm-ids", "wyrm"},
-            "outputs.ocelli_source must be wyrm-ids or wyrm (legacy migration)",
+            out.oculi_source in {"wyrm-ids", "wyrm"},
+            "outputs.oculi_source must be wyrm-ids or wyrm (legacy migration)",
         )
-        check(isinstance(out.ocelli_verify_tls, bool), "outputs.ocelli_verify_tls must be boolean")
-        if out.ocelli_ca_sha256:
+        check(isinstance(out.oculi_verify_tls, bool), "outputs.oculi_verify_tls must be boolean")
+        if out.oculi_ca_sha256:
             check(
-                bool(re.fullmatch(r"[0-9a-fA-F]{64}", out.ocelli_ca_sha256)),
-                "outputs.ocelli_ca_sha256 must be a 64-character hex SHA-256",
+                bool(re.fullmatch(r"[0-9a-fA-F]{64}", out.oculi_ca_sha256)),
+                "outputs.oculi_ca_sha256 must be a 64-character hex SHA-256",
             )
-            check(bool(out.ocelli_ca), "outputs.ocelli_ca_sha256 requires outputs.ocelli_ca")
+            check(bool(out.oculi_ca), "outputs.oculi_ca_sha256 requires outputs.oculi_ca")
         check(
-            bool(out.ocelli_cert) == bool(out.ocelli_key),
-            "outputs.ocelli_cert and outputs.ocelli_key must be set together",
+            bool(out.oculi_cert) == bool(out.oculi_key),
+            "outputs.oculi_cert and outputs.oculi_key must be set together",
         )
-        for name in ("ocelli_token", "ocelli_ca", "ocelli_cert", "ocelli_key", "ocelli_host", "sensor_id"):
+        for name in ("oculi_token", "oculi_ca", "oculi_cert", "oculi_key", "oculi_host", "sensor_id"):
             value = getattr(out, name)
             check(value is None or isinstance(value, str), f"outputs.{name} must be a string or null")
         check(
@@ -1567,14 +1573,35 @@ class Config:
         canary = self.canary
         check(isinstance(canary.enabled, bool), "canary.enabled must be boolean")
         check(
+            isinstance(canary.allow_lan, bool),
+            "canary.allow_lan must be boolean",
+        )
+        check(
             isinstance(canary.bind, str) and bool(canary.bind),
             "canary.bind must be a non-empty address",
         )
-        if not canary.allow_lan:
+        address = None
+        try:
+            address = ipaddress.ip_address(canary.bind)
+        except ValueError:
             check(
-                canary.bind in {"127.0.0.1", "::1", "localhost"},
-                "canary.bind must be loopback unless canary.allow_lan=true",
+                canary.bind == "localhost",
+                "canary.bind must be an IPv4 address or localhost",
             )
+        if address is not None:
+            check(
+                address.version == 4,
+                "canary.bind must be IPv4 (the listeners are AF_INET)",
+            )
+            check(
+                not address.is_multicast and not address.is_unspecified,
+                "canary.bind must be a concrete unicast address",
+            )
+            if not canary.allow_lan:
+                check(
+                    address.is_loopback,
+                    "canary.bind must be loopback unless canary.allow_lan=true",
+                )
         check(
             _is_int(canary.http_port) and 1 <= canary.http_port <= 65535,
             "canary.http_port must be 1..65535",
@@ -1587,9 +1614,15 @@ class Config:
             canary.http_port != canary.dns_port,
             "canary.http_port and canary.dns_port must differ",
         )
+        zone = str(canary.zone or "").rstrip(".")
+        labels = zone.split(".") if zone else []
         check(
-            isinstance(canary.zone, str) and bool(canary.zone)
-            and not canary.zone.startswith("."),
+            bool(zone)
+            and len(zone) <= 253
+            and all(
+                re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+                for label in labels
+            ),
             "canary.zone must be a DNS name",
         )
         check(
@@ -1627,7 +1660,7 @@ class Config:
         existing = p.stat() if p.exists() else None
         tmp = p.with_name(p.name + ".tmp")
         # Create the temp file 0600 from the start: the config can carry the
-        # Ocelli bearer token and the Elastic API key, so it must never exist
+        # Oculi bearer token and the Elastic API key, so it must never exist
         # with default umask permissions, not even for a moment (audit W-8).
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         try:

@@ -193,9 +193,9 @@ the host is placed on the isolated segment, or use an offline image mirror.
    mappings.
 
 7. **Forward metadata only.** Do not give the honeypot containers a route to
-   Ocelli. A host-side shipper reads container stdout locally and forwards
+   Oculi. A host-side shipper reads container stdout locally and forwards
    normalized events over the operator's one-way management/OOB path. See
-   [Ocelli forwarding](#ocelli-forwarding-metadata-only).
+   [Oculi forwarding](#oculi-forwarding-metadata-only).
 
 ## Teardown
 
@@ -230,7 +230,7 @@ certificates. That is deliberate:
   and delivered as a read-only Compose file secret via `DECEPTION_TLS_DIR`.
   Never commit `tls.key`, `*.pem`, `*.key` or credentials under
   `packaging/deception`.
-- The Ocelli bearer token belongs to the host-side shipper, not these
+- The Oculi bearer token belongs to the host-side shipper, not these
   containers. Supply it with a systemd credential or a mode-0600 file at
   runtime; do not put it in Compose `environment:` where `docker inspect` can
   read it.
@@ -240,13 +240,13 @@ certificates. That is deliberate:
 - An operator ingress may reveal source addresses to the deception host; it
   must never expose a real management credential, host key or shared service.
 
-## Ocelli forwarding (metadata only)
+## Oculi forwarding (metadata only)
 
 Each container is labelled `wyrm.deception=true` and
 `wyrm.deception.metadata-only=true` so a host-side collector can discover the
 right profile. `wyrm.deception.protocols` names the emulated protocols.
 
-**Allowed fields** for an Ocelli event:
+**Allowed fields** for an Oculi event:
 
 - event timestamp and sensor ID;
 - profile/service name and emulated protocol;
@@ -267,12 +267,12 @@ right profile. `wyrm.deception.protocols` names the emulated protocols.
 - packet captures, raw container logs and TLS private keys.
 
 Normalize locally into the existing `source: wyrm-honeypot` event envelope and
-POST metadata to Ocelli `/ingest` over mTLS or a pinned CA. The
+POST metadata to Oculi `/ingest` over mTLS or a pinned CA. The
 `packaging/sigma/rules/wyrm_honeypot.yml` rules can then alert on rates and
-outcomes without seeing payloads. If Ocelli is unavailable, spool normalized
+outcomes without seeing payloads. If Oculi is unavailable, spool normalized
 metadata locally with bounded retention; never spool raw payloads.
 
-The deception containers themselves must not have an Ocelli route. The host
+The deception containers themselves must not have an Oculi route. The host
 collector is the only egress point, and it sends normalized metadata only.
 
 ## Validation

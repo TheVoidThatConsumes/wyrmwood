@@ -9,25 +9,24 @@ from wyrm_ids.cli import cmd_control
 from wyrm.config import Config
 
 
-def _ocelli_config(tmp_path):
-    path = tmp_path / "ocelli" / "server.json"
+def _oculi_config(tmp_path):
+    path = tmp_path / "oculi" / "server.json"
     path.parent.mkdir()
-    path.write_text(json.dumps({"role": "all", "listen": "127.0.0.1:7777"}) + "\n")
+    path.write_text(json.dumps({"role": "all", "listen": "127.0.0.1:6969"}) + "\n")
     path.chmod(0o600)
     return path
 
 
-def test_pair_ocelli_writes_token_and_both_configs(tmp_path, monkeypatch):
-    monkeypatch.setattr(pairing, "_ocelli_process_owner", lambda: None)
+def test_pair_oculi_writes_token_and_both_configs(tmp_path, monkeypatch):
     wyrm_path = tmp_path / "wyrm" / "config.json"
     Config(state_dir=str(tmp_path / "state")).save(wyrm_path)
-    ocelli = _ocelli_config(tmp_path)
+    oculi = _oculi_config(tmp_path)
     cfg = Config.load(wyrm_path)
-    result = pairing.pair_ocelli(
-        cfg, wyrm_path, ocelli_config=str(ocelli)
+    result = pairing.pair_oculi(
+        cfg, wyrm_path, oculi_config=str(oculi)
     )
-    token_file = tmp_path / "ocelli" / "wyrm-control.token"
-    assert result["ocelli_token_file"] == str(token_file)
+    token_file = tmp_path / "oculi" / "wyrm-control.token"
+    assert result["oculi_token_file"] == str(token_file)
     assert result["control_enabled"] is True
     assert "token" not in result
     token = token_file.read_text().strip()
@@ -37,7 +36,8 @@ def test_pair_ocelli_writes_token_and_both_configs(tmp_path, monkeypatch):
     assert saved.control.enabled is True
     assert saved.control.bind == "127.0.0.1"
     assert saved.control.token == token
-    data = json.loads(ocelli.read_text())
+    assert saved.outputs.oculi_url == "https://127.0.0.1:6969"
+    data = json.loads(oculi.read_text())
     assert data["wyrm"]["enabled"] is True
     assert data["wyrm"]["token_file"] == str(token_file)
     assert data["wyrm"]["base_url"] == (
@@ -70,8 +70,7 @@ def test_free_loopback_port_prefers_6666(monkeypatch):
 
 
 def test_cmd_control_does_not_print_token(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(pairing, "_ocelli_process_owner", lambda: None)
-    monkeypatch.setattr(pairing, "ocelli_running", lambda uid=None: True)
+    monkeypatch.setattr(pairing, "oculi_running", lambda uid=None: True)
     monkeypatch.setattr("wyrm_ids.cli.is_root", lambda: True)
     monkeypatch.setattr(
         "wyrm_ids.cli.subprocess.run",
@@ -79,19 +78,32 @@ def test_cmd_control_does_not_print_token(tmp_path, monkeypatch, capsys):
     )
     wyrm_path = tmp_path / "wyrm" / "config.json"
     Config(state_dir=str(tmp_path / "state")).save(wyrm_path)
-    ocelli = _ocelli_config(tmp_path)
+    oculi = _oculi_config(tmp_path)
     rc = cmd_control(
         SimpleNamespace(
             action="enable",
             config=str(wyrm_path),
-            ocelli_config=str(ocelli),
-            ocelli_token_file=None,
+            oculi_config=str(oculi),
+            oculi_token_file=None,
             json=False,
         )
     )
     assert rc == 0
     output = capsys.readouterr().out
-    token = (tmp_path / "ocelli" / "wyrm-control.token").read_text().strip()
+    token = (tmp_path / "oculi" / "wyrm-control.token").read_text().strip()
     assert token not in output
     assert "control API: enabled" in output
-    assert "Ocelli: restart required" in output
+    assert "Oculi: restart required" in output
+
+
+def test_atomic_write_ignores_a_preexisting_tmp_symlink(tmp_path):
+    import os
+
+    target = tmp_path / "wyrm-control.token"
+    victim = tmp_path / "victim"
+    victim.write_text("keep")
+    (tmp_path / "wyrm-control.token.tmp").symlink_to(victim)
+    pairing._atomic_write(target, b"secret\n", 0o600, os.getuid(), os.getgid())
+    assert victim.read_text() == "keep"
+    assert target.read_text() == "secret\n"
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600

@@ -13,7 +13,7 @@ from wyrm_ids.detector import Alert
 from wyrm_ids.outbox import Outbox
 
 
-class FakeOcelli:
+class FakeOculi:
     """Tiny contract double: /ingest dedupes id, /api/search returns hits."""
 
     def __init__(self):
@@ -124,14 +124,14 @@ def drain(outbox: Outbox, cfg: Config) -> list[dict]:
 
 
 def test_replay_ingest_search_web_row_and_dedupe(tmp_path):
-    fake = FakeOcelli()
+    fake = FakeOculi()
     cfg = Config(
         state_dir=str(tmp_path / "state"),
         alert_file=str(tmp_path / "alerts.jsonl"),
     )
-    cfg.outputs.ocelli_url = fake.url
-    cfg.outputs.ocelli_host = "sensor-1"
-    cfg.outputs.ocelli_source = "wyrm-ids"
+    cfg.outputs.oculi_url = fake.url
+    cfg.outputs.oculi_host = "sensor-1"
+    cfg.outputs.oculi_source = "wyrm-ids"
     config_path = tmp_path / "config.json"
     cfg.save(config_path)
     fixture = Path(__file__).parent / "fixtures" / "deauth-flood.pcap"
@@ -187,9 +187,9 @@ def test_replay_ingest_search_web_row_and_dedupe(tmp_path):
 
 
 def test_transient_failure_retries_then_accepts(tmp_path):
-    fake = FakeOcelli()
+    fake = FakeOculi()
     cfg = Config(state_dir=str(tmp_path / "state"))
-    cfg.outputs.ocelli_url = fake.url
+    cfg.outputs.oculi_url = fake.url
     try:
         outbox = Outbox.from_config(cfg)
         try:
@@ -210,9 +210,9 @@ def test_transient_failure_retries_then_accepts(tmp_path):
 
 
 def test_permanent_reject_goes_dead_and_auth_goes_blocked(tmp_path):
-    fake = FakeOcelli()
+    fake = FakeOculi()
     cfg = Config(state_dir=str(tmp_path / "state"))
-    cfg.outputs.ocelli_url = fake.url
+    cfg.outputs.oculi_url = fake.url
     try:
         outbox = Outbox.from_config(cfg)
         try:
@@ -236,7 +236,7 @@ def test_permanent_reject_goes_dead_and_auth_goes_blocked(tmp_path):
         fake.stop()
 
 
-def test_run_once_without_ocelli_url_does_not_crash(tmp_path):
+def test_run_once_without_oculi_url_does_not_crash(tmp_path):
     from wyrm.config import Config
     from wyrm_ids.outbox import Outbox
 
@@ -245,7 +245,7 @@ def test_run_once_without_ocelli_url_does_not_crash(tmp_path):
         spool_dir=str(tmp_path / "spool"),
         alert_file=str(tmp_path / "alerts.jsonl"),
     )
-    cfg.outputs.ocelli_url = None
+    cfg.outputs.oculi_url = None
     outbox = Outbox.from_config(cfg)
     try:
         assert outbox.run_once(cfg, force=True) is None
@@ -264,7 +264,7 @@ def test_run_once_survives_storage_full(tmp_path, monkeypatch):
         spool_dir=str(tmp_path / "spool"),
         alert_file=str(tmp_path / "alerts.jsonl"),
     )
-    cfg.outputs.ocelli_url = "http://127.0.0.1:9"
+    cfg.outputs.oculi_url = "http://127.0.0.1:9"
     outbox = Outbox.from_config(cfg)
     try:
         def full(force=False):
@@ -285,7 +285,7 @@ def test_enqueue_rejects_events_without_identity_or_version(tmp_path):
     from wyrm_ids.outbox import Outbox
 
     cfg = Config(state_dir=str(tmp_path / "state"))
-    cfg.outputs.ocelli_url = "http://127.0.0.1:9"
+    cfg.outputs.oculi_url = "http://127.0.0.1:9"
     outbox = Outbox.from_config(cfg)
     try:
         for bad in (

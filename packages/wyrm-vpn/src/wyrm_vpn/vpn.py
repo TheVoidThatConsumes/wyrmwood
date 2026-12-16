@@ -9,7 +9,7 @@ comment-tagged so it can be removed idempotently.
 
 Private keys are generated locally and written once to ``0600`` files inside a
 ``0700`` peer directory. They are never returned by the public API, printed,
-placed in metadata, passed on a command line, or sent to Ocelli. The WireGuard
+placed in metadata, passed on a command line, or sent to Oculi. The WireGuard
 config is fed to ``wg setconf`` over stdin, not argv.
 
 Each peer also gets a 256-bit pre-shared key (``wg genpsk`` format), mixed into

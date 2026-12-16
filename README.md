@@ -21,7 +21,7 @@ disassociation, association, authentication, probe and beacon-flood activity
 with a sliding-window detector. macOS and Windows get the scan-only base mode.
 
 It can hop channels, supervise multiple adapters, and forward alerts to JSONL,
-EVE, webhook, syslog, Elastic, or **Ocelli** (and therefore into Gossamer Web's
+EVE, webhook, syslog, Elastic, or **Oculi** (and therefore into Gossamer Web's
 SIEM tab). Designed for people who want a working wireless IDS in minutes, not
 a pile of hand-edited systemd units.
 
@@ -151,7 +151,7 @@ An offline USB release is discovered automatically; `--release <path>` is an
 advanced override. The update helper ships inside the release tarball.
 
 Operator verification, bootstrap and rollback details are in
-[RELEASING.md](RELEASING.md). **Upgrading from 0.2.x:** run the 0.3.0 bootstrap once:
+[RELEASING.md](RELEASING.md). **Upgrading from 0.2.x:** run the bootstrap once:
 
 ```bash
 sudo bash packaging/deploy-host.sh
@@ -164,7 +164,7 @@ paths to type. After that, `wyrm update` is the normal path.
 ### Package install (Debian/Kali/Ubuntu)
 
 ```bash
-sudo apt install ./wyrmwood_0.3.0_all.deb   # from dist/ or the release USB
+sudo apt install ./wyrmwood_<version>_all.deb   # from dist/ or the release USB
 ```
 
 The `.deb` postinst runs the same installer and refuses to put the default
@@ -173,13 +173,13 @@ uplink into monitor mode. Use a dedicated monitor adapter (`wlan1`).
 ### Source checkout install
 
 ```bash
-# One command: installs, wires the Ocelli sink and sensor identity, starts the
-# supervisor. Omit the --ocelli-* flags to wire Ocelli later with
-# `wyrm config ocelli`.
+# One command: installs, wires the Oculi sink and sensor identity, starts the
+# supervisor. Omit the --oculi-* flags to wire Oculi later with
+# `wyrm config oculi`.
 sudo bash packaging/install.sh --interface wlan1 --channel 6 \
-  --ocelli-url https://ocelli.example:8443 --ocelli-token-stdin \
+  --oculi-url https://oculi.example:8443 --oculi-token-stdin \
   --sensor-id sensor-wifi-01
-# paste the Ocelli token at the prompt; it never enters argv or history
+# paste the Oculi token at the prompt; it never enters argv or history
 ```
 
 If `sudo` says `command not found`, your checkout lost the executable bit;
@@ -225,7 +225,7 @@ passthrough, add a `devices:` entry.
   the bundled wheelhouse resolves and installs on CPython 3.11-3.14, but there
   is no live capture soak on ARM yet. Raspberry Pi 5 / N100-class hardware.
 - **Windows** — base scan mode: AP inventory, rogue AP/evil-twin checks, alerts,
-  reports, and Ocelli delivery. Full monitor mode is adapter/driver-dependent
+  reports, and Oculi delivery. Full monitor mode is adapter/driver-dependent
   and requires Npcap with raw 802.11 support, `tshark`, and a tested adapter.
 - **macOS** — base scan mode on the built-in Wi-Fi. Full monitor mode requires a
   tested USB adapter with a BPF monitor driver; Apple Silicon built-in Wi-Fi is
@@ -253,7 +253,7 @@ Use one adapter for the uplink and a separate one for monitor capture; the
 installer refuses to take your only connection into monitor mode. `wyrm scan --once` gives the cross-platform base check;
 `wyrm scan --loop --interval 60` runs it continuously. Each scan cycle queues a
 `wyrm-health` heartbeat, so a failed scan or a host with no APs is visible in
-Ocelli instead of looking like silence; `--loop` keeps retrying after a scan
+Oculi instead of looking like silence; `--loop` keeps retrying after a scan
 error rather than exiting into a service restart loop.
 
 Install the scan loop as a per-user service:
@@ -323,7 +323,7 @@ wyrm outbox          outbox status and replay
 wyrm replay          replay retained pcaps through the detector
 wyrm config          get/set validated config values
 wyrm fleet           fleet config-agent (opt-in)
-wyrm control         enable the local control API and pair Ocelli
+wyrm control         enable the local control API and pair Oculi
 wyrm update          find, verify and install the newest signed release
 wyrm start|stop|restart
 ```
@@ -337,9 +337,9 @@ wyrm report --since 7d --format csv --redact-macs > report.csv
 wyrm detect /var/lib/wyrm/spool/live-20261202-140000.pcap --json
 ```
 
-## Local control API and Ocelli pairing
+## Local control API and Oculi pairing
 
-The control API is off by default. Pair it with a local Ocelli in one action:
+The control API is off by default. Pair it with a local Oculi in one action:
 
 ```bash
 sudo wyrm control
@@ -347,12 +347,12 @@ sudo wyrm control
 
 This generates a random bearer token without printing it, uses the loopback
 control port `6666` by default (falling back to a free port if `6666` is
-taken), writes Ocelli's `wyrm` block and a `0600` token file, and restarts
-`wyrmd`. Ocelli keeps its own listen ports; Wyrmwood only adds the loopback
-control endpoint. Restart Ocelli once to load the token; the command reports
+taken), writes Oculi's `wyrm` block and a `0600` token file, and restarts
+`wyrmd`. Oculi keeps its own listen ports; Wyrmwood only adds the loopback
+control endpoint. Restart Oculi once to load the token; the command reports
 that as the remaining action.
 
-For a non-Ocelli integration, `control.enabled=true` starts the authenticated
+For a non-Oculi integration, `control.enabled=true` starts the authenticated
 HTTP API inside `wyrmd`. It binds loopback by default; a private LAN address is
 allowed only with a bearer token. There is no public ingress, relay or cloud
 dependency. The token is write-only and redacted from `wyrm config show`; every
@@ -361,7 +361,7 @@ request needs `Authorization: Bearer <token>`.
 Each IKEv2 PSK profile gets its own identity and secret. A root timer syncs
 the identities into strongSwan; revoking or rotating a profile removes/rotates
 that identity and terminates its SA. The server-side PSK map lives at
-`/var/lib/wyrm/state/ikev2-peers.json` (0600) and is not delivered to Ocelli.
+`/var/lib/wyrm/state/ikev2-peers.json` (0600) and is not delivered to Oculi.
 
 Profile endpoints:
 
@@ -384,25 +384,25 @@ Profile endpoints:
 
 Metadata carries `id`, `name`, `kind`, `endpoint`, an opaque non-secret
 revision, timestamps and revocation state. It never carries a PSK, private key
-or artifact bytes. The artifact is the only secret carrier; Ocelli/Gossamer must
+or artifact bytes. The artifact is the only secret carrier; Oculi/Gossamer must
 stream it once and never persist or log it.
 
 ## Fleet config-agent (optional)
 
-Ocelli owns fleet state. Wyrm ships only the config-agent: it polls a signed
+Oculi owns fleet state. Wyrm ships only the config-agent: it polls a signed
 config envelope, verifies Ed25519, caches the last-good copy, and runs offline.
 It is off by default.
 
 ```json
 "fleet": {
   "enabled": true,
-  "manager_url": "http://ocelli.lan:8443",
+  "manager_url": "http://oculi.lan:8443",
   "sensor_id": "sensor-wifi-01",
   "token_file": "/etc/wyrm/fleet-token",
   "public_key_file": "/etc/wyrm/fleet-ed25519.pub",
   "interval_seconds": 60,
   "timeout_seconds": 10,
-  "ca_file": "/etc/ocelli/ca.crt",
+  "ca_file": "/etc/oculi/ca.crt",
   "verify_tls": true
 }
 ```
@@ -423,7 +423,7 @@ Envelope contract (`GET /api/v1/fleet/sensors/<id>/config`):
 
 The agent rejects a bad signature, a revision mismatch, an expired envelope or
 a sensor-id mismatch. It writes `state_dir/fleet-config.json` and
-`state_dir/fleet-status.json` (0600), never the token or signature. If Ocelli is
+`state_dir/fleet-status.json` (0600), never the token or signature. If Oculi is
 unreachable, the last-good config stays cached; `wyrm fleet status`,
 `wyrm doctor`, and the health heartbeat report stale/error state.
 
@@ -447,7 +447,7 @@ tcpdump -y IEEE802_11_RADIO  →  rotating pcap spool
 radiotap/802.11 parser  →  sliding-window detector  →  alerts.jsonl
         │
         ├── wyrm alerts / report
-        └── EVE / webhook / syslog / Elastic / Ocelli
+        └── EVE / webhook / syslog / Elastic / Oculi
 ```
 
 - **Capture** runs as the `wyrm` user with `CAP_NET_RAW` + `CAP_NET_ADMIN`.
@@ -455,7 +455,7 @@ radiotap/802.11 parser  →  sliding-window detector  →  alerts.jsonl
   5 minutes, and can hop channels (one channel at a time per adapter).
 - **Detector** watches the spool, skips the file currently being written, parses
   completed pcaps, and appends JSONL alerts.
-- **Sinks** fan out the same alerts to EVE, webhook, syslog, Elastic or Ocelli.
+- **Sinks** fan out the same alerts to EVE, webhook, syslog, Elastic or Oculi.
   A broken sink never drops the local alert.
 - **Monitor watchdog** re-applies monitor mode every 30 seconds, because USB
   adapters and NetworkManager love to reset it.
@@ -467,7 +467,7 @@ radiotap/802.11 parser  →  sliding-window detector  →  alerts.jsonl
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "interface": "wlan1",
   "channel": 6,
   "spool_dir": "/var/lib/wyrm/spool",
@@ -575,15 +575,15 @@ radiotap/802.11 parser  →  sliding-window detector  →  alerts.jsonl
     "elastic_url": null,
     "elastic_index": "wyrm-alerts",
     "elastic_api_key": null,
-    "ocelli_url": null,
-    "ocelli_token": null,
-    "ocelli_source": "wyrm-ids",
-    "ocelli_verify_tls": true,
-    "ocelli_ca": null,
-    "ocelli_ca_sha256": null,
-    "ocelli_cert": null,
-    "ocelli_key": null,
-    "ocelli_host": null,
+    "oculi_url": null,
+    "oculi_token": null,
+    "oculi_source": "wyrm-ids",
+    "oculi_verify_tls": true,
+    "oculi_ca": null,
+    "oculi_ca_sha256": null,
+    "oculi_cert": null,
+    "oculi_key": null,
+    "oculi_host": null,
     "sensor_id": null
   },
   "vpn": {
@@ -777,24 +777,24 @@ All long-running Wyrm units use `NoNewPrivileges=yes`, `PrivateTmp=yes`,
 `ReadWritePaths` limited to the spool/alert/state directories they need; the
 bundled Suricata units manage their own output directory.
 
-## Integrations: Ocelli and Gossamer Web
+## Integrations: Oculi and Gossamer Web
 
-**Short answer:** Wyrm can feed **Ocelli** over its HTTP `/ingest` API. Ocelli
+**Short answer:** Wyrm can feed **Oculi** over its HTTP `/ingest` API. Oculi
 serves **Gossamer Web**, so Wyrm alerts appear in Gossamer Web's SIEM tab with
 no direct dependency on Gossamer Web.
 
 ```text
-Wyrm ──POST /ingest──▶ Ocelli ──/api/search + /stream──▶ Gossamer Web (SIEM)
+Wyrm ──POST /ingest──▶ Oculi ──/api/search + /stream──▶ Gossamer Web (SIEM)
   │                       │
   └── local JSONL/EVE     └── SQLite
 ```
 
-- **Ocelli:** optional soft dependency. No Python import; just HTTP. If Ocelli
+- **Oculi:** optional soft dependency. No Python import; just HTTP. If Oculi
   is down, local alerts still work.
-- **Device inventory:** when Ocelli is configured, changed Wi-Fi observations
+- **Device inventory:** when Oculi is configured, changed Wi-Fi observations
   are also sent as `source: wyrm-devices`, `event_type: inventory` events (one
   per identified device, including APs and clients). The event carries
-  `entities.mac` and, for APs, `entities.bssid`, so Ocelli can pivot from a
+  `entities.mac` and, for APs, `entities.bssid`, so Oculi can pivot from a
   wireless alert to the observed device timeline. Privacy-randomized (locally
   administered) MACs stay in the local device store and never reach the SIEM
   per-MAC; the health heartbeat exposes only aggregate counts
@@ -802,12 +802,12 @@ Wyrm ──POST /ingest──▶ Ocelli ──/api/search + /stream──▶ Gos
   refresh their enrichment snapshot at most every 6 hours, while material
   changes (including vendor enrichment) ship immediately. Inventory events are
   sent only on change or refresh, not as a periodic flood.
-- **Gossamer Web:** not an API. It is the dashboard asset package Ocelli
+- **Gossamer Web:** not an API. It is the dashboard asset package Oculi
   serves. Wyrm should not talk to it directly.
-- **Reference UI decision (confirmed by the Ocelli maintainers):** Ocelli /
+- **Reference UI decision (confirmed by the Oculi maintainers):** Oculi /
   Gossamer Web is the designated UI for Wyrmwood. Wyrmwood stays
   headless/CLI and ships no web UI; alerts appear in Gossamer Web's SIEM tab
-  as `event_type: alert`, `source: wyrm-ids`, and Ocelli also renders
+  as `event_type: alert`, `source: wyrm-ids`, and Oculi also renders
   `wyrm-vpn`, `wyrm-honeypot`, `wyrm-rf` alerts, `wyrm-health` source
   status, and `wyrm-devices` inventory. Legacy `source: wyrm` remains
   accepted during the migration window.
@@ -815,9 +815,9 @@ Wyrm ──POST /ingest──▶ Ocelli ──/api/search + /stream──▶ Gos
   Wyrm belongs in the SIEM tab as `event_type: alert`, `source: wyrm-ids`.
   Legacy `source: wyrm` remains accepted during the migration window.
 
-Setup, token creation, and mTLS are driven by `wyrm config ocelli`; pass the
+Setup, token creation, and mTLS are driven by `wyrm config oculi`; pass the
 bearer token with `--token-file` or `--token-stdin` so it never appears in
-process listings. `wyrm doctor` also probes the Ocelli TLS channel for
+process listings. `wyrm doctor` also probes the Oculi TLS channel for
 X25519MLKEM768 and warns when the link negotiates classical key exchange.
 
 Other sinks: EVE/EveBox (`eve_file`), webhook, syslog, and Elastic. All are
@@ -865,7 +865,7 @@ sudo wyrm vpn status
 ```
 
 - Peer private keys are `0600` inside a `0700` directory. They are never
-  printed, passed in argv, sent to Ocelli, or included in events.
+  printed, passed in argv, sent to Oculi, or included in events.
 - Each WireGuard peer gets a 256-bit `PresharedKey` by default, embedded in the
   server config and the client config/QR (never printed). It is mixed into the
   tunnel's ChaCha20 key schedule, so recorded traffic stays confidential as
@@ -996,7 +996,7 @@ the command refuses to issue an IP-pinned profile. Android cannot resolve
 `.local`, so its sheet uses `vpn.android_endpoint` (literal or resolvable
 address; the current LAN IP when unset) and requires the IPsec identifier to
 equal the profile name.
-Ocelli proxies issue/list/rotate/revoke and one-time artifact delivery for
+Oculi proxies issue/list/rotate/revoke and one-time artifact delivery for
 local profiles.
 
 The default IKE/ESP proposal is `aes256-sha256-modp2048` for compatibility
@@ -1048,7 +1048,7 @@ opt-in units, or Suricata exits because no rule file matches.
 
 The wg0 instance writes its own `/var/log/suricata/wg0-eve.json`
 (never the main instance's eve.json) with community-id, event-time
-timestamps, and alert/flow/dns/tls/http records. The Ocelli agent
+timestamps, and alert/flow/dns/tls/http records. The Oculi agent
 (>= `05c0428`) tails multiple paths — add the second path with its sensor
 identity in the agent config:
 
@@ -1069,10 +1069,10 @@ Split-tunnel keeps the failure mode small: instead of full-tunnel
 the sensor goes down, VPN devices keep their normal internet path. Doctor
 and the health heartbeat verify the tunnel interface and Suricata attachment
 (`vpn L7 suricata` check, `data.health.vpn_suricata`), and `wyrm-vpn` auth
-events already correlate with Suricata flows in Ocelli.
+events already correlate with Suricata flows in Oculi.
 
 OpenWrt users get the same result with zero VPN by running Suricata **on the
-router** (the decrypt chokepoint) and shipping its eve.json to Ocelli —
+router** (the decrypt chokepoint) and shipping its eve.json to Oculi —
 equivalent coverage, different box. The enterprise mirror/SPAN section below
 is the wired-core version of the same idea.
 
@@ -1239,13 +1239,13 @@ Sensors with a GPS can record `lat`/`lon` in their `location.sensors` entry
 `wyrm devices` lists the device-timeline store — per-MAC SSIDs, channels,
 vendor, PMF state, signal baseline and activity counters (frames, probes,
 assocs, beacons, deauth/disassoc sent/received). After upgrading an existing
-sensor, backfill the current inventory into Ocelli once with
+sensor, backfill the current inventory into Oculi once with
 `sudo wyrm devices --emit`; new changes are sent automatically by the
 watchdog.
 
 ## Enterprise: AP mirror-port / SPAN capture (full L7)
 
-Wyrmwood owns the sensor planes; Ocelli owns the platform planes. The
+Wyrmwood owns the sensor planes; Oculi owns the platform planes. The
 mirror path captures a mirrored Ethernet feed
 — AP mirror port or switch SPAN — to a separate spool that the 802.11
 detector never parses:
@@ -1274,8 +1274,8 @@ retention and supervision. Enterprise deployments set
 `outputs.sensor_id` (a stable name like `sensor-core-span` or
 `sensor-wifi-01` — never an IP, never one label for two capture roles),
 keep NTP synchronised (doctor checks it), and rely on the host-aware stable
-IDs so two sensors never collide in Ocelli's dedupe. Edge/lab co-location is
-supported; the dedicated-sensor + separate-Ocelli split is the airtight
+IDs so two sensors never collide in Oculi's dedupe. Edge/lab co-location is
+supported; the dedicated-sensor + separate-Oculi split is the airtight
 model.
 
 ## Why not Suricata for this?
@@ -1373,9 +1373,9 @@ control.
   sensor has a single 2.4 GHz adapter, one LAN and no Mac; these paths are
   covered by unit tests, emulation or macOS CI only. 0.3.0 is claimed for
   Linux same-LAN operation with a validated 2.4 GHz adapter.
-- No built-in web UI; use EveBox, Ocelli/Gossamer Web, or the Markdown/CSV report.
+- No built-in web UI; use EveBox, Oculi/Gossamer Web, or the Markdown/CSV report.
   The container image is for the parser/capture, not a browser dashboard.
-  Ocelli/Gossamer Web is the confirmed reference UI (see Integrations); Wyrmwood
+  Oculi/Gossamer Web is the confirmed reference UI (see Integrations); Wyrmwood
   deliberately ships no web UI of its own.
 
 ## Roadmap
@@ -1383,7 +1383,7 @@ control.
 - signed container images
 - richer rogue-AP policy (additional allowlist dimensions)
 - channel-hop schedules per band and per-radio coordination
-- optional built-in web UI (currently delegated to EveBox/Ocelli)
+- optional built-in web UI (currently delegated to EveBox/Oculi)
 - more PMF/802.11w analytics
 
 ## License

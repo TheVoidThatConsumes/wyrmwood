@@ -316,7 +316,7 @@ def ikev2_psk_android_sheet(
 
     Android has no importable IKEv2 PSK profile format and its built-in VPN
     editor does not resolve .local names. The operator types these fields once;
-    Ocelli delivers the file directly, so the PSK is never printed or copied
+    Oculi delivers the file directly, so the PSK is never printed or copied
     through chat.
     """
     if not endpoint:

@@ -270,7 +270,7 @@ def process_pcap(
     state_path = _state_path(config)
     state = _load_state(state_path)
     events: list[dict] = []
-    host = config.outputs.ocelli_host or socket.gethostname()
+    host = config.outputs.oculi_host or socket.gethostname()
 
     for channel, channel_windows in sorted(by_channel.items()):
         key = f"{interface}:{channel}"

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wyrmwood"
-version = "0.3.1"
+version = "0.4.0"
 description = "An offline-first 802.11 IDS for Linux with optional VPN, honeypot and local console."
 readme = "README-pypi.md"
 requires-python = ">=3.11"
@@ -27,12 +27,12 @@ classifiers = [
 authors = [{ name = "Wyrm contributors" }]
 keywords = ["wifi", "ids", "802.11", "deauth", "security", "monitor-mode"]
 dependencies = [
-    "wyrm-common~=0.3.1",
+    "wyrm-common~=0.4.0",
     "wyrmtap~=0.1.0",
-    "wyrm-ids~=0.3.1",
-    "wyrm-vpn~=0.3.1",
-    "wyrm-pot~=0.3.1",
-    "wyrm-canary~=0.3.1",
+    "wyrm-ids~=0.4.0",
+    "wyrm-vpn~=0.4.0",
+    "wyrm-pot~=0.4.0",
+    "wyrm-canary~=0.4.0",
 ]
 
 [project.optional-dependencies]

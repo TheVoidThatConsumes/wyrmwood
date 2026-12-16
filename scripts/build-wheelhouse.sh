@@ -18,8 +18,11 @@ PYTHON="${PYTHON:-python3}"
 OUT="${1:-$SRC_REPO/dist/wheelhouse}"
 PYTHONS="${WHEELHOUSE_PYTHONS:-}"
 PLATFORM="${WHEELHOUSE_PLATFORM:-}"
-rm -rf "$OUT"
-mkdir -p "$OUT"
+MERGE="${WHEELHOUSE_MERGE_DIRS:-}"
+TMP="$OUT.tmp.$$"
+trap 'rm -rf "$TMP"' EXIT
+rm -rf "$TMP"
+mkdir -p "$TMP"
 
 if [ -n "$PYTHONS" ]; then
   if [ -z "$PLATFORM" ]; then
@@ -33,29 +36,25 @@ if [ -n "$PYTHONS" ]; then
   for version in $PYTHONS; do
     abi="cp${version//./}"
     echo "  resolving for Python $version ($abi, $PLATFORM)"
-    "$PYTHON" -m pip download --dest "$OUT" --only-binary=:all: \
+    "$PYTHON" -m pip download --dest "$TMP" --only-binary=:all: \
       --python-version "$version" --implementation cp --abi "$abi" \
       "${platform_args[@]}" -r "$SRC_REPO/requirements.lock"
   done
 else
-  "$PYTHON" -m pip download --dest "$OUT" --only-binary=:all: \
+  "$PYTHON" -m pip download --dest "$TMP" --only-binary=:all: \
     -r "$SRC_REPO/requirements.lock"
 fi
-"$PYTHON" -m pip download --dest "$OUT" --only-binary=:all: \
+"$PYTHON" -m pip download --dest "$TMP" --only-binary=:all: \
   "setuptools>=68" wheel
 
-# Our own pure-Python wheels: the meta-package plus every component.
-echo "  building wyrm wheels"
-for project in \
-  "$SRC_REPO/packages/wyrmtap" \
-  "$SRC_REPO/packages/wyrm-common" \
-  "$SRC_REPO/packages/wyrm-ids" \
-  "$SRC_REPO/packages/wyrm-vpn" \
-  "$SRC_REPO/packages/wyrm-pot" \
-  "$SRC_REPO/packages/wyrm-canary" \
-  "$SRC_REPO"; do
-  "$PYTHON" -m pip wheel --no-deps --wheel-dir "$OUT" "$project" >/dev/null
+for extra in $MERGE; do
+  [ -d "$extra" ] || continue
+  echo "  merging $extra"
+  cp -n "$extra"/*.whl "$TMP"/ 2>/dev/null || true
 done
+rm -rf "$OUT"
+mv "$TMP" "$OUT"
+trap - EXIT
 cat <<EOF
 wheelhouse: $OUT
 python:     $("$PYTHON" -c 'import platform; print(platform.python_version())')

@@ -78,7 +78,7 @@ def export_location(config: Config, output: str | os.PathLike[str] | None = None
             "ssids": sorted(entry["ssids"]),
             "vendor": entry.get("vendor"),
         }
-    sensor_name = config.outputs.ocelli_host or socket.gethostname()
+    sensor_name = config.outputs.oculi_host or socket.gethostname()
     payload = {
         "schema_version": 1,
         "sensor": sensor_name,

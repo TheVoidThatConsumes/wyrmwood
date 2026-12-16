@@ -68,7 +68,7 @@ class FakeSpawner:
         return proc
 
 
-class FakeOcelli:
+class FakeOculi:
     def __init__(self) -> None:
         self.events: list[dict] = []
         outer = self
@@ -254,10 +254,10 @@ def test_real_child_stops_gracefully(tmp_path):
 
 
 def test_real_outbox_worker_delivers_under_supervisor(tmp_path):
-    fake = FakeOcelli()
+    fake = FakeOculi()
     cfg = Config(state_dir=str(tmp_path / "state"))
-    cfg.outputs.ocelli_url = fake.url
-    cfg.outputs.ocelli_host = "test-host"
+    cfg.outputs.oculi_url = fake.url
+    cfg.outputs.oculi_host = "test-host"
     config_path = tmp_path / "config.json"
     cfg.save(config_path)
     outbox = Outbox.from_config(cfg)

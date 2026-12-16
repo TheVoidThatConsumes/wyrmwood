@@ -8,6 +8,7 @@ PSK, private key or artifact bytes.
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import json
 import logging
 import re
@@ -60,6 +61,13 @@ except ImportError:  # pragma: no cover - exercised by the package matrix
 LOG = logging.getLogger("wyrm_ids.control")
 
 MAX_BODY = 64 * 1024
+
+
+def _is_loopback(address: str) -> bool:
+    try:
+        return ipaddress.ip_address(str(address).split("%")[0]).is_loopback
+    except ValueError:
+        return str(address) == "localhost"
 CONTENT_TYPES = {
     "ikev2-psk": "application/x-apple-aspen-config",
     "ikev2-psk-android": "text/plain; charset=utf-8",
@@ -96,9 +104,59 @@ def _error_status(exc: ProfileError) -> int:
     return 400
 
 
+AUTH_FAILURE_LIMIT = 10
+AUTH_FAILURE_WINDOW = 60.0
+
+
+class _ControlHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+    max_connections = 32
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self._slots = threading.BoundedSemaphore(self.max_connections)
+        self._auth_lock = threading.Lock()
+        self._auth_failures: dict[str, list[float]] = {}
+
+    def process_request(self, request, client_address) -> None:
+        if not self._slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
+
+    def auth_blocked(self, peer: str) -> bool:
+        import time
+
+        with self._auth_lock:
+            recent = [
+                ts for ts in self._auth_failures.get(peer, [])
+                if time.time() - ts < AUTH_FAILURE_WINDOW
+            ]
+            self._auth_failures[peer] = recent
+            return len(recent) >= AUTH_FAILURE_LIMIT
+
+    def auth_failed(self, peer: str) -> None:
+        import time
+
+        with self._auth_lock:
+            self._auth_failures.setdefault(peer, []).append(time.time())
+
+
 class _ControlHandler(BaseHTTPRequestHandler):
     server_version = "wyrm-control/1"
     sys_version = ""
+    timeout = 10
 
     def log_message(self, fmt: str, *args) -> None:
         # Never log headers, bodies or artifact bytes.
@@ -113,13 +171,19 @@ class _ControlHandler(BaseHTTPRequestHandler):
         return self.server.store  # type: ignore[attr-defined]
 
     def _authorized(self) -> bool:
+        peer = self.client_address[0]
+        if self.server.auth_blocked(peer):  # type: ignore[attr-defined]
+            self._json(429, {"error": "too many authentication failures"})
+            return False
         header = self.headers.get("Authorization", "")
         if not header.startswith("Bearer "):
+            self.server.auth_failed(peer)  # type: ignore[attr-defined]
             self._json(401, {"error": "missing bearer token"})
             return False
         if not hmac.compare_digest(
             header[7:], self.server.token  # type: ignore[attr-defined]
         ):
+            self.server.auth_failed(peer)  # type: ignore[attr-defined]
             self._json(401, {"error": "invalid bearer token"})
             return False
         return True
@@ -277,6 +341,14 @@ class _ControlHandler(BaseHTTPRequestHandler):
                 self._json(404, {"error": "unknown profile"})
                 return
             if method == "GET" and action == "artifact":
+                if not _is_loopback(self.server.server_address[0]):
+                    # The artifact carries a PSK or private key, and this API
+                    # is plain HTTP: never stream it beyond loopback.
+                    self._json(
+                        403,
+                        {"error": "artifact delivery requires a loopback control API"},
+                    )
+                    return
                 try:
                     artifact = self.store.consume(profile_id)
                 except ProfileError as exc:
@@ -368,14 +440,13 @@ class ControlServer:
         token = self.config.control.token
         if not token:
             raise RuntimeError("control.token is required")
-        httpd = ThreadingHTTPServer(
+        httpd = _ControlHTTPServer(
             (
                 self.config.control.bind,
                 self._port if self._port is not None else self.config.control.port,
             ),
             _ControlHandler,
         )
-        httpd.daemon_threads = True
         httpd.config = self.config  # type: ignore[attr-defined]
         httpd.store = ProfileStore(  # type: ignore[attr-defined]
             Path(self.config.state_dir) / "vpn-profiles"

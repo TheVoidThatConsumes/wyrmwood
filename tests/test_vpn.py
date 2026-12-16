@@ -566,8 +566,8 @@ def test_health_vpn_reports_connected_peer(tmp_path, monkeypatch):
 def test_lifecycle_events_are_queued_in_outbox(tmp_path, capsys):
     cfg = make_config(tmp_path)
     cfg.vpn.enabled = False
-    cfg.outputs.ocelli_url = "https://127.0.0.1:8443"
-    cfg.outputs.ocelli_host = "sensor-1"
+    cfg.outputs.oculi_url = "https://127.0.0.1:8443"
+    cfg.outputs.oculi_host = "sensor-1"
     path = cfg.save(tmp_path / "config.json")
 
     assert main(["--config", str(path), "vpn", "add-peer", "--name", "laptop", "--json"]) == 0

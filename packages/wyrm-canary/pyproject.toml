@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wyrm-canary"
-version = "0.3.1"
+version = "0.4.0"
 description = "Tripwire artifacts (URL, DNS, file) with a local callback listener and metadata-only alerts."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Wyrm contributors" }]
-dependencies = ["wyrm-common~=0.3.1"]
+dependencies = ["wyrm-common~=0.4.0"]
 
 classifiers = [
     "Development Status :: 4 - Beta",

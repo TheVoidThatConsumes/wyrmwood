@@ -445,7 +445,7 @@ def _check_health_timer(config: Config) -> Check:
     return Check(
         "health timer",
         "WARN",
-        f"{detail}; start after Ocelli accepts event_type=health",
+        f"{detail}; start after Oculi accepts event_type=health",
         "sudo systemctl start wyrm-health.timer",
     )
 
@@ -484,95 +484,95 @@ def _check_sinks(config: Config) -> Check:
         names.append("syslog")
     if out.elastic_url:
         names.append("elastic")
-    if out.ocelli_url:
-        names.append("ocelli")
+    if out.oculi_url:
+        names.append("oculi")
     if not names:
         return Check("sinks", "PASS", "local JSONL only")
     detail = ", ".join(names)
-    if out.ocelli_url and not out.ocelli_token:
-        detail += " (ocelli has no token; only works if auth is disabled)"
+    if out.oculi_url and not out.oculi_token:
+        detail += " (oculi has no token; only works if auth is disabled)"
     return Check("sinks", "PASS", detail)
 
 
-def _check_ocelli_ca(config: Config) -> Check:
-    if not config.outputs.ocelli_url:
-        return Check("ocelli CA", "PASS", "disabled (no Ocelli URL)")
-    if not config.outputs.ocelli_verify_tls:
+def _check_oculi_ca(config: Config) -> Check:
+    if not config.outputs.oculi_url:
+        return Check("oculi CA", "PASS", "disabled (no Oculi URL)")
+    if not config.outputs.oculi_verify_tls:
         return Check(
-            "ocelli CA",
+            "oculi CA",
             "WARN",
             "TLS verification disabled",
-            "set ocelli_verify_tls=true and install the CA",
+            "set oculi_verify_tls=true and install the CA",
         )
-    ca = config.outputs.ocelli_ca
+    ca = config.outputs.oculi_ca
     if not ca:
-        return Check("ocelli CA", "FAIL", "no ocelli_ca configured", "install the CA cert")
+        return Check("oculi CA", "FAIL", "no oculi_ca configured", "install the CA cert")
     path = Path(ca)
     try:
         st = path.stat()
         data = path.read_bytes()
     except OSError as exc:
-        return Check("ocelli CA", "FAIL", f"cannot read {path}: {exc}", "install the CA cert")
+        return Check("oculi CA", "FAIL", f"cannot read {path}: {exc}", "install the CA cert")
     mode = stat.S_IMODE(st.st_mode)
     if mode & 0o022:
         return Check(
-            "ocelli CA",
+            "oculi CA",
             "FAIL",
             f"{path} is group/world writable ({mode:04o})",
             "chmod 0640 and chown root:wyrm",
         )
     digest = hashlib.sha256(data).hexdigest()
-    pin = config.outputs.ocelli_ca_sha256
+    pin = config.outputs.oculi_ca_sha256
     if not pin:
         return Check(
-            "ocelli CA",
+            "oculi CA",
             "WARN",
             f"fingerprint not pinned ({digest[:16]}...)",
-            "wyrm config set outputs.ocelli_ca_sha256 <sha256>",
+            "wyrm config set outputs.oculi_ca_sha256 <sha256>",
         )
     if digest.lower() != pin.lower():
         return Check(
-            "ocelli CA",
+            "oculi CA",
             "FAIL",
             f"fingerprint mismatch expected={pin[:16]}... actual={digest[:16]}...",
-            "verify Ocelli CA rotation and update the pin",
+            "verify Oculi CA rotation and update the pin",
         )
-    return Check("ocelli CA", "PASS", f"sha256={digest[:16]}... mode={mode:04o}")
+    return Check("oculi CA", "PASS", f"sha256={digest[:16]}... mode={mode:04o}")
 
 
-def _check_ocelli_transport(config: Config) -> Check:
-    """Probe the Ocelli TLS endpoint for hybrid post-quantum key exchange.
+def _check_oculi_transport(config: Config) -> Check:
+    """Probe the Oculi TLS endpoint for hybrid post-quantum key exchange.
 
     Uses OpenSSL's TLS 1.3 client restricted to X25519MLKEM768. This check
     never fails the doctor run: a missing openssl binary, an unreachable
     server, or a classical-only endpoint is a warning. Only host:port is
-    reported; the Ocelli URL may contain credentials, so it is never echoed.
+    reported; the Oculi URL may contain credentials, so it is never echoed.
     """
-    if not config.outputs.ocelli_url:
-        return Check("ocelli transport", "PASS", "disabled (no Ocelli URL)")
+    if not config.outputs.oculi_url:
+        return Check("oculi transport", "PASS", "disabled (no Oculi URL)")
     try:
-        parsed = urlparse(config.outputs.ocelli_url)
+        parsed = urlparse(config.outputs.oculi_url)
         host = parsed.hostname
         port = parsed.port or 443
     except ValueError:
         return Check(
-            "ocelli transport",
+            "oculi transport",
             "WARN",
-            "invalid outputs.ocelli_url",
-            "fix outputs.ocelli_url",
+            "invalid outputs.oculi_url",
+            "fix outputs.oculi_url",
         )
     if not host:
         return Check(
-            "ocelli transport",
+            "oculi transport",
             "WARN",
-            "invalid host in outputs.ocelli_url",
-            "fix outputs.ocelli_url",
+            "invalid host in outputs.oculi_url",
+            "fix outputs.oculi_url",
         )
     target = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
     openssl = which("openssl")
     if not openssl:
         return Check(
-            "ocelli transport",
+            "oculi transport",
             "WARN",
             f"{target}: openssl not installed; PQ key exchange not verified",
             "install OpenSSL 3.5+ to verify X25519MLKEM768",
@@ -595,23 +595,23 @@ def _check_ocelli_transport(config: Config) -> Check:
         )
     except Exception as exc:
         return Check(
-            "ocelli transport",
+            "oculi transport",
             "WARN",
             f"{target}: TLS probe failed ({type(exc).__name__})",
-            "check that Ocelli is reachable from this host",
+            "check that Oculi is reachable from this host",
         )
     output = (proc.stdout or "") + (proc.stderr or "")
     if "X25519MLKEM768" in output:
         return Check(
-            "ocelli transport",
+            "oculi transport",
             "PASS",
             f"{target}: negotiated X25519MLKEM768 (hybrid PQ TLS 1.3)",
         )
     return Check(
-        "ocelli transport",
+        "oculi transport",
         "WARN",
         f"{target}: server did not negotiate X25519MLKEM768; TLS is classical",
-        "upgrade the Ocelli TLS stack to OpenSSL 3.5+ for hybrid PQ key exchange",
+        "upgrade the Oculi TLS stack to OpenSSL 3.5+ for hybrid PQ key exchange",
     )
 
 
@@ -1156,8 +1156,8 @@ def _unit_age(value) -> int | None:
 
 
 def _check_outbox(config: Config) -> Check:
-    if not config.outputs.ocelli_url:
-        return Check("outbox", "PASS", "disabled (no Ocelli URL)")
+    if not config.outputs.oculi_url:
+        return Check("outbox", "PASS", "disabled (no Oculi URL)")
     try:
         outbox = Outbox.from_config(config)
         try:
@@ -1186,7 +1186,7 @@ def _check_outbox(config: Config) -> Check:
             "outbox",
             "FAIL",
             f"{stats['blocked']} blocked event(s): {stats['last_error'] or 'auth/config'}",
-            "fix Ocelli token/TLS, then: wyrm outbox run --once",
+            "fix Oculi token/TLS, then: wyrm outbox run --once",
         )
     if stats["dead"]:
         return Check(
@@ -1200,7 +1200,7 @@ def _check_outbox(config: Config) -> Check:
             "outbox",
             "WARN",
             f"{stats['pending']} pending, oldest {stats['oldest_pending_age_s']}s",
-            "check Ocelli reachability and: wyrm outbox run --once",
+            "check Oculi reachability and: wyrm outbox run --once",
         )
     return Check(
         "outbox",
@@ -1294,7 +1294,7 @@ def _check_mirror(config: Config) -> Check:
 
 
 def _check_time_sync() -> Check:
-    """Ocelli enterprise requirement: event-time stamps need NTP/PTP."""
+    """Oculi enterprise requirement: event-time stamps need NTP/PTP."""
     if not which("timedatectl"):
         return Check(
             "time sync", "WARN", "timedatectl not available; verify NTP manually", ""
@@ -1557,8 +1557,8 @@ def run_doctor(config: Config, config_path: str) -> list[Check]:
     checks.extend(_check_dirs(config))
     checks.extend(_check_services(config))
     checks.append(_check_health_timer(config))
-    checks.append(_check_ocelli_ca(config))
-    checks.append(_check_ocelli_transport(config))
+    checks.append(_check_oculi_ca(config))
+    checks.append(_check_oculi_transport(config))
     checks.extend(_check_vpn(config))
     checks.append(_check_vpn_suricata(config))
     checks.append(_check_vpn_exposure(config))

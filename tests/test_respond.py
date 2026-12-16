@@ -175,3 +175,25 @@ def test_response_audit_tolerates_legacy_rows(tmp_path):
     assert result["ok"] is True
     assert result["legacy"] == 1
     assert result["checked"] == 1
+
+
+def test_unchained_row_after_the_chain_is_a_break(tmp_path):
+    from wyrm_ids.respond import audit, verify_audit_chain
+
+    cfg = _config(tmp_path)
+    audit(cfg, {"alert_type": "A", "result": "dry-run"})
+    path = Path(cfg.state_dir) / "response-audit.jsonl"
+    with path.open("a") as handle:
+        handle.write('{"legacy": true}\n')
+    assert verify_audit_chain(path)["ok"] is False
+
+
+def test_existing_nft_table_is_not_recreated(tmp_path, monkeypatch):
+    cfg = _config(tmp_path, dry_run=False)
+    calls = []
+    monkeypatch.setattr(respond, "_nft_table_exists", lambda: True)
+    monkeypatch.setattr(respond, "_nft", lambda script: calls.append(script))
+    entry = respond.respond(_alert(), cfg)
+    assert entry["result"] == "applied"
+    assert len(calls) == 1
+    assert "add table" not in calls[0]

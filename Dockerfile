@@ -12,7 +12,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY pyproject.toml README.md LICENSE ./
+COPY pyproject.toml README.md README-pypi.md LICENSE NOTICE ./
 COPY packages ./packages
 RUN pip install --no-cache-dir \
         ./packages/wyrmtap \

@@ -32,7 +32,7 @@ PACK_CREATED = "2026-12-07"
 SIGMA_VERSION = "2.1"
 EVENT_SCHEMA_VERSION = 1
 DUPLICATE_POLICY = (
-    "Ocelli must not re-implement the atomic wyrm-* rules; it evaluates this "
+    "Oculi must not re-implement the atomic wyrm-* rules; it evaluates this "
     "pack and owns cross-source correlation and case workflow."
 )
 
@@ -135,7 +135,7 @@ def _build(pack: Path) -> dict:
                 "type": str(correlation.get("type") or ""),
                 "file": rel,
                 "sha256": file_hash[rel],
-                "owner": "ocelli",
+                "owner": "oculi",
                 "fixture": "fixtures/events.json",
             }
         )
@@ -181,11 +181,11 @@ def _build(pack: Path) -> dict:
         "sigma_version": SIGMA_VERSION,
         "event_schema_version": EVENT_SCHEMA_VERSION,
         "content_owner": "wyrmwood",
-        "evaluation_owner": "ocelli",
+        "evaluation_owner": "oculi",
         "duplicate_policy": DUPLICATE_POLICY,
         "compatibility": {
             "wyrm": ">=0.3.0",
-            "ocelli_event_schema": 1,
+            "oculi_event_schema": 1,
             "sigma": SIGMA_VERSION,
         },
         "files": sorted(file_entries, key=lambda item: item["path"]),
@@ -213,17 +213,17 @@ def _validate_manifest(manifest: dict) -> list[str]:
         errors.append("event_schema_version must be 1")
     if manifest.get("content_owner") != "wyrmwood":
         errors.append("content_owner must be wyrmwood")
-    if manifest.get("evaluation_owner") != "ocelli":
-        errors.append("evaluation_owner must be ocelli")
+    if manifest.get("evaluation_owner") != "oculi":
+        errors.append("evaluation_owner must be oculi")
     if not str(manifest.get("duplicate_policy") or "").strip():
         errors.append("duplicate_policy is required")
     for rule in manifest.get("rules", []):
         if rule.get("owner") != "wyrmwood":
             errors.append(f"rule {rule.get('id')} owner must be wyrmwood")
     for correlation in manifest.get("correlations", []):
-        if correlation.get("owner") != "ocelli":
+        if correlation.get("owner") != "oculi":
             errors.append(
-                f"correlation {correlation.get('id')} owner must be ocelli"
+                f"correlation {correlation.get('id')} owner must be oculi"
             )
     for entry in manifest.get("deprecated", []):
         if not isinstance(entry, dict) or not entry.get("id"):

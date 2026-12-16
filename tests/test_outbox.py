@@ -33,7 +33,7 @@ def make_alert(count: int = 12, timestamp: str = "2026-12-02T14:00:00Z") -> Aler
 
 def test_enqueue_is_idempotent(tmp_path):
     cfg = Config(state_dir=str(tmp_path / "state"))
-    cfg.outputs.ocelli_url = "https://127.0.0.1:8443"
+    cfg.outputs.oculi_url = "https://127.0.0.1:8443"
     outbox = Outbox.from_config(cfg)
     try:
         assert outbox.enqueue([make_alert()], cfg) == 1
@@ -48,7 +48,7 @@ def test_enqueue_is_idempotent(tmp_path):
         outbox.close()
 
 
-def test_enqueue_without_ocelli_is_noop(tmp_path):
+def test_enqueue_without_oculi_is_noop(tmp_path):
     cfg = Config(state_dir=str(tmp_path / "state"))
     outbox = Outbox.from_config(cfg)
     try:
@@ -76,7 +76,7 @@ def test_outbox_schema_version_and_newer_rejection(tmp_path):
 
 def test_claim_and_stale_inflight_recovery(tmp_path):
     cfg = Config(state_dir=str(tmp_path / "state"))
-    cfg.outputs.ocelli_url = "https://127.0.0.1:8443"
+    cfg.outputs.oculi_url = "https://127.0.0.1:8443"
     outbox = Outbox.from_config(cfg)
     try:
         outbox.enqueue([make_alert()], cfg)
@@ -99,7 +99,7 @@ def test_claim_and_stale_inflight_recovery(tmp_path):
 
 def _cfg(tmp_path) -> Config:
     cfg = Config(state_dir=str(tmp_path / "state"))
-    cfg.outputs.ocelli_url = "https://127.0.0.1:8443"
+    cfg.outputs.oculi_url = "https://127.0.0.1:8443"
     return cfg
 
 
@@ -109,11 +109,11 @@ def _enqueue_one(outbox, cfg, timestamp="2026-12-02T14:00:00Z") -> str:
     from wyrm.contracts import alert_envelope
 
     alert = make_alert(timestamp=timestamp)
-    host = cfg.outputs.ocelli_host or socket.gethostname()
+    host = cfg.outputs.oculi_host or socket.gethostname()
     envelope = alert_envelope(
         alert,
         host,
-        source=cfg.outputs.ocelli_source or "wyrm-ids",
+        source=cfg.outputs.oculi_source or "wyrm-ids",
         sensor_id=cfg.outputs.sensor_id,
     )
     outbox.enqueue([alert], cfg)

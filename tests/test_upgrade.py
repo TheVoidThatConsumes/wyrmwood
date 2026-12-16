@@ -16,7 +16,7 @@ def legacy_config() -> dict:
     return {
         "interface": "wlan9",
         "channel": 11,
-        "outputs": {"ocelli_token": "secret-token"},
+        "outputs": {"oculi_token": "secret-token"},
     }
 
 
@@ -30,7 +30,8 @@ def test_config_migration_adds_version_and_defaults(tmp_path):
     write_legacy(path)
 
     inspected = inspect_config(path)
-    assert inspected["schema_version"] == 1
+    assert inspected["schema_version"] == CONFIG_SCHEMA_VERSION
+    assert inspected["compatible"] is True
     assert inspected["needs_upgrade"] is True
 
     result = upgrade_config(path)
@@ -42,7 +43,7 @@ def test_config_migration_adds_version_and_defaults(tmp_path):
     cfg = Config.load(path)
     assert cfg.schema_version == CONFIG_SCHEMA_VERSION
     assert cfg.interface == "wlan9"
-    assert cfg.outputs.ocelli_token == "secret-token"
+    assert cfg.outputs.oculi_token == "secret-token"
     assert cfg.retention.outbox_days == 30
 
 
@@ -79,7 +80,7 @@ def test_upgrade_preserves_keys_and_rollback_restores(tmp_path):
     assert restored["safety_backup"]
     cfg = Config.load(path)
     assert cfg.interface == "wlan9"
-    assert cfg.outputs.ocelli_token == "secret-token"
+    assert cfg.outputs.oculi_token == "secret-token"
 
 
 def test_future_schema_is_rejected():

@@ -379,7 +379,7 @@ class HoneypotServer:
                 self._state["throttled"] += 1
             return
         event = honeypot_event(
-            host=self.config.outputs.ocelli_host or socket.gethostname(),
+            host=self.config.outputs.oculi_host or socket.gethostname(),
             timestamp=_now_iso(),
             listener=listener.name,
             service=listener.service,

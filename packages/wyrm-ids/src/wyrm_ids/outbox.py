@@ -1,4 +1,4 @@
-"""Durable store-and-forward outbox for Ocelli.
+"""Durable store-and-forward outbox for Oculi.
 
 The detector only writes local alerts + outbox rows. A separate worker owns
 network delivery, retry/backoff, and the accepted/duplicate/rejected state.
@@ -23,7 +23,7 @@ from urllib.error import HTTPError, URLError
 
 from wyrm.config import Config
 from wyrm.contracts import SOURCE_IDS, alert_envelope
-from .sinks import _ocelli_context, _post_json
+from .sinks import _oculi_context, _post_json
 
 LOG = logging.getLogger("wyrm_ids.outbox")
 
@@ -144,13 +144,13 @@ class Outbox:
         self._conn.close()
 
     def enqueue_events(self, events: Iterable[dict], config: Config, *, replay: bool = False) -> int:
-        if not config.outputs.ocelli_url:
+        if not config.outputs.oculi_url:
             return 0
         rows = list(events)
         if not rows:
             return 0
         for row in rows:
-            # Producer boundary: never ship an event Ocelli cannot identify,
+            # Producer boundary: never ship an event Oculi cannot identify,
             # version or attribute to a source.
             if not isinstance(row, dict):
                 raise ValueError("outbox event must be a JSON object")
@@ -161,9 +161,9 @@ class Outbox:
             if not isinstance(row.get("source"), str) or not row["source"]:
                 raise ValueError("outbox event requires a non-empty source")
         if replay:
-            # Ocelli's dedupe memory is bounded by its retention; replaying an
+            # Oculi's dedupe memory is bounded by its retention; replaying an
             # event older than that would be re-accepted, and late delivery
-            # misses correlation windows (Ocelli uses event time). Skip them.
+            # misses correlation windows (Oculi uses event time). Skip them.
             max_days = int(config.retention.outbox_replay_max_days or 90)
             cutoff = (
                 (datetime.now(timezone.utc) - timedelta(days=max_days))
@@ -219,8 +219,8 @@ class Outbox:
         return inserted
 
     def enqueue(self, alerts: Iterable, config: Config, *, replay: bool = False) -> int:
-        host = config.outputs.ocelli_host or socket.gethostname()
-        source = config.outputs.ocelli_source or SOURCE_IDS
+        host = config.outputs.oculi_host or socket.gethostname()
+        source = config.outputs.oculi_source or SOURCE_IDS
         sensor_id = config.outputs.sensor_id
         rows = [
             alert_envelope(a, host, source=source, sensor_id=sensor_id) for a in alerts
@@ -510,7 +510,7 @@ class Outbox:
             )
 
     def run_once(self, config: Config, *, force: bool = False) -> dict | None:
-        if not config.outputs.ocelli_url:
+        if not config.outputs.oculi_url:
             # No sink configured: leave queued rows pending rather than
             # crashing the worker on a None URL.
             return None
@@ -527,17 +527,17 @@ class Outbox:
         if row is None:
             return None
         payload = json.loads(row["payload"])
-        url = config.outputs.ocelli_url.rstrip("/") + "/ingest"
+        url = config.outputs.oculi_url.rstrip("/") + "/ingest"
         headers = {}
-        if config.outputs.ocelli_token:
-            headers["Authorization"] = f"Bearer {config.outputs.ocelli_token}"
+        if config.outputs.oculi_token:
+            headers["Authorization"] = f"Bearer {config.outputs.oculi_token}"
         try:
             result = _post_json(
                 url,
                 payload,
                 timeout=config.outputs.webhook_timeout,
                 headers=headers,
-                context=_ocelli_context(config.outputs),
+                context=_oculi_context(config.outputs),
             )
         except HTTPError as exc:
             status = int(exc.code)
@@ -607,29 +607,29 @@ class Outbox:
             return {"id": row["id"], "status": "duplicate"}
         if rejected:
             # Wyrm posts single-event batches today, so a rejected entry is
-            # this row. Once Ocelli >= ed81e9f deploys, rejected entries carry
+            # this row. Once Oculi >= ed81e9f deploys, rejected entries carry
             # the producer id; if the ids do not match ours, do not dead-letter
-            # (pre-fix Ocelli could not attribute rows) — retry instead.
+            # (pre-fix Oculi could not attribute rows) — retry instead.
             ids = [
                 str(entry.get("id"))
                 for entry in rejected
                 if isinstance(entry, dict) and entry.get("id")
             ]
             if ids and row["id"] not in ids:
-                self._retry(row, "Ocelli rejected ids do not match payload", 200)
+                self._retry(row, "Oculi rejected ids do not match payload", 200)
                 return {"id": row["id"], "status": "retry", "error": "rejected id mismatch"}
             error = json.dumps(rejected[:1], separators=(",", ":"))[:1000]
             self._finish(row["id"], "dead", error=error, status=200)
             return {"id": row["id"], "status": "dead", "error": error}
-        self._retry(row, "Ocelli returned no accepted/duplicate/rejected counts", 200)
-        return {"id": row["id"], "status": "retry", "error": "empty ocelli response"}
+        self._retry(row, "Oculi returned no accepted/duplicate/rejected counts", 200)
+        return {"id": row["id"], "status": "retry", "error": "empty oculi response"}
 
     def run_batch(self, config: Config, *, limit: int = 10) -> list[dict]:
         """Deliver up to ``limit`` due rows, stopping on a retry/blocked row.
 
         A batch keeps a one-time inventory backfill from taking hours at one
         row per poll. The caller still sleeps ``interval`` between batches, so
-        the default rate stays well below Ocelli's 600/min limiter.
+        the default rate stays well below Oculi's 600/min limiter.
         """
         results: list[dict] = []
         for _ in range(max(1, min(int(limit), 100))):

@@ -262,11 +262,11 @@ def process_once(
                 now = now_iso()
                 changed_macs = store.merge(result["devices"], now)
                 targets = set(changed_macs)
-                if config.outputs.ocelli_url:
+                if config.outputs.oculi_url:
                     targets |= store.refresh_due(set(result["devices"]), now)
                 if store.dirty:
                     store.save()
-                if targets and config.outputs.ocelli_url:
+                if targets and config.outputs.oculi_url:
                     device_events = build_device_events(config, macs=targets)
             except Exception:
                 LOG.exception("device store update failed for %s", pcap.name)
@@ -274,7 +274,7 @@ def process_once(
         written = append_alerts(alerts, config.alert_file)
         sink_results = emit(alerts, config)
         rf_events: list[dict] = []
-        if config.rf.enabled and config.outputs.ocelli_url:
+        if config.rf.enabled and config.outputs.oculi_url:
             try:
                 rf_events = process_rf_pcap(str(pcap), config)
             except Exception:
@@ -282,7 +282,7 @@ def process_once(
         queued = 0
         device_queued = 0
         rf_queued = 0
-        if config.outputs.ocelli_url:
+        if config.outputs.oculi_url:
             try:
                 outbox = Outbox.from_config(config)
                 try:

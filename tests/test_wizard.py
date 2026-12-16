@@ -32,7 +32,7 @@ def make_args(tmp_path: Path, **overrides) -> SimpleNamespace:
         "channel": 11,
         "vpn": "none",
         "siem": "none",
-        "ocelli_url": None,
+        "oculi_url": None,
         "token_file": None,
         "non_interactive": True,
         "dry_run": False,
@@ -43,7 +43,7 @@ def make_args(tmp_path: Path, **overrides) -> SimpleNamespace:
 
 
 def write_token(tmp_path: Path, value: str = "sup3r-secret-token-123456") -> Path:
-    path = tmp_path / "ocelli.token"
+    path = tmp_path / "oculi.token"
     path.write_text(value + "\n", encoding="utf-8")
     path.chmod(0o600)
     return path
@@ -60,8 +60,8 @@ def test_non_interactive_config_generation(tmp_path):
     assert config.interface == "wlan2"
     assert config.channel == 11
     assert config.vpn.enabled is False
-    assert config.outputs.ocelli_url is None
-    assert config.outputs.ocelli_token is None
+    assert config.outputs.oculi_url is None
+    assert config.outputs.oculi_token is None
 
 
 def test_dry_run_changes_nothing(tmp_path, capsys):
@@ -77,7 +77,7 @@ def test_dry_run_changes_nothing(tmp_path, capsys):
     args = make_args(
         tmp_path,
         siem="remote",
-        ocelli_url="https://ocelli.lan:8443",
+        oculi_url="https://oculi.lan:8443",
         token_file=str(token_file),
         yes=False,
     )
@@ -125,16 +125,16 @@ def test_local_siem_modes_need_no_credentials(tmp_path, siem):
 
     assert rc == 0
     config = Config.load(path)
-    assert config.outputs.ocelli_url is None
-    assert config.outputs.ocelli_token is None
+    assert config.outputs.oculi_url is None
+    assert config.outputs.oculi_token is None
 
 
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"siem": "remote", "ocelli_url": None},
-        {"siem": "remote", "ocelli_url": "https://ocelli.lan"},
-        {"siem": "remote", "ocelli_url": "https://ocelli.lan", "token_file": "/no/such/token"},
+        {"siem": "remote", "oculi_url": None},
+        {"siem": "remote", "oculi_url": "https://oculi.lan"},
+        {"siem": "remote", "oculi_url": "https://oculi.lan", "token_file": "/no/such/token"},
     ],
 )
 def test_remote_siem_requires_url_and_token(tmp_path, overrides):
@@ -154,7 +154,7 @@ def test_remote_siem_token_is_stored_but_never_printed(tmp_path, capsys):
     args = make_args(
         tmp_path,
         siem="remote",
-        ocelli_url="https://ocelli.lan:8443",
+        oculi_url="https://oculi.lan:8443",
         token_file=str(token_file),
     )
 
@@ -162,8 +162,8 @@ def test_remote_siem_token_is_stored_but_never_printed(tmp_path, capsys):
 
     assert rc == 0
     config = Config.load(path)
-    assert config.outputs.ocelli_url == "https://ocelli.lan:8443"
-    assert config.outputs.ocelli_token == token
+    assert config.outputs.oculi_url == "https://oculi.lan:8443"
+    assert config.outputs.oculi_token == token
     captured = capsys.readouterr()
     assert token not in captured.out
     assert token not in captured.err
@@ -291,7 +291,7 @@ def test_one_command_runs_fake_installer_without_token_in_argv(tmp_path, capsys)
     args = make_args(
         tmp_path,
         siem="remote",
-        ocelli_url="https://ocelli.lan:8443",
+        oculi_url="https://oculi.lan:8443",
         token_file=str(token_file),
     )
 
@@ -303,7 +303,7 @@ def test_one_command_runs_fake_installer_without_token_in_argv(tmp_path, capsys)
     assert argv == ["--interface", "wlan2", "--channel", "11"]
     assert token not in " ".join(argv)
     assert token not in capsys.readouterr().out
-    assert Config.load(path).outputs.ocelli_token == token
+    assert Config.load(path).outputs.oculi_token == token
 
 
 def test_one_command_supports_ikev2_installer_flag(tmp_path):
@@ -328,16 +328,16 @@ def test_one_command_supports_ikev2_installer_flag(tmp_path):
 def test_local_siem_mode_clears_an_existing_remote_sink(tmp_path):
     path = tmp_path / "config.json"
     config = Config()
-    config.outputs.ocelli_url = "https://ocelli.lan:8443"
-    config.outputs.ocelli_token = "old-token-1234567890"
+    config.outputs.oculi_url = "https://oculi.lan:8443"
+    config.outputs.oculi_token = "old-token-1234567890"
     config.save(path)
 
     rc = run_install(make_args(tmp_path, siem="local"), interactive=False)
 
     assert rc == 0
     config = Config.load(path)
-    assert config.outputs.ocelli_url is None
-    assert config.outputs.ocelli_token is None
+    assert config.outputs.oculi_url is None
+    assert config.outputs.oculi_token is None
 
 
 def test_env_installer_override_is_treated_as_explicit(tmp_path, monkeypatch):

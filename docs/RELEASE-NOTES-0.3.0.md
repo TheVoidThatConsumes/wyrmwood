@@ -13,7 +13,7 @@ adapter. The scope and evidence are in `docs/EVIDENCE-0.3.0.md`.
   text setup sheet; Apple devices keep the `.mobileconfig` path; WireGuard
   remains cross-platform.
 - Content pack 1.0.1 with 12 Sigma rules and 4 correlations; every fixture is
-  evaluated against its own condition before Ocelli runs it.
+  evaluated against its own condition before Oculi runs it.
 - Detection hardening: per-entity throttling, bounded state, mirror retention
   caps, outbox auth circuit breaker, BSSID-aggregated random-MAC floods,
   persisted detector baselines, and ANSI-safe terminal output.

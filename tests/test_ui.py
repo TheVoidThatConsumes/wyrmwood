@@ -101,7 +101,7 @@ def test_dashboard_blocked_sink_is_not_idle():
     text = ui.render_dashboard(
         STATUS, health, version="0.1.2", host="sensor", enabled=False, width=90
     )
-    assert "ocelli     configured" in text
+    assert "oculi     configured" in text
 
 
 def test_dashboard_narrow_width_does_not_wrap_panels():

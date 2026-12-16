@@ -22,14 +22,19 @@ def _read(path: Path) -> dict:
 def inspect_config(path: str | Path) -> dict:
     p = Path(path)
     data = _read(p)
-    raw_version = data.get("schema_version", 1)
-    normalized = Config.from_dict(data).to_dict()
-    return {
+    raw_version = data.get("schema_version", CONFIG_SCHEMA_VERSION)
+    result = {
         "path": str(p),
         "schema_version": raw_version,
         "target_schema_version": CONFIG_SCHEMA_VERSION,
-        "needs_upgrade": data != normalized,
     }
+    try:
+        normalized = Config.from_dict(data).to_dict()
+    except ValueError as exc:
+        result.update({"compatible": False, "needs_upgrade": True, "error": str(exc)})
+    else:
+        result.update({"compatible": True, "needs_upgrade": data != normalized})
+    return result
 
 
 def _backup_path(path: Path) -> Path:

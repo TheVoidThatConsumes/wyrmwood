@@ -251,7 +251,7 @@ def render_dashboard(
         f"suricata   {chip('active' if health.get('vpn_suricata', {}).get('suricata_active') else 'inactive', enabled=enabled)}",
     ]
     sink_lines = [
-        f"ocelli     "
+        f"oculi     "
         + (
             "configured"
             if any(sink.get(key) for key in ("accepted", "pending", "blocked", "dead"))

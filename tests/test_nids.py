@@ -46,7 +46,7 @@ def _eve_alert(**overrides) -> dict:
 
 def _cfg(tmp_path: Path, *eve_paths: Path, enabled: bool = True) -> Config:
     cfg = Config(state_dir=str(tmp_path / "state"))
-    cfg.outputs.ocelli_url = "https://127.0.0.1:8443"
+    cfg.outputs.oculi_url = "https://127.0.0.1:8443"
     cfg.nids.enabled = enabled
     cfg.nids.suricata_eve_paths = [str(path) for path in eve_paths]
     return cfg
@@ -462,7 +462,7 @@ def test_nids_config_defaults_and_validation():
 def test_nids_cli_status_enable_run_and_disable(tmp_path, capsys):
     path = tmp_path / "config.json"
     cfg = Config(state_dir=str(tmp_path / "state"))
-    cfg.outputs.ocelli_url = "https://127.0.0.1:8443"
+    cfg.outputs.oculi_url = "https://127.0.0.1:8443"
     cfg.save(path)
 
     rc = cmd_nids(SimpleNamespace(

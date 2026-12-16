@@ -7,11 +7,11 @@
   "sigma_version": "2.1",
   "event_schema_version": 1,
   "content_owner": "wyrmwood",
-  "evaluation_owner": "ocelli",
-  "duplicate_policy": "Ocelli must not re-implement the atomic wyrm-* rules; it evaluates this pack and owns cross-source correlation and case workflow.",
+  "evaluation_owner": "oculi",
+  "duplicate_policy": "Oculi must not re-implement the atomic wyrm-* rules; it evaluates this pack and owns cross-source correlation and case workflow.",
   "compatibility": {
     "wyrm": ">=0.3.0",
-    "ocelli_event_schema": 1,
+    "oculi_event_schema": 1,
     "sigma": "2.1"
   },
   "files": [
@@ -210,7 +210,7 @@
       "type": "event_count",
       "file": "correlations/wyrm_wireless_correlations.yml",
       "sha256": "1d132a97c2956ca5bb6281ea5df191a51874441aae55c693b9c081f53dbba7b9",
-      "owner": "ocelli",
+      "owner": "oculi",
       "fixture": "fixtures/events.json"
     },
     {
@@ -220,7 +220,7 @@
       "type": "temporal",
       "file": "correlations/wyrm_wireless_correlations.yml",
       "sha256": "1d132a97c2956ca5bb6281ea5df191a51874441aae55c693b9c081f53dbba7b9",
-      "owner": "ocelli",
+      "owner": "oculi",
       "fixture": "fixtures/events.json"
     },
     {
@@ -230,7 +230,7 @@
       "type": "temporal_ordered",
       "file": "correlations/wyrm_nids_correlations.yml",
       "sha256": "f16eb9ac6d74be6f5fc0b0d327c47db3d07a0944b6b554d758b359efaaaf98d9",
-      "owner": "ocelli",
+      "owner": "oculi",
       "fixture": "fixtures/events.json"
     },
     {
@@ -240,7 +240,7 @@
       "type": "value_count",
       "file": "correlations/wyrm_vpn_correlations.yml",
       "sha256": "9ebbe4c8d6069a47389ba3e959111f35a28f20fb2c590a89a6a620d843c658b7",
-      "owner": "ocelli",
+      "owner": "oculi",
       "fixture": "fixtures/events.json"
     }
   ],

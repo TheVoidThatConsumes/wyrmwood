@@ -290,7 +290,7 @@ def build_device_events(
     macs: set[str] | None = None,
     timestamp: str | None = None,
 ) -> list[dict]:
-    """Build Ocelli inventory events for changed Wi-Fi observations.
+    """Build Oculi inventory events for changed Wi-Fi observations.
 
     ``macs`` limits the batch to devices observed in the pcap that just
     changed the store. The full store is used when omitted. Randomized
@@ -304,7 +304,7 @@ def build_device_events(
         {mac.lower() for mac in macs}
         if macs is not None else set(store.devices)
     )
-    host = config.outputs.ocelli_host or socket.gethostname()
+    host = config.outputs.oculi_host or socket.gethostname()
     base = config.outputs.sensor_id
     sensor_id = f"{base}-wifi" if base else None
     events: list[dict] = []

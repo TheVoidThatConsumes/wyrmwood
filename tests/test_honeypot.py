@@ -122,8 +122,8 @@ def test_disabled_honeypot_makes_no_socket(tmp_path, monkeypatch, capsys):
 
 def test_honeypot_outbox_delivery(tmp_path):
     cfg = make_config(tmp_path)
-    cfg.outputs.ocelli_url = "https://127.0.0.1:8443"
-    cfg.outputs.ocelli_host = "sensor-1"
+    cfg.outputs.oculi_url = "https://127.0.0.1:8443"
+    cfg.outputs.oculi_host = "sensor-1"
     event = honeypot_event(
         host="sensor-1",
         timestamp="2026-12-02T20:00:00Z",

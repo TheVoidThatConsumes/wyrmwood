@@ -1,7 +1,7 @@
 """MITRE ATT&CK classification for Wyrm alert types.
 
 A lookup only: it does not modify the event envelope or the Alert dataclass,
-so the Ocelli contract stays unchanged. Reports and the suite adapter use it
+so the Oculi contract stays unchanged. Reports and the suite adapter use it
 for human-readable context.
 """
 from __future__ import annotations

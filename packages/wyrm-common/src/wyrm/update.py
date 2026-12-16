@@ -225,12 +225,39 @@ def verify(release: Release, pubkey: Path) -> None:
             raise UpdateError("post-quantum release signature verification failed")
 
 
+def installed_mismatches() -> list[str]:
+    """Component distributions that are missing or off the product version."""
+    from importlib.metadata import PackageNotFoundError, version
+
+    problems: list[str] = []
+    for name in (
+        "wyrm-common",
+        "wyrm-ids",
+        "wyrm-vpn",
+        "wyrm-pot",
+        "wyrm-canary",
+        "wyrmwood",
+    ):
+        try:
+            found = version(name)
+        except PackageNotFoundError:
+            problems.append(f"{name} missing")
+            continue
+        if found != __version__:
+            problems.append(f"{name}={found}")
+    return problems
+
+
 def check(explicit: Path | None = None, pubkey: Path | None = None) -> Release | None:
-    """Return the newest available release newer than the installed version."""
+    """Return the newest release newer than the install, or a same-version repair."""
     candidates = discover(explicit)
     current = _version_tuple(__version__)
+    problems = installed_mismatches()
     for release in candidates:
-        if _version_tuple(release.version) <= current:
+        candidate = _version_tuple(release.version)
+        if candidate < current:
+            continue
+        if candidate == current and not problems:
             continue
         verify(release, find_pubkey(pubkey))
         return release
@@ -280,7 +307,7 @@ def _deploy_script(release: Release) -> Path:
         if member is None or not member.isfile():
             raise UpdateError(
                 "this release does not contain the deploy helper; "
-                "run the signed 0.3.0 bootstrap once"
+                "run the signed bootstrap once (deploy-host.sh or the .deb)"
             )
         source = archive.extractfile(member)
         if source is None:
@@ -313,7 +340,9 @@ def run_update(
     trusted = find_pubkey(pubkey)
     staged, stage_dir = _stage(release)
     script = _deploy_script(staged)
-    print(f"installing {release.version} (installed {__version__})")
+    problems = installed_mismatches()
+    repair = f" (repair: {', '.join(problems)})" if problems else ""
+    print(f"installing {release.version} (installed {__version__}){repair}")
     try:
         verify(staged, trusted)
         proc = subprocess.run(

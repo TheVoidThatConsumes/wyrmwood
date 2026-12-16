@@ -1,6 +1,6 @@
 # Wyrm Sigma Pack
 
-Sigma 2.1 detection rules for Wyrm event envelopes. Ocelli loads this pack to
+Sigma 2.1 detection rules for Wyrm event envelopes. Oculi loads this pack to
 alert on wireless, network, VPN, honeypot and sensor-health observations that
 Wyrm forwards.
 
@@ -30,7 +30,7 @@ Correlation rules are separate documents that use `correlation` instead of
 
 ## Sources
 
-All base rules use `logsource.product: wyrm`. Ocelli maps
+All base rules use `logsource.product: wyrm`. Oculi maps
 `logsource.service` to the envelope's `source` field.
 
 | Service | Event types | Frequently used envelope fields |
@@ -43,7 +43,7 @@ All base rules use `logsource.product: wyrm`. Ocelli maps
 | `wyrm-devices` | `inventory` | `data.device.kind`, `data.device.pmf`, `data.device.ssids`, `data.device.channels`, `data.device.vendor`, `entities.mac` |
 | `wyrm-health` | `health` | `data.status`, `data.capture_role`, `data.health`, `sensor_id` |
 
-Detection field names are dotted JSON paths into the full Ocelli envelope, so a
+Detection field names are dotted JSON paths into the full Oculi envelope, so a
 rule can select envelope fields such as `event_type` and `entities.bssid` as
 well as producer payload fields under `data`.
 
@@ -67,7 +67,7 @@ well as producer payload fields under `data`.
 ## Correlation inventory
 
 Correlation rules refer to base rules by `name` (preferred) or `id`. All four
-Sigma 2.1 correlation types used by Ocelli are represented.
+Sigma 2.1 correlation types used by Oculi are represented.
 
 | Correlation | Type | Rules | Group by | Timespan |
 | --- | --- | --- | --- | --- |
@@ -93,8 +93,8 @@ type. Some tooling refers to the same semantics as `ordered_temporal`.
 - `compatibility` and `pack_sha256` over all files and the fixture file
 
 Ownership is explicit: atomic `wyrm-*` rules are **wyrmwood** content; the
-cross-source correlations are **ocelli**-owned evaluation content. The
-`duplicate_policy` forbids Ocelli from re-implementing the atomic wireless
+cross-source correlations are **oculi**-owned evaluation content. The
+`duplicate_policy` forbids Oculi from re-implementing the atomic wireless
 rules; it consumes this pack and owns correlation/case workflow.
 
 Regenerate and verify:
@@ -107,13 +107,13 @@ python scripts/sigma-registry.py --check packaging/sigma
 CI runs `--check`, so a rule edit without a regenerated registry fails the
 build. Fixtures are event envelopes only; no credentials or raw captures.
 
-## Consumption by Ocelli
+## Consumption by Oculi
 
-Ocelli reads every `.yml` file in this directory recursively:
+Oculi reads every `.yml` file in this directory recursively:
 
-1. Documents with `logsource` and `detection` are base rules. Ocelli selects
+1. Documents with `logsource` and `detection` are base rules. Oculi selects
    them for envelopes whose `source` matches `logsource.service`.
-2. Documents with `correlation` are meta rules. Ocelli resolves the referenced
+2. Documents with `correlation` are meta rules. Oculi resolves the referenced
    rule names or ids within the loaded pack and evaluates them with the given
    `group-by`, `timespan` and `condition`.
 3. Per the Sigma correlation specification, base rules referenced only by a

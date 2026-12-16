@@ -376,7 +376,7 @@ def _vpn_live_state(vpn: dict) -> str:
         return "disabled"
     if vpn.get("provider") == "strongswan":
         # strongSwan health reports "configured"/"disabled", not live SA
-        # state. Never turn that into "down" or "up"; Ocelli shows unverified.
+        # state. Never turn that into "down" or "up"; Oculi shows unverified.
         return "disabled" if vpn.get("state") == "disabled" else "unverified"
     return str(vpn.get("state") or "unknown")
 
@@ -556,7 +556,7 @@ def collect_health(config: Config) -> dict:
     if isinstance(honeypot_state, dict) and "last_error" in honeypot_state:
         honeypot_state["last_error"] = _redact_userinfo(honeypot_state["last_error"])
 
-    if config.outputs.ocelli_url:
+    if config.outputs.oculi_url:
         outbox = Outbox.from_config(config)
         try:
             sink = outbox.stats()
@@ -729,7 +729,7 @@ def collect_health(config: Config) -> dict:
         },
         "sink": {
             **sink,
-            # Ocelli-requested backlog fields (W-5): named explicitly so the
+            # Oculi-requested backlog fields (W-5): named explicitly so the
             # SIEM can surface them without parsing stats internals.
             "outbox_pending": sink.get("pending", 0),
             "outbox_oldest_age_s": sink.get("oldest_pending_age_s"),
@@ -758,14 +758,14 @@ def collect_health(config: Config) -> dict:
     health["reason_codes"] = reason_codes
     # The top-level status follows the core capture/delivery chain. Domain
     # subsystems (VPN, honeypot, fleet, network, clock) keep their own state
-    # so Ocelli can show a red lane without marking the whole sensor blind.
+    # so Oculi can show a red lane without marking the whole sensor blind.
     core = {"capture", "detector", "sink", "disk", "mirror"}
     worst = status
     for name, entry in subsystems.items():
         state = entry["state"]
         if name == "clock" or state == "unknown":
             # Clock sync is a domain warning; it must not make the capture
-            # verdict unhealthy. Ocelli shows the clock subsystem state.
+            # verdict unhealthy. Oculi shows the clock subsystem state.
             continue
         if state == "critical" and name not in core:
             state = "degraded"
@@ -830,7 +830,7 @@ def build_health_event(config: Config, now: datetime | None = None) -> dict:
     current = now or datetime.now(timezone.utc)
     interval = current.replace(second=0, microsecond=0)
     result = collect_health(config)
-    host = config.outputs.ocelli_host or socket.gethostname()
+    host = config.outputs.oculi_host or socket.gethostname()
     return health_event(
         host=host,
         timestamp=current.isoformat().replace("+00:00", "Z"),
@@ -909,11 +909,11 @@ def _role_view(health: dict, role: str, config: Config) -> tuple[str, str, list[
 
 
 def build_health_events(config: Config, now: datetime | None = None) -> list[dict]:
-    """Per-role heartbeat events (Ocelli requirement).
+    """Per-role heartbeat events (Oculi requirement).
 
     One wyrm-health event per active capture role (wifi, mirror, vpn), each
     with its own sensor_id (`<base>-<role>`, never an IP), capture_role and
-    independently derived status — so Ocelli can stale a dead mirror role
+    independently derived status — so Oculi can stale a dead mirror role
     while the radio stays healthy. The sink/outbox section rides along in
     every event. At most 3 events per minute per box.
     """
@@ -921,7 +921,7 @@ def build_health_events(config: Config, now: datetime | None = None) -> list[dic
     interval = current.replace(second=0, microsecond=0)
     result = collect_health(config)
     health = result["health"]
-    host = config.outputs.ocelli_host or socket.gethostname()
+    host = config.outputs.oculi_host or socket.gethostname()
     base = config.outputs.sensor_id or host
 
     roles = ["wifi"]
@@ -951,8 +951,8 @@ def build_health_events(config: Config, now: datetime | None = None) -> list[dic
 
 
 def emit_health(config: Config) -> dict:
-    if not config.outputs.ocelli_url:
-        return {"status": "disabled", "reason": "no Ocelli URL"}
+    if not config.outputs.oculi_url:
+        return {"status": "disabled", "reason": "no Oculi URL"}
     events = build_health_events(config)
     outbox = Outbox.from_config(config)
     try:

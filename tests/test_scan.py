@@ -95,7 +95,7 @@ def test_scan_heartbeat_reports_failure_not_silence():
     from wyrm_ids.scan import scan_health_event
 
     config = Config()
-    config.outputs.ocelli_host = "sensor"
+    config.outputs.oculi_host = "sensor"
     event = scan_health_event(
         None,
         config,

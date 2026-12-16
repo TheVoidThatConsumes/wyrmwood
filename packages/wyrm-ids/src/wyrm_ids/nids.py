@@ -1,4 +1,4 @@
-"""Suricata and Zeek log tailing into the Ocelli outbox.
+"""Suricata and Zeek log tailing into the Oculi outbox.
 
 Both engines write newline-delimited JSON. Suricata's ``eve.json`` is JSONL
 natively; Zeek must be configured with ``LogAscii::use_json=T`` so every log
@@ -506,7 +506,7 @@ def _run_pass(config: Config) -> int:
         return 0
     offset_path = _offset_path(config)
     offsets = _load_offsets(offset_path)
-    host = config.outputs.ocelli_host or socket.gethostname()
+    host = config.outputs.oculi_host or socket.gethostname()
     sensor_id = config.outputs.sensor_id
     limit = int(config.nids.max_events_per_pass)
     events: list[dict[str, Any]] = []

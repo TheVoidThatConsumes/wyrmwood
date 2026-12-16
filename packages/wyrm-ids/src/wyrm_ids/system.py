@@ -675,7 +675,7 @@ def status(config: Config) -> dict:
             except json.JSONDecodeError:
                 last_obj = {"raw": last_alert[:200]}
 
-    if config.outputs.ocelli_url:
+    if config.outputs.oculi_url:
         try:
             outbox = Outbox.from_config(config)
             try:

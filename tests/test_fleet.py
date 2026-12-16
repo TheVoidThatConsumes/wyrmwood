@@ -193,3 +193,13 @@ def test_signed_envelope_rollback_is_rejected(tmp_path, monkeypatch):
     assert "rollback" in (status["last_error"] or "")
     cached = json.loads((tmp_path / "state" / "fleet-config.json").read_text())
     assert cached["revision"] == fresh["revision"]
+
+
+def test_secret_file_refuses_a_symlink(tmp_path):
+    victim = tmp_path / "victim"
+    victim.write_text("token")
+    victim.chmod(0o600)
+    link = tmp_path / "link"
+    link.symlink_to(victim)
+    with pytest.raises(FleetError, match="symlink"):
+        fleet._read_secret_file(str(link), "fleet.token_file")

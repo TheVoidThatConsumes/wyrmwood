@@ -68,7 +68,7 @@ def test_compatibility_identity_and_support_matrix():
     data = load(COMPATIBILITY)
     assert data["schema_version"] == 1
     assert data["product"] == "wyrmwood"
-    assert data["version"] == "0.3.1"
+    assert data["version"] == "0.4.0"
     assert data["event_schema"] == 1
     assert data["sigma"] == "2.1"
     assert data["python"]["minimum"] == "3.11"
@@ -96,15 +96,15 @@ def test_compatibility_links_point_to_existing_files():
     assert data["lifecycle"]["advisory_log"] == "packaging/advisories.json"
 
 
-def test_ocelli_boundary_is_local_only():
-    ocelli = load(COMPATIBILITY)["ocelli"]
-    assert ocelli["event_schema"] == 1
-    assert ocelli["network_scope"] == "same-LAN"
-    assert ocelli["offline_first"] is True
-    assert ocelli["boundary"] == "same-LAN/offline-first"
-    assert ocelli["public_relay"] is False
-    assert ocelli["cross_network"] is False
-    assert ocelli["notes"]
+def test_oculi_boundary_is_local_only():
+    oculi = load(COMPATIBILITY)["oculi"]
+    assert oculi["event_schema"] == 1
+    assert oculi["network_scope"] == "same-LAN"
+    assert oculi["offline_first"] is True
+    assert oculi["boundary"] == "same-LAN/offline-first"
+    assert oculi["public_relay"] is False
+    assert oculi["cross_network"] is False
+    assert oculi["notes"]
 
 
 def test_content_pack_link_and_pack_hash():
@@ -153,8 +153,8 @@ def test_deprecation_policy_is_ratified():
     assert support["status"] == "ratified"
     assert support["decided"] is True
     assert support["decided_on"] == "2026-12-07"
-    assert support["current_minor"] == "0.3"
-    assert support["previous_minor"] == "0.2"
+    assert support["current_minor"] == "0.4"
+    assert support["previous_minor"] == "0.3"
     assert support["previous_minor_security_until"] == "2027-06-07"
     assert support["minimum_security_window_months"] == 6
     assert support["lts"]["offered"] is False
@@ -377,7 +377,7 @@ def test_workspace_dependencies_are_bounded():
         encoding="utf-8"
     )
     for name in ("wyrm-common", "wyrm-ids", "wyrm-vpn", "wyrm-pot", "wyrm-canary"):
-        assert f'"{name}~=0.3.1"' in root
+        assert f'"{name}~=0.4.0"' in root
     assert '"wyrmtap~=0.1.0"' in root
-    assert '"wyrm-common~=0.3.1"' in ids
+    assert '"wyrm-common~=0.4.0"' in ids
     assert '"wyrmtap~=0.1.0"' in ids

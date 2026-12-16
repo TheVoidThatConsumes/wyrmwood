@@ -6,7 +6,7 @@
 #   - install apt packages (use packaging/install.sh for first-time installs)
 #   - change the service model (wyrmd stays the supervisor; legacy units
 #     remain installed but disabled, matching WYRMD-HOST-ACTIVATION.md)
-#   - touch Suricata, Ocelli, wlan0, NetworkManager, routes, NAT, firewall,
+#   - touch Suricata, Oculi, wlan0, NetworkManager, routes, NAT, firewall,
 #     or the honeypot configuration values
 #
 # Usage (as root):
@@ -41,6 +41,7 @@ OPENSSL_VERIFY_KEY="${WYRM_DEPLOY_OPENSSL_PUBKEY:-}"
 WITH_VPN_SURICATA=0
 MINISIGN_EXPLICIT=0
 REF_EXPLICIT=0
+UNSIGNED_REF=0
 # SHA-256 of packaging/wyrm-release-ed25519.pub. The no-arg bootstrap uses the
 # repository key only if it matches this pinned fingerprint.
 WYRM_RELEASE_ED25519_SHA256="668f67997cdeb23eaa2f81114120d12ad6222d1d8dc0688dad109bbe0848b033"
@@ -48,6 +49,7 @@ WYRM_RELEASE_ED25519_SHA256="668f67997cdeb23eaa2f81114120d12ad6222d1d8dc0688dad1
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --with-vpn-suricata) WITH_VPN_SURICATA=1; shift ;;
+    --unsigned-ref) UNSIGNED_REF=1; shift ;;
     --release) RELEASE="${2:?missing tarball}"; shift 2 ;;
     --verify) VERIFY_KEY="${2:?missing public key}"; MINISIGN_EXPLICIT=1; shift 2 ;;
     --verify-openssl) OPENSSL_VERIFY_KEY="${2:?missing public key PEM}"; shift 2 ;;
@@ -61,30 +63,64 @@ VENV="/opt/wyrm/venv"
 CONFIG="/etc/wyrm/config.json"
 
 # QOL default: no arguments means "install the newest signed release found in
-# the standard update locations or a mounted offline USB". A signed tarball is
-# preferred over a developer git-HEAD deploy; an explicit ref still wins.
+# the standard update locations or a mounted offline USB". Only real product
+# bundles are considered (never the PyPI sdist), and never a version at or
+# below what is already installed.
+_version_of() {
+  basename "$1" | sed -nE 's/^(wyrm|wyrmwood)-([0-9]+\.[0-9]+\.[0-9]+)\.tar\.gz$/\2/p'
+}
+_is_product_bundle() {
+  tar -tzf "$1" 2>/dev/null | grep -qE '^\.?/?packages/wyrmtap/'
+}
+_installed_version() {
+  if [ -x "$VENV/bin/wyrm" ]; then
+    "$VENV/bin/wyrm" --version 2>/dev/null | awk '{print $2}'
+  else
+    echo "0.0.0"
+  fi
+}
+_is_newer() {
+  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]
+}
+
 if [ -z "$RELEASE" ] && [ "$REF_EXPLICIT" = 0 ]; then
+  installed="$(_installed_version)"
   candidates=()
   for dir in /var/lib/wyrm/updates "$SRC_REPO/dist" "$PWD/dist" "$PWD"; do
     [ -d "$dir" ] || continue
-    for tarball in "$dir"/{wyrm,wyrmwood}-*.tar.gz; do
+    [ -f "$dir/SHA256SUMS" ] && [ -f "$dir/SHA256SUMS.sig" ] || continue
+    for tarball in "$dir"/wyrm-*.tar.gz "$dir"/wyrmwood-*.tar.gz; do
       [ -f "$tarball" ] || continue
-      [ -f "$dir/SHA256SUMS" ] && [ -f "$dir/SHA256SUMS.sig" ] || continue
-      candidates+=("$tarball")
+      version="$(_version_of "$tarball")"
+      [ -n "$version" ] || continue
+      _is_newer "$version" "$installed" || continue
+      _is_product_bundle "$tarball" || continue
+      priority=0
+      case "$(basename "$tarball")" in wyrmwood-*) priority=1 ;; esac
+      candidates+=("$version $priority $tarball")
     done
   done
-  for tarball in /media/*/*/{wyrm,wyrmwood}-*.tar.gz \
-                 /run/media/*/*/{wyrm,wyrmwood}-*.tar.gz \
-                 /mnt/*/{wyrm,wyrmwood}-*.tar.gz; do
+  for tarball in /media/*/*/wyrm-*.tar.gz /media/*/*/wyrmwood-*.tar.gz \
+                 /run/media/*/*/wyrm-*.tar.gz /run/media/*/*/wyrmwood-*.tar.gz \
+                 /mnt/*/wyrm-*.tar.gz /mnt/*/wyrmwood-*.tar.gz; do
     [ -f "$tarball" ] || continue
     dir="$(dirname "$tarball")"
     [ -f "$dir/SHA256SUMS" ] && [ -f "$dir/SHA256SUMS.sig" ] || continue
-    candidates+=("$tarball")
+    version="$(_version_of "$tarball")"
+    [ -n "$version" ] || continue
+    _is_newer "$version" "$installed" || continue
+    _is_product_bundle "$tarball" || continue
+    priority=0
+    case "$(basename "$tarball")" in wyrmwood-*) priority=1 ;; esac
+    candidates+=("$version $priority $tarball")
   done
   if [ "${#candidates[@]}" -gt 0 ]; then
-    RELEASE="$(printf '%s\n' "${candidates[@]}" | sort -V | tail -1)"
+    best="$(printf '%s\n' "${candidates[@]}" | sort -k1,1V -k2,2n | tail -1)"
+    RELEASE="${best#* * }"
     RELEASE="$(cd "$(dirname "$RELEASE")" && pwd)/$(basename "$RELEASE")"
     echo "  discovered signed release: $RELEASE"
+  else
+    echo "  no signed release newer than $installed found"
   fi
 fi
 if [ -n "$RELEASE" ] && [ -z "$OPENSSL_VERIFY_KEY" ]; then
@@ -102,7 +138,12 @@ if [ -n "$OPENSSL_VERIFY_KEY" ] && [ "$OPENSSL_VERIFY_KEY" = "$SRC_REPO/packagin
   fi
 fi
 if [ -z "$RELEASE" ] && [ -z "$REF" ]; then
-  REF="HEAD"
+  if [ "$UNSIGNED_REF" = 1 ]; then
+    REF="HEAD"
+  else
+    echo "wyrm: no signed release found; pass --release <tarball>, a ref, or --unsigned-ref" >&2
+    exit 2
+  fi
 fi
 if [ -n "$OPENSSL_VERIFY_KEY" ] && [ -z "$RELEASE" ]; then
   echo "wyrm: --verify-openssl requires --release <tarball>" >&2
@@ -119,6 +160,17 @@ if [ -n "$RELEASE" ]; then
     exit 2
   fi
   RELEASE_DIR="$(cd "$(dirname "$RELEASE")" && pwd)"
+  # Verify and extract a root-only copy: a user-writable USB/dist path must not
+  # be swapped between the checksum check and tar.
+  SECURE="$STAGE/secure"
+  mkdir -p "$SECURE"
+  RELEASE_NAME="$(basename "$RELEASE")"
+  cp -- "$RELEASE" "$SECURE/"
+  for extra in SHA256SUMS SHA256SUMS.sig SHA256SUMS.mldsa.sig "${RELEASE_NAME}.minisig"; do
+    [ -f "$RELEASE_DIR/$extra" ] && cp -- "$RELEASE_DIR/$extra" "$SECURE/"
+  done
+  RELEASE="$SECURE/$RELEASE_NAME"
+  RELEASE_DIR="$SECURE"
   if [ "$MINISIGN_EXPLICIT" = "1" ] && [ ! -f "$VERIFY_KEY" ]; then
     echo "wyrm: --verify minisign public key not found: $VERIFY_KEY" >&2
     exit 2
@@ -218,24 +270,41 @@ echo "[2/6] recording current version for rollback"
 "$VENV/bin/wyrm" config-migrate --check --config "$CONFIG" >/tmp/wyrm-upgrade-check.json || true
 
 echo "[3/6] installing code into $VENV"
-# --force-reinstall: a rebuilt same-version 0.3.0 must replace an existing
-# 0.3.0 install; --upgrade alone can leave the old CLI in place.
-PIP_INSTALL=(--no-cache-dir --upgrade --force-reinstall --no-deps)
+# A monolithic wyrm distribution from <=0.3.0 must be removed first: pip
+# would leave its orphaned modules behind and a later uninstall could delete
+# files owned by the split packages.
+if "$VENV/bin/pip" show wyrm >/dev/null 2>&1; then
+  echo "  removing the legacy monolithic wyrm distribution"
+  "$VENV/bin/pip" uninstall -y wyrm >/dev/null
+fi
+PIP_INSTALL=(--no-cache-dir --upgrade --force-reinstall)
+if [ -f "$STAGE/requirements.lock" ]; then
+  PIP_INSTALL+=(--constraint "$STAGE/requirements.lock")
+fi
 if [ -d "$STAGE/wheelhouse" ]; then
   # A deploy must work offline. The bundled wheelhouse supplies the build
   # backend (setuptools/wheel) as well as runtime wheels; never contact PyPI.
   PIP_INSTALL+=(--no-index --find-links "$STAGE/wheelhouse")
 fi
-# Install every workspace distribution, not just the empty meta-package:
-# with --no-deps, installing "$STAGE" alone would leave old components in place.
-"$VENV/bin/pip" install "${PIP_INSTALL[@]}" \
+# Keep a full copy of the venv: a failed pip transaction is not atomic, and
+# an offline host may have no index to reinstall the previous versions from.
+BACKUP="$VENV.rollback.$$"
+cp -a "$VENV" "$BACKUP"
+if ! "$VENV/bin/pip" install "${PIP_INSTALL[@]}" \
   "$STAGE/packages/wyrmtap" \
   "$STAGE/packages/wyrm-common" \
   "$STAGE/packages/wyrm-ids" \
   "$STAGE/packages/wyrm-vpn" \
   "$STAGE/packages/wyrm-pot" \
   "$STAGE/packages/wyrm-canary" \
-  "$STAGE" | tail -3
+  "$STAGE"; then
+  echo "wyrm: install failed; restoring the previous environment" >&2
+  rm -rf "$VENV"
+  mv "$BACKUP" "$VENV"
+  systemctl restart wyrmd.service >/dev/null 2>&1 || true
+  exit 1
+fi
+rm -rf "$BACKUP"
 for project in "" packages/wyrmtap packages/wyrm-common packages/wyrm-ids \
                packages/wyrm-vpn packages/wyrm-pot packages/wyrm-canary; do
   expected="$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["project"]["version"])' "$STAGE/$project/pyproject.toml")"
@@ -306,7 +375,12 @@ if [ "$WITH_VPN_SURICATA" = "1" ]; then
 fi
 
 echo "[5/6] migrating config (timestamped backup is automatic)"
-"$VENV/bin/wyrm" config-migrate --config "$CONFIG"
+if ! "$VENV/bin/wyrm" config-migrate --config "$CONFIG"; then
+  echo "wyrm: the existing config is incompatible with this version" >&2
+  echo "      back up /etc/wyrm, then migrate it to schema 2 or run:" >&2
+  echo "      sudo wyrm install --yes" >&2
+  exit 2
+fi
 
 echo "[6/6] restarting wyrmd and verifying"
 systemctl restart wyrmd.service

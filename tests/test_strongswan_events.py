@@ -70,7 +70,7 @@ def test_timeout_is_not_fabricated_as_auth_failure():
 
 def test_strongswan_event_queues_and_dedupes_in_outbox(tmp_path):
     cfg = Config(state_dir=str(tmp_path / "state"))
-    cfg.outputs.ocelli_url = "https://127.0.0.1:8443"
+    cfg.outputs.oculi_url = "https://127.0.0.1:8443"
     event = parse(
         "2026-12-02 22:00:01 [IKE] IKE_SA wyrm[1] established between "
         "10.0.0.1...192.0.2.10"

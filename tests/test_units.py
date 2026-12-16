@@ -121,11 +121,11 @@ def test_uninstaller_covers_vpn_and_keeps_data_by_default():
 def test_installer_creates_mirror_dir_and_supports_one_shot_wiring():
     installer = (PACKAGING / "install.sh").read_text(encoding="utf-8")
     assert "install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/mirror" in installer
-    assert "--ocelli-url" in installer
-    assert "--ocelli-token-stdin" in installer
-    assert "--ocelli-token " not in installer
+    assert "--oculi-url" in installer
+    assert "--oculi-token-stdin" in installer
+    assert "--oculi-token " not in installer
     assert "--sensor-id" in installer
-    assert "config ocelli" in installer
+    assert "config oculi" in installer
 
 
 def test_deploy_script_creates_mirror_dir_before_reload():
@@ -151,7 +151,7 @@ def test_suricata_wg0_instance_uses_separate_socket_and_eve():
     assert "--unix-socket" not in unit
 
 
-def test_suricata_wg0_config_meets_ocelli_requirements():
+def test_suricata_wg0_config_meets_oculi_requirements():
     yaml = (PACKAGING / "suricata-wg0.yaml").read_text(encoding="utf-8")
     assert "community-id: yes" in yaml
     assert "community-id-seed" in yaml
@@ -164,7 +164,8 @@ def test_suricata_wg0_config_meets_ocelli_requirements():
 def test_release_script_signs_and_checks_tree():
     release = (PACKAGING / ".." / "scripts" / "release.sh").read_text(encoding="utf-8")
     assert "minisign -S" not in release
-    assert "working tree is dirty" in release
+    assert "status --porcelain" in release
+    assert "show HEAD:pyproject.toml" in release
     assert "wyrm-$VERSION.tar.gz" in release
     assert (
         "pyproject.toml README.md README-pypi.md LICENSE NOTICE SUPPORT.md "
@@ -194,8 +195,8 @@ def test_build_deb_wraps_installer():
     assert "Package: wyrmwood" in build
     installer = (PACKAGING / "install.sh").read_text(encoding="utf-8")
     assert "--skip-packages" in installer
-    assert "--ocelli-ca" in installer
-    assert "ocelli-ca.crt" in installer
+    assert "--oculi-ca" in installer
+    assert "oculi-ca.crt" in installer
 
 
 def test_uninstaller_removes_wyrm_vpn_artifacts():
@@ -368,6 +369,13 @@ def test_release_tarball_ships_support_and_security_docs():
     release = (PACKAGING / ".." / "scripts" / "release.sh").read_text(encoding="utf-8")
     assert "SUPPORT.md" in release
     assert "SECURITY.md" in release
+
+
+def test_deploy_discovers_only_newer_product_bundles():
+    deploy = (PACKAGING / "deploy-host.sh").read_text(encoding="utf-8")
+    assert "_is_product_bundle" in deploy
+    assert "_is_newer" in deploy
+    assert "sort -k1,1V" in deploy
 
 
 def test_deploy_installs_and_verifies_every_distribution():

@@ -137,13 +137,13 @@ def test_collect_health_honeypot_down_degrades(monkeypatch, tmp_path):
     assert "honeypot down" in result["health"]["reasons"]
 
 
-def test_emit_health_queues_with_ocelli(monkeypatch, tmp_path):
+def test_emit_health_queues_with_oculi(monkeypatch, tmp_path):
     cfg = Config(
         state_dir=str(tmp_path / "state"),
         spool_dir=str(tmp_path / "spool"),
     )
     (tmp_path / "spool").mkdir()
-    cfg.outputs.ocelli_url = "https://127.0.0.1:8443"
+    cfg.outputs.oculi_url = "https://127.0.0.1:8443"
     monkeypatch.setattr(
         health,
         "collect_health",
@@ -235,7 +235,7 @@ def test_build_health_events_wifi_only_by_default(monkeypatch, tmp_path):
     import wyrm_ids.health as health
 
     cfg = Config(state_dir=str(tmp_path / "state"))
-    cfg.outputs.ocelli_host = "sensor-1"
+    cfg.outputs.oculi_host = "sensor-1"
     monkeypatch.setattr(
         health,
         "collect_health",
@@ -254,7 +254,7 @@ def test_build_health_events_per_role_with_suffixes(monkeypatch, tmp_path):
     import wyrm_ids.health as health
 
     cfg = Config(state_dir=str(tmp_path / "state"))
-    cfg.outputs.ocelli_host = "sensor-1"
+    cfg.outputs.oculi_host = "sensor-1"
     cfg.mirror.enabled = True
     cfg.mirror.interface = "eth1"
     cfg.vpn.enabled = True
@@ -277,7 +277,7 @@ def test_mirror_role_stale_status(monkeypatch, tmp_path):
     import wyrm_ids.health as health
 
     cfg = Config(state_dir=str(tmp_path / "state"))
-    cfg.outputs.ocelli_host = "sensor-1"
+    cfg.outputs.oculi_host = "sensor-1"
     cfg.mirror.enabled = True
     cfg.mirror.interface = "eth1"
     snapshot = _full_health()

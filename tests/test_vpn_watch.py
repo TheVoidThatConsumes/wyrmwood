@@ -172,8 +172,8 @@ def test_read_wg_peers_discards_private_key(monkeypatch, tmp_path):
 
 def test_watch_once_queues_contract_events_in_outbox(tmp_path, monkeypatch):
     cfg = make_config(tmp_path)
-    cfg.outputs.ocelli_url = "https://127.0.0.1:8443"
-    cfg.outputs.ocelli_host = "sensor-1"
+    cfg.outputs.oculi_url = "https://127.0.0.1:8443"
+    cfg.outputs.oculi_host = "sensor-1"
     peer = make_peer(cfg)
     dump = peer_dump(peer.public_key, int(time.time()))
     monkeypatch.setattr(watch_mod, "read_wg_peers", lambda interface: dump)

@@ -86,16 +86,16 @@ def test_outputs_and_capture_options_parse():
         {
             "capture": {"interfaces": ["wlan1", "wlan2"], "hop_channels": [1, 6, 11]},
             "outputs": {
-                "ocelli_url": "https://127.0.0.1:8443",
-                "ocelli_token": "x",
-                "ocelli_verify_tls": False,
+                "oculi_url": "https://127.0.0.1:8443",
+                "oculi_token": "x",
+                "oculi_verify_tls": False,
             },
         }
     )
     assert cfg.capture.interfaces == ["wlan1", "wlan2"]
     assert cfg.capture.hop_channels == [1, 6, 11]
-    assert cfg.outputs.ocelli_url == "https://127.0.0.1:8443"
-    assert cfg.outputs.ocelli_verify_tls is False
+    assert cfg.outputs.oculi_url == "https://127.0.0.1:8443"
+    assert cfg.outputs.oculi_verify_tls is False
 
 
 def test_parse_duration():
@@ -327,3 +327,22 @@ def test_per_device_psk_rejects_global_secret():
     cfg.vpn.strongswan.psk_file = "/etc/swanctl/wyrm.psk"
     with _pytest.raises(ValueError):
         cfg.validate()
+
+
+def test_old_schema_is_rejected_with_an_action():
+    import pytest
+
+    from wyrm.config import Config
+
+    with pytest.raises(ValueError, match="no longer supported.*wyrm install"):
+        Config.from_dict({"schema_version": 1})
+
+
+def test_packaged_example_config_loads_at_the_current_schema():
+    from pathlib import Path
+
+    from wyrm.config import CONFIG_SCHEMA_VERSION, Config
+
+    root = Path(__file__).resolve().parents[1]
+    cfg = Config.load(root / "packaging" / "config.example.json")
+    assert cfg.schema_version == CONFIG_SCHEMA_VERSION

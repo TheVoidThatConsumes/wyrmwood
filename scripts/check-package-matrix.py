@@ -115,7 +115,7 @@ def build_wheels(out: Path) -> None:
                 # The checkout's build/ and egg-info/ may be root-owned from an
                 # installer run; build the empty meta-package from a clean copy.
                 target = Path(staging)
-                for filename in ("pyproject.toml", "README.md", "LICENSE"):
+                for filename in ("pyproject.toml", "README.md", "README-pypi.md", "LICENSE", "NOTICE"):
                     shutil.copy2(project / filename, target / filename)
             if uv:
                 command = [uv, "build", "--wheel", "--out-dir", str(out), str(target)]
@@ -181,13 +181,19 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wheel-dir", default=None, help="reuse/build wheels here")
     parser.add_argument("--keep", action="store_true", help="keep the venvs")
+    parser.add_argument(
+        "--no-build",
+        action="store_true",
+        help="reuse wheels already present in --wheel-dir",
+    )
     args = parser.parse_args()
 
     temporary = tempfile.mkdtemp(prefix="wyrm-matrix-")
     work = Path(temporary)
     wheels = Path(args.wheel_dir) if args.wheel_dir else work / "wheels"
     try:
-        build_wheels(wheels)
+        if not args.no_build:
+            build_wheels(wheels)
         for name, requirements, checks in CASES:
             check_case(name, requirements, checks, wheels, work)
     finally:

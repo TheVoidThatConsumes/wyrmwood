@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import secrets
 import socket
 import struct
@@ -32,6 +33,8 @@ from wyrm.util import now_iso, write_private_atomic
 LOG = logging.getLogger("wyrm_canary")
 TOKEN_FILE = "canary-tokens.json"
 ALERT_FILE = "canary-alerts.jsonl"
+MAX_ALERT_BYTES = 10 * 1024 * 1024
+MAX_LIMITER_KEYS = 10_000
 ARTIFACT_DIR = "canary-artifacts"
 WILDCARD_BINDS = {"0.0.0.0", "::"}
 
@@ -55,21 +58,46 @@ class TokenStore:
     def __init__(self, config: Config) -> None:
         self.path = Path(config.state_dir) / TOKEN_FILE
         self.max_tokens = config.canary.max_tokens
+        self._cache: dict | None = None
+        self._cache_mtime: int | None = None
 
     def _load(self) -> dict:
+        try:
+            mtime = self.path.stat().st_mtime_ns
+        except OSError:
+            return {"version": 1, "tokens": {}}
+        if self._cache is not None and self._cache_mtime == mtime:
+            return self._cache
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {"version": 1, "tokens": {}}
         if not isinstance(data, dict) or not isinstance(data.get("tokens"), dict):
             return {"version": 1, "tokens": {}}
+        self._cache, self._cache_mtime = data, mtime
         return data
 
     def _save(self, data: dict) -> None:
+        uid = gid = None
+        if os.geteuid() == 0:
+            # The listener runs as the wyrm service user; a root-only 0600
+            # file would make every token invisible to it.
+            import grp
+            import pwd
+
+            try:
+                uid = pwd.getpwnam("wyrm").pw_uid
+                gid = grp.getgrnam("wyrm").gr_gid
+            except KeyError:
+                uid = gid = None
         write_private_atomic(
             self.path,
             (json.dumps(data, indent=2, sort_keys=True) + "\n").encode("utf-8"),
+            uid=uid,
+            gid=gid,
         )
+        self._cache = data
+        self._cache_mtime = self.path.stat().st_mtime_ns
 
     def list(self) -> list[dict]:
         tokens = self._load()["tokens"]
@@ -151,8 +179,9 @@ def write_bait_file(token: Token, config: Config, output: str | Path) -> Path:
 class HitLimiter:
     """Per-token, per-source minute window so a scanner cannot flood alerts."""
 
-    def __init__(self, limit_per_minute: int) -> None:
+    def __init__(self, limit_per_minute: int, max_keys: int = MAX_LIMITER_KEYS) -> None:
         self.limit = max(1, int(limit_per_minute))
+        self.max_keys = max(1, int(max_keys))
         self._hits: dict[tuple[str, str], list[float]] = defaultdict(list)
         self._lock = threading.Lock()
 
@@ -160,6 +189,14 @@ class HitLimiter:
         when = time.time() if now is None else now
         key = (token_id, peer)
         with self._lock:
+            if key not in self._hits and len(self._hits) >= self.max_keys:
+                # Spoofed sources must not grow this map forever.
+                for stale in [k for k, v in self._hits.items() if not v or when - v[-1] >= 60]:
+                    self._hits.pop(stale, None)
+                    if len(self._hits) < self.max_keys:
+                        break
+                while len(self._hits) >= self.max_keys:
+                    self._hits.pop(next(iter(self._hits)))
             recent = [ts for ts in self._hits[key] if when - ts < 60]
             if len(recent) >= self.limit:
                 self._hits[key] = recent
@@ -180,17 +217,16 @@ def record_hit(
     port: int | None = None,
     http_method: str | None = None,
     http_path: str | None = None,
-    user_agent: str | None = None,
     limiter: HitLimiter | None = None,
 ) -> dict | None:
-    token = store.get(token_id)
-    if token is None:
-        return None
     if limiter is not None and not limiter.allow(token_id, peer_ip):
         LOG.debug("canary hit rate-limited for %s from %s", token_id, peer_ip)
         return None
+    token = store.get(token_id)
+    if token is None:
+        return None
     event = canary_event(
-        host=config.outputs.ocelli_host or socket.gethostname(),
+        host=config.outputs.oculi_host or socket.gethostname(),
         timestamp=now_iso(),
         canary_id=token_id,
         kind=token.kind,
@@ -200,10 +236,15 @@ def record_hit(
         port=port,
         http_method=http_method,
         http_path=http_path,
-        user_agent=user_agent,
         sensor_id=config.outputs.sensor_id,
     )
-    append_jsonl([event], Path(config.state_dir) / ALERT_FILE)
+    alert_path = Path(config.state_dir) / ALERT_FILE
+    try:
+        if alert_path.stat().st_size > MAX_ALERT_BYTES:
+            os.replace(alert_path, alert_path.with_suffix(alert_path.suffix + ".1"))
+    except OSError:
+        pass
+    append_jsonl([event], alert_path)
     publish([event], config)
     return event
 
@@ -211,6 +252,7 @@ def record_hit(
 class _CanaryHandler(BaseHTTPRequestHandler):
     server_version = "wyrm-canary"
     sys_version = ""
+    timeout = 10
 
     def _trip(self, method: str) -> None:
         path = urlparse(self.path).path
@@ -226,7 +268,6 @@ class _CanaryHandler(BaseHTTPRequestHandler):
                 port=self.server.server_address[1],
                 http_method=method,
                 http_path=path,
-                user_agent=self.headers.get("User-Agent"),
                 limiter=self.server.limiter,
             )
         self.send_response(404)
@@ -250,6 +291,27 @@ class _CanaryHandler(BaseHTTPRequestHandler):
 class CanaryHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    max_connections = 32
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self._slots = threading.BoundedSemaphore(self.max_connections)
+
+    def process_request(self, request, client_address) -> None:
+        if not self._slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
 
 
 def make_http_server(
@@ -374,7 +436,11 @@ def serve(config: Config) -> None:
                 LOG.exception("canary dns handling failed")
                 continue
             if response:
-                sock.sendto(response, address)
+                try:
+                    sock.sendto(response, address)
+                except OSError:
+                    # A spoofed source (e.g. broadcast) must not kill the loop.
+                    continue
     finally:
         sock.close()
         http.shutdown()

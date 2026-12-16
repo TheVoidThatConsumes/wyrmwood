@@ -410,7 +410,7 @@ def test_readme_documents_the_internal_only_contract():
         "deployment",
         "teardown",
         "secrets handling",
-        "ocelli forwarding (metadata only)",
+        "oculi forwarding (metadata only)",
         "metadata only",
     ]
     missing = [phrase for phrase in required if phrase not in lowered]

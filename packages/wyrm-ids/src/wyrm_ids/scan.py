@@ -148,26 +148,26 @@ def scan_once(config, interface: str | None = None) -> ScanResult:
 
 
 def deliver(alerts: list[Alert], config) -> dict[str, int]:
-    """Write local JSONL and fan out to configured sinks, including Ocelli."""
+    """Write local JSONL and fan out to configured sinks, including Oculi."""
     if not alerts:
         return {}
     from wyrm.alerts import append_alerts
-    from .sinks import emit, ocelli_event
+    from .sinks import emit, oculi_event
 
     results: dict[str, int] = {"local": append_alerts(alerts, config.alert_file)}
     results.update(emit(alerts, config))
 
-    if config.outputs.ocelli_url:
+    if config.outputs.oculi_url:
         from .outbox import Outbox
 
-        host = config.outputs.ocelli_host or socket.gethostname()
-        source = config.outputs.ocelli_source or SOURCE_IDS
+        host = config.outputs.oculi_host or socket.gethostname()
+        source = config.outputs.oculi_source or SOURCE_IDS
         outbox = Outbox.from_config(config)
         try:
             queued = outbox.enqueue_events(
-                [ocelli_event(alert, host, source=source) for alert in alerts], config
+                [oculi_event(alert, host, source=source) for alert in alerts], config
             )
-            results["ocelli_queued"] = queued
+            results["oculi_queued"] = queued
             # Respect the outbox retry backoff: newly queued rows are due
             # immediately, failed rows stay pending for the next pass.
             for _ in range(5):
@@ -196,7 +196,7 @@ def scan_health_event(
     from wyrm.contracts import health_event
 
     timestamp = now_iso()
-    host = config.outputs.ocelli_host or socket.gethostname()
+    host = config.outputs.oculi_host or socket.gethostname()
     if error:
         status, severity, reason_codes = "degraded", "warning", ["scan.error"]
     elif result is None or not result.observations:
@@ -233,8 +233,8 @@ def scan_health_event(
 
 
 def deliver_health(event: dict, config) -> bool:
-    """Queue one scan heartbeat when Ocelli delivery is configured."""
-    if not config.outputs.ocelli_url:
+    """Queue one scan heartbeat when Oculi delivery is configured."""
+    if not config.outputs.oculi_url:
         return False
     from .outbox import Outbox
 

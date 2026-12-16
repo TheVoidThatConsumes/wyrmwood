@@ -14,12 +14,14 @@ if ! command -v dpkg-deb >/dev/null 2>&1; then
   echo "build-deb: dpkg-deb is required" >&2
   exit 1
 fi
-if ! git -C "$SRC_REPO" diff --quiet --exit-code; then
-  echo "build-deb: working tree is dirty; commit or stash first" >&2
+if [ -n "$(git -C "$SRC_REPO" status --porcelain)" ]; then
+  echo "build-deb: working tree is dirty (staged, unstaged or untracked); commit first" >&2
   exit 1
 fi
 
-VERSION="$(python3 -c "import tomllib,sys; print(tomllib.load(open('$SRC_REPO/pyproject.toml','rb'))['project']['version'])")"
+# The payload is HEAD; read the version from the same revision.
+VERSION="$(git -C "$SRC_REPO" show HEAD:pyproject.toml \
+  | python3 -c 'import sys,tomllib; print(tomllib.load(sys.stdin.buffer)["project"]["version"])')"
 STAGE="$(mktemp -d /tmp/wyrm-deb.XXXXXX)"
 chmod 0755 "$STAGE"
 trap 'rm -rf "$STAGE"' EXIT
@@ -28,7 +30,7 @@ mkdir -p "$STAGE/opt/wyrm/wyrm-src" "$STAGE/DEBIAN"
 # Product payload only: never ship research/, tests/, docs/, scripts/, or
 # build artifacts inside the .deb.
 git -C "$SRC_REPO" archive --format=tar HEAD -- \
-  pyproject.toml README.md README-pypi.md LICENSE requirements.lock packaging packages \
+  pyproject.toml README.md README-pypi.md LICENSE NOTICE requirements.lock packaging packages \
   | tar -x -C "$STAGE/opt/wyrm/wyrm-src"
 chmod -R u=rwX,go=rX "$STAGE/opt"
 rm -rf "$STAGE/opt/wyrm/wyrm-src/packaging/deb"
@@ -54,7 +56,7 @@ Maintainer: Wyrmwood contributors
 Description: 802.11 wireless intrusion detection sensor
  A small, installable 802.11 intrusion detection sensor for Linux:
  monitor-mode capture, management-frame flood/evil-twin/PMF detection,
- device timelines, opt-in WireGuard VPN and passive honeypot, and Ocelli
+ device timelines, opt-in WireGuard VPN and passive honeypot, and Oculi
  SIEM delivery.
 EOF
 

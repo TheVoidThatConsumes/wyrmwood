@@ -52,7 +52,7 @@ def test_alert_envelope_entities_and_source():
 
 
 def test_alert_envelope_ids_are_sensor_scoped():
-    """Ocelli enterprise requirement: the same event on two sensors must
+    """Oculi enterprise requirement: the same event on two sensors must
     never collide in per-tenant dedupe."""
     alert = make_alert()
     a = alert_envelope(alert, "sensor-a")
@@ -119,8 +119,8 @@ def test_health_event_contract():
 PUBLIC_KEY = base64.b64encode(bytes(range(32))).decode("ascii")
 
 
-def assert_ocelli_vpn_contract(ev: dict) -> None:
-    """Mirror the source contract Ocelli applies to source=wyrm-vpn."""
+def assert_oculi_vpn_contract(ev: dict) -> None:
+    """Mirror the source contract Oculi applies to source=wyrm-vpn."""
     assert ev["event_type"] == "alert"
     assert isinstance(ev["id"], str) and ev["id"]
     data = ev["data"]
@@ -134,7 +134,7 @@ def assert_ocelli_vpn_contract(ev: dict) -> None:
     assert isinstance(alert["severity"], int)
 
 
-def test_vpn_event_contract_matches_ocelli():
+def test_vpn_event_contract_matches_oculi():
     for event in VPN_EVENTS:
         ev = vpn_event(
             host="sensor-1",
@@ -148,7 +148,7 @@ def test_vpn_event_contract_matches_ocelli():
             reason="unit test",
             session_id="session-1",
         )
-        assert_ocelli_vpn_contract(ev)
+        assert_oculi_vpn_contract(ev)
         assert ev["schema_version"] == 1
         assert ev["source"] == SOURCE_VPN
         assert ev["id"].startswith(f"{SOURCE_VPN}:")

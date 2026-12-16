@@ -285,7 +285,7 @@ def test_watchdog_enqueues_rf_event_when_enabled(tmp_path):
         congestion_frames=1000,
         rate_limit_seconds=60,
     )
-    cfg.outputs.ocelli_url = "https://127.0.0.1:8443"
+    cfg.outputs.oculi_url = "https://127.0.0.1:8443"
     state_path = tmp_path / "state" / "rf-state.json"
     state_path.parent.mkdir()
     state_path.write_text(

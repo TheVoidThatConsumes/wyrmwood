@@ -1,6 +1,6 @@
-"""Versioned event contracts shared by Wyrm producers and the Ocelli sink.
+"""Versioned event contracts shared by Wyrm producers and the Oculi sink.
 
-These are the only shapes that cross the Wyrm -> Ocelli boundary. Keep
+These are the only shapes that cross the Wyrm -> Oculi boundary. Keep
 producer-specific payloads under ``data``; do not move them into the envelope.
 """
 from __future__ import annotations
@@ -72,7 +72,7 @@ SEVERITY_LABEL = {
     "info": "INFO",
 }
 
-OCELLI_SEVERITY = {"critical": 1, "high": 2, "medium": 3, "low": 4, "info": 5}
+OCULI_SEVERITY = {"critical": 1, "high": 2, "medium": 3, "low": 4, "info": 5}
 
 VPN_EVENTS = (
     "auth_success",
@@ -180,7 +180,7 @@ RF_FORBIDDEN_FIELDS = {
 
 NIDS_EVENT_TYPES = ("alert", "flow", "dns", "tls", "http")
 
-# Suricata emits alert.severity on the Ocelli 1..5 scale (1 = most severe).
+# Suricata emits alert.severity on the Oculi 1..5 scale (1 = most severe).
 NIDS_SEVERITY_LABEL = {
     1: "critical",
     2: "high",
@@ -258,7 +258,7 @@ def _alert_data(alert) -> dict[str, Any]:
             "signature_id": SIGNATURE_IDS.get(alert.type, 910099),
             "signature": f"WYRM {alert.type}",
             "category": "wireless-ids",
-            "severity": OCELLI_SEVERITY.get(alert.severity, 3),
+            "severity": OCULI_SEVERITY.get(alert.severity, 3),
             "severity_label": SEVERITY_LABEL.get(alert.severity, "MEDIUM"),
             "metadata": {
                 "signature_severity": [SEVERITY_LABEL.get(alert.severity, "MEDIUM").title()],
@@ -279,11 +279,11 @@ def _alert_data(alert) -> dict[str, Any]:
 
 
 def alert_envelope(alert, host: str, source: str | None = None, sensor_id: str | None = None) -> dict[str, Any]:
-    """Ocelli envelope for one IDS alert.
+    """Oculi envelope for one IDS alert.
 
     The event id includes host (and sensor_id when set) so the same semantic
-    event observed by two sensors never collides in Ocelli's per-tenant
-    dedupe (Ocelli enterprise-topology requirement).
+    event observed by two sensors never collides in Oculi's per-tenant
+    dedupe (Oculi enterprise-topology requirement).
     """
     source = source or getattr(alert, "source", SOURCE_IDS)
     identity = {**alert_identity(alert), "host": host}
@@ -325,7 +325,7 @@ def health_event(
     sensor_id: str | None = None,
     capture_role: str | None = None,
 ) -> dict[str, Any]:
-    """Heartbeat envelope. Ocelli requires data.status; details live in data.health."""
+    """Heartbeat envelope. Oculi requires data.status; details live in data.health."""
     if not isinstance(status, str) or not status:
         raise ValueError("health status must be a non-empty string")
     identity = {"host": host, "interval_start": interval_start}
@@ -375,7 +375,7 @@ def device_event(
     stable: bool = True,
     sensor_id: str | None = None,
 ) -> dict[str, Any]:
-    """Ocelli envelope for one persistent device-timeline observation.
+    """Oculi envelope for one persistent device-timeline observation.
 
     One event per device per changed observation batch. The stable id includes
     the observed state, so retries dedupe while a real device change creates a
@@ -476,7 +476,7 @@ def rf_event(
     reason: str | None = None,
     sensor_id: str | None = None,
 ) -> dict[str, Any]:
-    """Ocelli envelope for one aggregate-only RF anomaly observation."""
+    """Oculi envelope for one aggregate-only RF anomaly observation."""
     if event not in RF_EVENTS:
         raise ValueError(f"unknown RF event: {event}")
     for label, value in (
@@ -540,7 +540,7 @@ def rf_event(
                 "signature_id": RF_SIGNATURE_IDS[event],
                 "signature": f"WYRM RF {event.upper()}",
                 "category": "rf",
-                "severity": OCELLI_SEVERITY[level],
+                "severity": OCULI_SEVERITY[level],
                 "severity_label": SEVERITY_LABEL[level],
                 "metadata": {
                     "signature_severity": [SEVERITY_LABEL[level].title()],
@@ -596,10 +596,10 @@ def vpn_event(
     severity: str | None = None,
     sensor_id: str | None = None,
 ) -> dict[str, Any]:
-    """Ocelli envelope for one WireGuard lifecycle/auth event.
+    """Oculi envelope for one WireGuard lifecycle/auth event.
 
     Only *public* peer material is accepted. There is deliberately no private
-    key parameter; private keys never cross the Ocelli boundary.
+    key parameter; private keys never cross the Oculi boundary.
     """
     if event not in VPN_EVENTS:
         raise ValueError(f"unknown VPN event: {event}")
@@ -692,7 +692,7 @@ def vpn_event(
                 "signature_id": VPN_SIGNATURE_IDS[event],
                 "signature": signature,
                 "category": "vpn",
-                "severity": OCELLI_SEVERITY[level],
+                "severity": OCULI_SEVERITY[level],
                 "severity_label": SEVERITY_LABEL[level],
                 "metadata": {
                     "signature_severity": [SEVERITY_LABEL[level].title()],
@@ -746,7 +746,7 @@ def strongswan_event(
 
 
 def validate_honeypot_event(event: dict[str, Any]) -> None:
-    """Reject any payload/credential/key field Ocelli forbids."""
+    """Reject any payload/credential/key field Oculi forbids."""
     data = event.get("data")
     if not isinstance(data, dict):
         raise ValueError("honeypot data must be an object")
@@ -780,7 +780,7 @@ def honeypot_event(
     throttled_count: int | None = None,
     sensor_id: str | None = None,
 ) -> dict[str, Any]:
-    """Ocelli envelope for one passive honeypot observation.
+    """Oculi envelope for one passive honeypot observation.
 
     Only metadata is accepted. There is deliberately no payload, credential,
     password, cookie, or key parameter.
@@ -876,7 +876,7 @@ def honeypot_event(
                 "signature_id": HONEYPOT_SIGNATURE_IDS[outcome],
                 "signature": signature,
                 "category": "honeypot",
-                "severity": OCELLI_SEVERITY[level],
+                "severity": OCULI_SEVERITY[level],
                 "severity_label": SEVERITY_LABEL[level],
                 "metadata": {
                     "signature_severity": [SEVERITY_LABEL[level].title()],
@@ -940,10 +940,9 @@ def canary_event(
     outcome: str = "tripped",
     http_method: str | None = None,
     http_path: str | None = None,
-    user_agent: str | None = None,
     sensor_id: str | None = None,
 ) -> dict[str, Any]:
-    """Ocelli envelope for a tripwire artifact being touched.
+    """Oculi envelope for a tripwire artifact being touched.
 
     Metadata only: the token id, artifact kind, peer address and a bounded
     request path/user agent. Query strings, headers, bodies and credentials
@@ -975,7 +974,6 @@ def canary_event(
     if path and "?" in path:
         path = path.split("?", 1)[0]
     method = _canary_text(http_method, 12)
-    agent = _canary_text(user_agent, 120)
     identity = {
         "host": host,
         "canary_id": canary_id,
@@ -1015,13 +1013,12 @@ def canary_event(
                 "outcome": outcome,
                 "http_method": method,
                 "http_path": path,
-                "user_agent": agent,
             },
             "alert": {
                 "signature_id": CANARY_SIGNATURE_IDS[outcome],
                 "signature": "WYRM CANARY TRIPPED",
                 "category": "canary",
-                "severity": OCELLI_SEVERITY[level],
+                "severity": OCULI_SEVERITY[level],
                 "severity_label": SEVERITY_LABEL[level],
                 "metadata": {
                     "signature_severity": [SEVERITY_LABEL[level].title()],
@@ -1121,7 +1118,7 @@ def _nids_envelope(
 
     Only flow metadata is accepted. There are deliberately no payload, HTTP
     body, header, credential, or key parameters: those bytes never cross the
-    Ocelli boundary.
+    Oculi boundary.
     """
     if event_type not in NIDS_EVENT_TYPES:
         raise ValueError(f"unknown NIDS event_type: {event_type}")
@@ -1255,7 +1252,7 @@ def nids_event(
     bytes_toclient: int | None = None,
     stable_key: str | None = None,
 ) -> dict[str, Any]:
-    """Ocelli envelope for one normalized Suricata observation."""
+    """Oculi envelope for one normalized Suricata observation."""
     return _nids_envelope(
         SOURCE_NIDS,
         host=host,
@@ -1287,6 +1284,6 @@ def nids_event(
 
 
 def nsm_event(**kwargs: Any) -> dict[str, Any]:
-    """Ocelli envelope for one normalized Zeek observation (source wyrm-nsm)."""
+    """Oculi envelope for one normalized Zeek observation (source wyrm-nsm)."""
     kwargs.setdefault("engine", "zeek")
     return _nids_envelope(SOURCE_NSM, **kwargs)

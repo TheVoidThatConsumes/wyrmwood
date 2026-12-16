@@ -193,7 +193,7 @@ class HandshakeWatcher:
             list(peer.allowed_ips) if peer is not None else []
         )
         return vpn_event(
-            host=self.config.outputs.ocelli_host or socket.gethostname(),
+            host=self.config.outputs.oculi_host or socket.gethostname(),
             timestamp=timestamp,
             event=event,
             interface=self.config.vpn.interface,
