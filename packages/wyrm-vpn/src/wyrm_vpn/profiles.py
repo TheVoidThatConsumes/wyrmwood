@@ -250,7 +250,8 @@ def build_configured_profile(
     if kind in {"ikev2-psk", "ikev2-psk-android"}:
         if config.vpn.provider != "strongswan":
             raise ProfileError(
-                f"{kind} profile requires vpn.provider=strongswan"
+                f"{kind} profile requires vpn.provider=strongswan "
+                "(restart wyrmd after changing VPN settings)"
             )
         if config.vpn.strongswan.eap_username:
             raise ProfileError(

@@ -608,6 +608,12 @@ def cmd_vpn(args) -> int:
         subprocess.run(
             ["systemctl", "restart", "wyrm-vpn.service"], check=False
         )
+        if config.control.enabled:
+            # The control API caches the config at startup; without this the
+            # console keeps refusing profiles for the previous VPN state.
+            subprocess.run(
+                ["systemctl", "restart", "wyrmd.service"], check=False
+            )
         print(
             json.dumps(
                 {
