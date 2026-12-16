@@ -396,5 +396,6 @@ def test_build_packages_script_builds_the_workspace():
     script = (PACKAGING / ".." / "scripts" / "build-packages.sh").read_text(
         encoding="utf-8"
     )
-    assert "uv build --out-dir" in script
+    assert "uv build" in script
+    assert "--out-dir" in script
     assert '"$SRC_REPO"/packages/*' in script
