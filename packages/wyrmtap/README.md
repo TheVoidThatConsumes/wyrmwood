@@ -1,13 +1,13 @@
 # wyrmtap
 
-Pure-Python 802.11, radiotap, pcap and pcapng parsing with no third-party
+Pure-Python 802.11, radiotap, pcap and pcapng parser with no third-party
 runtime dependencies.
 
-`wyrmtap` is the parsing layer used by Wyrmwood's wireless IDS. It is built for
-long-running capture processing rather than one-off scripts: records are
+`wyrmtap` is the parsing layer used by Wyrmwood's wireless IDS, purposefully built for
+long-running capture processing rather than one-off scripts. Records are
 streamed, information-element payloads are zero-copy `memoryview`s, and every
 public entry point is total. Arbitrary input returns a value or raises
-`WirelessError`; it never crashes with `struct.error`, `IndexError` or an
+`WirelessError`, not with a `struct.error`, `IndexError` or an
 unbounded allocation.
 
 ```python

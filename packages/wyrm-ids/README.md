@@ -1,8 +1,6 @@
 # wyrm-ids
 
-The Wyrmwood sensor core: 802.11 intrusion detection for Linux.
-
-`wyrmd` is the supervisor. It keeps four jobs running and reports their
+The Wyrmwood sensor core. `wyrmd` keeps four jobs running and reports their
 health:
 
 - **capture** - `tcpdump` in monitor mode, writing rotating pcap files,
