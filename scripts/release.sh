@@ -198,7 +198,8 @@ openssl pkeyutl -verify -rawin -pubin -inkey "$ED_PUB" \
   -in "$SUMS_TMP" -sigfile "$SIG_TMP"
 
 if [ -f "$ML_KEY" ]; then
-  if openssl pkeyutl -help 2>&1 | grep -q -- '-rawin'; then
+  _pkeyutl_help="$(openssl pkeyutl -help 2>&1 || true)"
+  if printf '%s' "$_pkeyutl_help" | grep -q -- '-rawin'; then
     echo "release: signing SHA256SUMS with ML-DSA-65 (OpenSSL)"
     openssl pkeyutl -sign -rawin -in "$SUMS_TMP" -inkey "$ML_KEY" \
       -passin "file:$PASS_FILE" -out "$ML_TMP"

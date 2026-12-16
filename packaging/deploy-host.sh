@@ -70,7 +70,11 @@ _version_of() {
   basename "$1" | sed -nE 's/^(wyrm|wyrmwood)-([0-9]+\.[0-9]+\.[0-9]+)\.tar\.gz$/\2/p'
 }
 _is_product_bundle() {
-  tar -tzf "$1" 2>/dev/null | grep -qE '^\.?/?packages/wyrmtap/'
+  _listing="$(tar -tzf "$1" 2>/dev/null)" || return 1
+  case "$_listing" in
+    *packages/wyrmtap/*) return 0 ;;
+  esac
+  return 1
 }
 _installed_version() {
   if [ -x "$VENV/bin/wyrm" ]; then
