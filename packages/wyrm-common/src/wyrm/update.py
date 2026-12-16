@@ -29,7 +29,7 @@ DEFAULT_UPDATE_DIRS = (
     Path("/var/cache/wyrm/updates"),
 )
 MEDIA_ROOTS = (Path("/media"), Path("/run/media"), Path("/mnt"))
-RELEASE_RE = re.compile(r"^wyrmwood-(\d+\.\d+\.\d+)\.tar\.gz$")
+RELEASE_RE = re.compile(r"^(?:wyrm|wyrmwood)-(\d+\.\d+\.\d+)\.tar\.gz$")
 
 
 class UpdateError(Exception):
@@ -55,6 +55,23 @@ def _version_tuple(value: str) -> tuple[int, int, int]:
     return tuple(int(part) for part in match.groups())  # type: ignore[return-value]
 
 
+def is_product_bundle(tarball: Path) -> bool:
+    """True only for a Wyrmwood product bundle, never the PyPI sdist.
+
+    The sdist shares the legacy wyrmwood-<version>.tar.gz name but has no
+    ``packages/`` tree, so content is the only reliable discriminator.
+    """
+    try:
+        with tarfile.open(tarball, "r:gz") as archive:
+            for member in archive:
+                name = member.name[2:] if member.name.startswith("./") else member.name
+                if name.startswith("packages/wyrmtap/"):
+                    return True
+    except (OSError, tarfile.TarError):
+        return False
+    return False
+
+
 def _candidate_from_tarball(tarball: Path) -> Release | None:
     match = RELEASE_RE.fullmatch(tarball.name)
     if not match:
@@ -64,6 +81,8 @@ def _candidate_from_tarball(tarball: Path) -> Release | None:
     if not (sums.is_file() and signature.is_file()):
         return None
     if _manifest_hash(sums, tarball.name) is None:
+        return None
+    if not is_product_bundle(tarball):
         return None
     return Release(match.group(1), tarball, sums, signature)
 
@@ -90,15 +109,30 @@ def _candidate_dirs() -> list[Path]:
     return unique
 
 
+def _prefer(candidate: Release, current: Release) -> bool:
+    """Prefer the wyrm- product name; otherwise the newest file."""
+    new_name = candidate.tarball.name.startswith("wyrm-")
+    old_name = current.tarball.name.startswith("wyrm-")
+    if new_name != old_name:
+        return new_name
+    return candidate.tarball.stat().st_mtime > current.tarball.stat().st_mtime
+
+
 def discover(explicit: Path | None = None) -> list[Release]:
     """Return signed release candidates, newest first."""
     if explicit is not None:
         tarball = explicit.expanduser()
         candidate = _candidate_from_tarball(tarball)
         if candidate is None:
+            hint = ""
+            if RELEASE_RE.fullmatch(tarball.name) and not is_product_bundle(tarball):
+                hint = (
+                    " (this looks like the PyPI sdist; use the product "
+                    "bundle wyrm-<version>.tar.gz)"
+                )
             raise UpdateError(
                 f"{tarball} is not a signed release; SHA256SUMS and "
-                "SHA256SUMS.sig must sit next to wyrm-<version>.tar.gz"
+                f"SHA256SUMS.sig must sit next to wyrm-<version>.tar.gz{hint}"
             )
         return [candidate]
     releases: dict[str, Release] = {}
@@ -113,7 +147,7 @@ def discover(explicit: Path | None = None) -> list[Release]:
             if candidate is None:
                 continue
             current = releases.get(candidate.version)
-            if current is None or candidate.tarball.stat().st_mtime > current.tarball.stat().st_mtime:
+            if current is None or _prefer(candidate, current):
                 releases[candidate.version] = candidate
     return sorted(releases.values(), key=lambda item: _version_tuple(item.version), reverse=True)
 

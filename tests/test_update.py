@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import shutil
+import tarfile
 import subprocess
 from pathlib import Path
 
@@ -10,9 +12,17 @@ import pytest
 from wyrm import update
 
 
-def _release(tmp_path: Path, version: str = "9.9.9") -> update.Release:
-    tarball = tmp_path / f"wyrmwood-{version}.tar.gz"
-    tarball.write_bytes(b"fake release bytes\n")
+def _product_tarball(path: Path, marker: str = "packages/wyrmtap/MARKER") -> None:
+    with tarfile.open(path, "w:gz") as archive:
+        data = b"x"
+        info = tarfile.TarInfo(marker)
+        info.size = len(data)
+        archive.addfile(info, io.BytesIO(data))
+
+
+def _release(tmp_path: Path, version: str = "9.9.9", prefix: str = "wyrm") -> update.Release:
+    tarball = tmp_path / f"{prefix}-{version}.tar.gz"
+    _product_tarball(tarball)
     sums = tmp_path / "SHA256SUMS"
     digest = hashlib.sha256(tarball.read_bytes()).hexdigest()
     sums.write_text(f"{digest}  {tarball.name}\n", encoding="utf-8")
@@ -129,3 +139,38 @@ def test_stage_uses_a_private_copy(tmp_path):
         assert staged.tarball.read_bytes() == release.tarball.read_bytes()
     finally:
         shutil.rmtree(directory, ignore_errors=True)
+
+
+def test_pypi_sdist_is_not_a_product_bundle(tmp_path, monkeypatch):
+    tarball = tmp_path / "wyrmwood-9.9.9.tar.gz"
+    with tarfile.open(tarball, "w:gz") as archive:
+        data = b"x"
+        info = tarfile.TarInfo("wyrmwood-9.9.9/pyproject.toml")
+        info.size = len(data)
+        archive.addfile(info, io.BytesIO(data))
+    sums = tmp_path / "SHA256SUMS"
+    sums.write_text(
+        f"{hashlib.sha256(tarball.read_bytes()).hexdigest()}  {tarball.name}\n"
+    )
+    (tmp_path / "SHA256SUMS.sig").write_bytes(b"signature")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(update, "DEFAULT_UPDATE_DIRS", (tmp_path,))
+    monkeypatch.setattr(update, "MEDIA_ROOTS", ())
+    assert update.discover() == []
+    with pytest.raises(update.UpdateError, match="PyPI sdist"):
+        update.discover(tarball)
+
+
+def test_wyrm_product_name_wins_over_the_legacy_name(tmp_path, monkeypatch):
+    legacy = tmp_path / "legacy"
+    current = tmp_path / "current"
+    legacy.mkdir()
+    current.mkdir()
+    _release(legacy, "9.9.9", prefix="wyrmwood")
+    _release(current, "9.9.9", prefix="wyrm")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(update, "DEFAULT_UPDATE_DIRS", (legacy, current))
+    monkeypatch.setattr(update, "MEDIA_ROOTS", ())
+    releases = update.discover()
+    assert len(releases) == 1
+    assert releases[0].tarball.name == "wyrm-9.9.9.tar.gz"

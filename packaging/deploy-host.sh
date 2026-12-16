@@ -206,6 +206,11 @@ else
   git -C "$SRC_REPO" archive --format=tar "$REF" | tar -x -C "$STAGE"
 fi
 
+if [ ! -d "$STAGE/packages/wyrmtap" ]; then
+  echo "wyrm: extracted release has no packages/; use the Wyrmwood product bundle (wyrm-<version>.tar.gz), not the PyPI sdist" >&2
+  exit 2
+fi
+
 echo "[2/6] recording current version for rollback"
 "$VENV/bin/pip" show wyrmwood 2>/dev/null | sed -n 's/^Version: /previous-version: /p' \
   | tee /tmp/wyrm-previous-version.txt || true

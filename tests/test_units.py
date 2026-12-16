@@ -400,3 +400,9 @@ def test_build_packages_script_builds_the_workspace():
     assert "uv build" in script
     assert "--out-dir" in script
     assert '"$SRC_REPO"/packages/*' in script
+
+
+def test_deploy_refuses_a_non_product_bundle():
+    deploy = (PACKAGING / "deploy-host.sh").read_text(encoding="utf-8")
+    assert 'if [ ! -d "$STAGE/packages/wyrmtap" ]' in deploy
+    assert "not the PyPI sdist" in deploy
