@@ -25,10 +25,13 @@ Basic Features:
 ## Install
 
 ```bash
-sudo bash packaging/deploy-host.sh          # signed release or local checkout
-sudo wyrm install --interface wlan1         # guided first run
-sudo wyrm doctor                           # what works, what doesn't
+sudo wyrm install          # guided first run on a Linux sensor
+sudo wyrm doctor           # what works, what doesn't
 ```
+
+If `wyrm` is not installed yet, use the signed `.deb` or run
+`sudo bash packaging/install.sh` from a release checkout. Existing installs
+update with `sudo wyrm update`.
 
 ## Platforms
 
