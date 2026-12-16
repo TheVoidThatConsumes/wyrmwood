@@ -83,8 +83,10 @@ _installed_version() {
     echo "0.0.0"
   fi
 }
-_is_newer() {
-  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]
+_is_not_older() {
+  # Equal is allowed so a stale same-version install can be repaired;
+  # a lower version is never selected.
+  [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]
 }
 
 if [ -z "$RELEASE" ] && [ "$REF_EXPLICIT" = 0 ]; then
@@ -97,7 +99,7 @@ if [ -z "$RELEASE" ] && [ "$REF_EXPLICIT" = 0 ]; then
       [ -f "$tarball" ] || continue
       version="$(_version_of "$tarball")"
       [ -n "$version" ] || continue
-      _is_newer "$version" "$installed" || continue
+      _is_not_older "$version" "$installed" || continue
       _is_product_bundle "$tarball" || continue
       priority=0
       case "$(basename "$tarball")" in wyrmwood-*) priority=1 ;; esac
@@ -112,7 +114,7 @@ if [ -z "$RELEASE" ] && [ "$REF_EXPLICIT" = 0 ]; then
     [ -f "$dir/SHA256SUMS" ] && [ -f "$dir/SHA256SUMS.sig" ] || continue
     version="$(_version_of "$tarball")"
     [ -n "$version" ] || continue
-    _is_newer "$version" "$installed" || continue
+    _is_not_older "$version" "$installed" || continue
     _is_product_bundle "$tarball" || continue
     priority=0
     case "$(basename "$tarball")" in wyrmwood-*) priority=1 ;; esac
@@ -124,7 +126,7 @@ if [ -z "$RELEASE" ] && [ "$REF_EXPLICIT" = 0 ]; then
     RELEASE="$(cd "$(dirname "$RELEASE")" && pwd)/$(basename "$RELEASE")"
     echo "  discovered signed release: $RELEASE"
   else
-    echo "  no signed release newer than $installed found"
+    echo "  no signed release at or above $installed found"
   fi
 fi
 if [ -n "$RELEASE" ] && [ -z "$OPENSSL_VERIFY_KEY" ]; then
