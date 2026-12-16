@@ -375,7 +375,7 @@ def test_release_tarball_ships_support_and_security_docs():
 def test_deploy_discovers_only_newer_product_bundles():
     deploy = (PACKAGING / "deploy-host.sh").read_text(encoding="utf-8")
     assert "_is_product_bundle" in deploy
-    assert "_is_newer" in deploy
+    assert "_is_not_older" in deploy
     assert "sort -k1,1V" in deploy
 
 
