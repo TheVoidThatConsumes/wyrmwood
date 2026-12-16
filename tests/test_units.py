@@ -167,7 +167,8 @@ def test_release_script_signs_and_checks_tree():
     assert "working tree is dirty" in release
     assert "wyrm-$VERSION.tar.gz" in release
     assert (
-        "pyproject.toml README.md LICENSE NOTICE SUPPORT.md SECURITY.md "
+        "pyproject.toml README.md README-pypi.md LICENSE NOTICE SUPPORT.md "
+        "SECURITY.md "
         "TRADEMARK.md MANIFEST.in"
     ) in release
     assert "requirements.lock packaging" in release

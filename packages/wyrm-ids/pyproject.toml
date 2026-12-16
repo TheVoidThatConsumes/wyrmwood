@@ -5,11 +5,25 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "wyrm-ids"
 version = "0.3.0"
-description = "802.11 intrusion detection core for Wyrmwood: capture, detector, outbox, health and control"
-readme = { text = "The Wyrmwood IDS core: monitor-mode capture supervision, the 802.11 detector, the delivery outbox, health heartbeats, the local control API, device timelines and the `wyrmd` supervisor.", content-type = "text/markdown" }
+description = "The Wyrmwood sensor core: 802.11 capture, detection, outbox, health and local control"
+readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: System Administrators",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Security",
+    "Topic :: System :: Networking :: Monitoring",
+]
 authors = [{ name = "Wyrm contributors" }]
 dependencies = [
     "wyrm-common~=0.3.0",
@@ -26,6 +40,13 @@ wyrmd = "wyrm_ids.wyrmd:main"
 
 [project.entry-points."wyrm.commands"]
 ids = "wyrm_ids.cli:register"
+
+[project.urls]
+Homepage = "https://github.com/TheVoidThatConsumes/wyrmwood"
+Source = "https://github.com/TheVoidThatConsumes/wyrmwood"
+Issues = "https://github.com/TheVoidThatConsumes/wyrmwood/issues"
+Security = "https://github.com/TheVoidThatConsumes/wyrmwood/blob/main/SECURITY.md"
+Documentation = "https://github.com/TheVoidThatConsumes/wyrmwood#readme"
 
 [tool.setuptools]
 package-dir = { "" = "src" }

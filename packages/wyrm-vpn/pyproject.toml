@@ -5,11 +5,25 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "wyrm-vpn"
 version = "0.3.0"
-description = "Optional VPN add-on for Wyrmwood: WireGuard, IKEv2/strongSwan, profiles and endpoint discovery"
-readme = { text = "The optional Wyrmwood VPN add-on: WireGuard and IKEv2/strongSwan management, per-device profiles, QR artifacts, mDNS endpoint advertisement and handshake watching. Depends only on wyrm-common.", content-type = "text/markdown" }
+description = "Optional VPN add-on for Wyrmwood: WireGuard, IKEv2, per-device profiles and live verification"
+readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: System Administrators",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Security",
+    "Topic :: System :: Networking :: Monitoring",
+]
 authors = [{ name = "Wyrm contributors" }]
 dependencies = [
     "wyrm-common>=0.3.0",
@@ -19,6 +33,13 @@ dependencies = [
 
 [project.entry-points."wyrm.commands"]
 vpn = "wyrm_vpn.cli:register"
+
+[project.urls]
+Homepage = "https://github.com/TheVoidThatConsumes/wyrmwood"
+Source = "https://github.com/TheVoidThatConsumes/wyrmwood"
+Issues = "https://github.com/TheVoidThatConsumes/wyrmwood/issues"
+Security = "https://github.com/TheVoidThatConsumes/wyrmwood/blob/main/SECURITY.md"
+Documentation = "https://github.com/TheVoidThatConsumes/wyrmwood#readme"
 
 [tool.setuptools]
 package-dir = { "" = "src" }
