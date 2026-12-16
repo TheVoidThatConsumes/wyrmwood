@@ -1071,3 +1071,20 @@ def test_wireguard_apply_passes_self_config_to_nat():
     source = inspect.getsource(WireGuardProvider.apply)
     assert "apply_nat(self.config)" in source
     assert "apply_nat(config)" not in source
+
+
+def test_vpn_recover_prepares_a_valid_psk_config(tmp_path):
+    from types import SimpleNamespace
+
+    from wyrm_vpn.cli import _prepare_recover_config
+
+    path = tmp_path / "config.json"
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.vpn.enabled = True
+    cfg.vpn.provider = "wireguard"
+    cfg.save(path)
+    recovered = _prepare_recover_config(SimpleNamespace(config=str(path)))
+    assert recovered.vpn.enabled is True
+    assert recovered.vpn.provider == "strongswan"
+    assert recovered.vpn.strongswan.per_device_psk is True
+    assert Config.load(path).vpn.strongswan.per_device_psk is True

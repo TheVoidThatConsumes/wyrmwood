@@ -14,9 +14,39 @@ import time
 from pathlib import Path
 
 from wyrm.cliutil import add_config as _add_config, load_config as _load
-from wyrm.config import Config
+from wyrm.config import DEFAULT_CONFIG_PATH, Config
 from wyrm.events import publish
 from wyrm.util import is_root, now_iso, run, which
+
+
+def _prepare_recover_config(args) -> Config:
+    """Force a valid per-device PSK config, from any previous VPN state."""
+    path = Path(getattr(args, "config", None) or DEFAULT_CONFIG_PATH)
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"config must be a JSON object: {path}")
+    vpn = raw.setdefault("vpn", {})
+    vpn["enabled"] = True
+    vpn["provider"] = "strongswan"
+    strong = vpn.setdefault("strongswan", {})
+    strong["per_device_psk"] = True
+    for key in (
+        "psk_credential",
+        "psk_file",
+        "private_key_file",
+        "certificate_file",
+        "ca_file",
+        "remote_gateway",
+        "eap_username",
+        "eap_password_file",
+    ):
+        strong.pop(key, None)
+    config = Config.from_dict(raw)
+    config.save(path)
+    return config
 
 
 def _write_swanctl_tool_config(path: Path | None = None) -> None:
@@ -551,24 +581,8 @@ def cmd_vpn(args) -> int:
         if not is_root():
             print("wyrm: vpn recover requires root", file=sys.stderr)
             return 2
-        config = _load(args)
+        config = _prepare_recover_config(args)
         strong = config.vpn.strongswan
-        if config.vpn.provider != "strongswan" or not config.vpn.enabled:
-            print("wyrm: vpn recover requires enabled strongSwan", file=sys.stderr)
-            return 2
-        if strong.eap_username:
-            print("wyrm: vpn recover is for PSK mode, not EAP", file=sys.stderr)
-            return 2
-        strong.psk_credential = None
-        strong.psk_file = None
-        strong.per_device_psk = True
-        # PSK road-warrior mode does not use a server certificate; clearing
-        # these avoids a stale self-signed cert from an earlier EAP attempt.
-        strong.private_key_file = None
-        strong.certificate_file = None
-        strong.ca_file = None
-        strong.remote_gateway = None
-        config.save(args.config)
         dropin = Path(
             "/etc/systemd/system/wyrm-vpn.service.d/10-wyrm-psk.conf"
         )
