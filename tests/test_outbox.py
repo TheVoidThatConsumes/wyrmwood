@@ -285,3 +285,72 @@ def test_run_batch_drains_multiple_and_stops_on_retry(tmp_path):
         assert len(calls) == 3
     finally:
         outbox.close()
+
+
+def _health_event():
+    from wyrm.contracts import health_event
+
+    return health_event(
+        host="test",
+        timestamp="2026-12-16T00:00:00Z",
+        interval_start="2026-12-16T00:00:00Z",
+        status="ok",
+        health={},
+    )
+
+
+def _outbox_config(tmp_path) -> Config:
+    cfg = Config(
+        state_dir=str(tmp_path / "state"),
+        spool_dir=str(tmp_path / "spool"),
+        alert_file=str(tmp_path / "alerts.jsonl"),
+    )
+    cfg.outputs.oculi_url = "http://127.0.0.1:9"
+    cfg.outputs.oculi_token = None
+    return cfg
+
+
+def test_outbox_reads_a_private_token_file(tmp_path, monkeypatch):
+    cfg = _outbox_config(tmp_path)
+    token = tmp_path / "ingest.token"
+    token.write_text("file-token\n")
+    token.chmod(0o600)
+    cfg.outputs.oculi_token_file = str(token)
+    seen = {}
+    monkeypatch.setattr(
+        outbox_module,
+        "_post_json",
+        lambda url, payload, **kwargs: seen.update(kwargs) or {"accepted": 1},
+    )
+    box = Outbox.from_config(cfg)
+    try:
+        assert box.enqueue_events([_health_event()], cfg) == 1
+        result = box.run_once(cfg, force=True)
+    finally:
+        box.close()
+    assert result["status"] == "accepted"
+    assert seen["headers"]["Authorization"] == "Bearer file-token"
+
+
+def test_outbox_rejects_exposed_or_symlinked_token_files(tmp_path, monkeypatch):
+    cfg = _outbox_config(tmp_path)
+    token = tmp_path / "ingest.token"
+    token.write_text("file-token\n")
+    token.chmod(0o644)
+    cfg.outputs.oculi_token_file = str(token)
+    box = Outbox.from_config(cfg)
+    try:
+        box.enqueue_events([_health_event()], cfg)
+        result = box.run_once(cfg, force=True)
+        assert result["status"] == "retry"
+        assert "group/world" in result["error"]
+        token.chmod(0o600)
+        link = tmp_path / "link.token"
+        link.symlink_to(token)
+        cfg.outputs.oculi_token_file = str(link)
+        box.enqueue_events([_health_event()], cfg)
+        result = box.run_once(cfg, force=True)
+        assert result["status"] == "retry"
+        assert "symlink" in result["error"]
+    finally:
+        box.close()

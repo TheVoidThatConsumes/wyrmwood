@@ -122,6 +122,7 @@
     "oculi_key": null,
     "oculi_source": "wyrm-ids",
     "oculi_token": null,
+    "oculi_token_file": null,
     "oculi_url": null,
     "oculi_verify_tls": true,
     "sensor_id": null,

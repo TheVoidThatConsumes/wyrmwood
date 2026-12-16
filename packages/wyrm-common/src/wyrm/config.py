@@ -275,6 +275,8 @@ class OutputConfig:
     elastic_api_key: str | None = None
     oculi_url: str | None = None
     oculi_token: str | None = None
+    # 0600 file holding the ingest token; preferred over an inline token.
+    oculi_token_file: str | None = None
     oculi_source: str = "wyrm-ids"
     oculi_verify_tls: bool = True
     oculi_ca: str | None = None
@@ -1014,7 +1016,7 @@ class Config:
             bool(out.oculi_cert) == bool(out.oculi_key),
             "outputs.oculi_cert and outputs.oculi_key must be set together",
         )
-        for name in ("oculi_token", "oculi_ca", "oculi_cert", "oculi_key", "oculi_host", "sensor_id"):
+        for name in ("oculi_token", "oculi_token_file", "oculi_ca", "oculi_cert", "oculi_key", "oculi_host", "sensor_id"):
             value = getattr(out, name)
             check(value is None or isinstance(value, str), f"outputs.{name} must be a string or null")
         check(
@@ -1022,6 +1024,13 @@ class Config:
             or bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", out.sensor_id)),
             "outputs.sensor_id must be a stable name: letters, digits, dot, underscore, dash (not an IP)",
         )
+        if out.oculi_token_file is not None:
+            check(
+                isinstance(out.oculi_token_file, str)
+                and bool(out.oculi_token_file)
+                and ".." not in Path(out.oculi_token_file).parts,
+                "outputs.oculi_token_file must be a path without '..'",
+            )
         check(
             out.elastic_api_key is None or isinstance(out.elastic_api_key, str),
             "outputs.elastic_api_key must be a string or null",

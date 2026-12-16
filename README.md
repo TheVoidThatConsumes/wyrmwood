@@ -577,6 +577,7 @@ radiotap/802.11 parser  →  sliding-window detector  →  alerts.jsonl
     "elastic_api_key": null,
     "oculi_url": null,
     "oculi_token": null,
+    "oculi_token_file": null,
     "oculi_source": "wyrm-ids",
     "oculi_verify_tls": true,
     "oculi_ca": null,

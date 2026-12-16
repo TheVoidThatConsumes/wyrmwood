@@ -15,6 +15,7 @@ import os
 import random
 import socket
 import sqlite3
+import stat
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -26,6 +27,33 @@ from wyrm.contracts import SOURCE_IDS, alert_envelope
 from .sinks import _oculi_context, _post_json
 
 LOG = logging.getLogger("wyrm_ids.outbox")
+
+
+def _oculi_token(config: Config) -> str | None:
+    """Inline token, or a 0600 regular file owned by root/this user."""
+    if config.outputs.oculi_token:
+        return config.outputs.oculi_token
+    path = config.outputs.oculi_token_file
+    if not path:
+        return None
+    p = Path(path)
+    info = os.lstat(p)
+    if stat.S_ISLNK(info.st_mode):
+        raise OSError(f"{path} must not be a symlink")
+    if not stat.S_ISREG(info.st_mode):
+        raise OSError(f"{path} must be a regular file")
+    if stat.S_IMODE(info.st_mode) & 0o077:
+        raise OSError(f"{path} must not be group/world readable")
+    if info.st_uid not in {0, os.geteuid()}:
+        raise OSError(f"{path} must be owned by root or the current user")
+    fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        value = os.read(fd, 1 << 20).decode("utf-8").strip()
+    finally:
+        os.close(fd)
+    if not value:
+        raise OSError(f"{path} is empty")
+    return value
 
 OUTBOX_SCHEMA_VERSION = 1
 
@@ -529,8 +557,14 @@ class Outbox:
         payload = json.loads(row["payload"])
         url = config.outputs.oculi_url.rstrip("/") + "/ingest"
         headers = {}
-        if config.outputs.oculi_token:
-            headers["Authorization"] = f"Bearer {config.outputs.oculi_token}"
+        try:
+            token = _oculi_token(config)
+        except OSError as exc:
+            LOG.error("outbox token unavailable: %s", exc)
+            self._retry(row, f"token: {exc}")
+            return {"id": row["id"], "status": "retry", "error": f"token: {exc}"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
         try:
             result = _post_json(
                 url,
