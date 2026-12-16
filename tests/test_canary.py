@@ -185,3 +185,24 @@ def test_cli_registers_short_verbs():
     assert args.canary_action == "url"
     args = parser.parse_args(["canary", "run"])
     assert args.canary_action == "run"
+
+
+def test_canary_run_is_explicit_and_needs_no_enabled_flag(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from wyrm_canary.cli import cmd_canary
+
+    cfg = _config(tmp_path)
+    cfg.canary.enabled = False
+    path = tmp_path / "config.json"
+    cfg.save(path)
+    called = []
+
+    def fake_serve(config):
+        called.append(config)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("wyrm_canary.cli.serve", fake_serve)
+    rc = cmd_canary(SimpleNamespace(config=str(path), canary_action="run"))
+    assert rc == 0
+    assert called

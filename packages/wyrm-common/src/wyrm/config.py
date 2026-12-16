@@ -17,6 +17,13 @@ from urllib.parse import urlparse
 from .platform import paths as platform_paths
 
 DEFAULT_CONFIG_PATH = str(platform_paths.config_path())
+
+
+def default_config_path() -> str:
+    """Config path, honouring WYRM_CONFIG for non-root/alternate deployments."""
+    import os
+
+    return os.environ.get("WYRM_CONFIG") or DEFAULT_CONFIG_PATH
 DEFAULT_SPOOL_DIR = str(platform_paths.spool_dir())
 DEFAULT_ALERT_FILE = str(platform_paths.alert_file())
 DEFAULT_STATE_DIR = str(platform_paths.state_dir())

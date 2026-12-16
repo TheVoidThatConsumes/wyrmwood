@@ -483,3 +483,11 @@ def test_respond_explains_an_unwritable_state_dir(tmp_path, monkeypatch, capsys)
     )
     assert rc == 2
     assert "needs root or a writable state_dir" in capsys.readouterr().err
+
+
+def test_wyrm_config_env_sets_the_default(monkeypatch):
+    from wyrm.cli import build_parser
+
+    monkeypatch.setenv("WYRM_CONFIG", "/tmp/custom-wyrm.json")
+    args = build_parser().parse_args(["canary", "run"])
+    assert args.config == "/tmp/custom-wyrm.json"

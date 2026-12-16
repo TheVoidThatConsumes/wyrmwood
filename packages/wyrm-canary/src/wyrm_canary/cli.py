@@ -85,12 +85,6 @@ def cmd_canary(args) -> int:
             print(f"removed {args.id}" if removed else f"unknown canary {args.id}")
             return 0 if removed else 2
         if action == "run":
-            if not config.canary.enabled:
-                print(
-                    "wyrm: canary listener is disabled; set canary.enabled=true",
-                    file=sys.stderr,
-                )
-                return 2
             try:
                 serve(config)
             except KeyboardInterrupt:

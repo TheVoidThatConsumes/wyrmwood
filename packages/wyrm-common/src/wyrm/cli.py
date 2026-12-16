@@ -11,7 +11,7 @@ import sys
 from importlib.metadata import entry_points
 
 from . import __version__
-from .config import DEFAULT_CONFIG_PATH
+from .config import default_config_path
 
 
 def _register_commands(subparsers) -> None:
@@ -31,7 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="wyrm",
         description="Monitor-mode 802.11 IDS: deauth, disassoc and beacon-flood detection.",
     )
-    parser.add_argument("--config", default=DEFAULT_CONFIG_PATH)
+    parser.add_argument("--config", default=default_config_path())
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
     _register_commands(sub)
