@@ -168,7 +168,8 @@ def test_release_script_signs_and_checks_tree():
     assert "show HEAD:pyproject.toml" in release
     assert "wyrm-$VERSION.tar.gz" in release
     assert (
-        "pyproject.toml README.md README-pypi.md LICENSE NOTICE SUPPORT.md "
+        "pyproject.toml README.md README-pypi.md upgrade LICENSE NOTICE "
+        "SUPPORT.md "
         "SECURITY.md "
         "TRADEMARK.md MANIFEST.in"
     ) in release
@@ -414,3 +415,10 @@ def test_deploy_refuses_a_non_product_bundle():
     deploy = (PACKAGING / "deploy-host.sh").read_text(encoding="utf-8")
     assert 'if [ ! -d "$STAGE/packages/wyrmtap" ]' in deploy
     assert "not the PyPI sdist" in deploy
+
+
+def test_release_ships_the_short_upgrade_entrypoint():
+    release = (PACKAGING / ".." / "scripts" / "release.sh").read_text(encoding="utf-8")
+    assert "README-pypi.md upgrade LICENSE" in release
+    wrapper = (PACKAGING / ".." / "upgrade").read_text(encoding="utf-8")
+    assert "packaging/deploy-host.sh" in wrapper

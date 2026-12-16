@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# One-time bootstrap/upgrade entry point: sudo ./upgrade
+# Delegates to the packaged deploy helper so operators do not type a path.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exec bash "$here/packaging/deploy-host.sh" "$@"

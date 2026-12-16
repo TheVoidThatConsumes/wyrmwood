@@ -1,5 +1,6 @@
 include README.md
 include README-pypi.md
+include upgrade
 include SUPPORT.md
 include SECURITY.md
 include TRADEMARK.md

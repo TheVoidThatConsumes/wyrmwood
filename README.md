@@ -109,7 +109,7 @@ If `wyrm` is not installed yet, install the signed `.deb`, or from a release
 checkout run the installer once:
 
 ```bash
-sudo bash packaging/install.sh
+sudo ./upgrade        # or: sudo bash packaging/install.sh
 ```
 
 `deploy-host.sh` upgrades an existing install (it refuses when `/opt/wyrm` is
