@@ -3,7 +3,7 @@
   "canary": {
     "allow_lan": false,
     "bind": "127.0.0.1",
-    "dns_port": 5353,
+    "dns_port": 15353,
     "enabled": false,
     "http_port": 8099,
     "max_tokens": 1000,

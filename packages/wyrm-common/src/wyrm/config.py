@@ -457,7 +457,7 @@ class CanaryConfig:
     enabled: bool = False
     bind: str = "127.0.0.1"
     http_port: int = 8099
-    dns_port: int = 5353
+    dns_port: int = 15353
     zone: str = "canary.lan"
     allow_lan: bool = False
     rate_limit_per_minute: int = 30

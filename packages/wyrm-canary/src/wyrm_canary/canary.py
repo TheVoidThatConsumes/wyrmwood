@@ -331,14 +331,26 @@ def handle_dns_query(
 def serve(config: Config) -> None:
     """Serve HTTP and DNS callbacks until interrupted."""
     store = TokenStore(config)
-    http = make_http_server(config, store)
+    try:
+        http = make_http_server(config, store)
+    except OSError as exc:
+        raise CanaryError(
+            f"cannot bind canary HTTP on {config.canary.bind}:"
+            f"{config.canary.http_port}: {exc}"
+        ) from exc
     http_thread = threading.Thread(
         target=http.serve_forever, name="wyrm-canary-http", daemon=True
     )
     http_thread.start()
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        sock.bind((config.canary.bind, config.canary.dns_port))
+        try:
+            sock.bind((config.canary.bind, config.canary.dns_port))
+        except OSError as exc:
+            raise CanaryError(
+                f"cannot bind canary DNS on {config.canary.bind}:"
+                f"{config.canary.dns_port}: {exc}"
+            ) from exc
         sock.settimeout(1.0)
         limiter = HitLimiter(config.canary.rate_limit_per_minute)
         LOG.info(
