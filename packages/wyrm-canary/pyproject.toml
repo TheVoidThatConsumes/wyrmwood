@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wyrm-canary"
+version = "0.3.1"
+description = "Tripwire artifacts (URL, DNS, file) with a local callback listener and metadata-only alerts."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Wyrm contributors" }]
+dependencies = ["wyrm-common~=0.3.1"]
+
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: System Administrators",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Security",
+    "Topic :: System :: Networking :: Monitoring",
+]
+
+[project.entry-points."wyrm.commands"]
+canary = "wyrm_canary.cli:register"
+
+[project.urls]
+Homepage = "https://github.com/TheVoidThatConsumes/wyrmwood"
+Source = "https://github.com/TheVoidThatConsumes/wyrmwood"
+Issues = "https://github.com/TheVoidThatConsumes/wyrmwood/issues"
+Security = "https://github.com/TheVoidThatConsumes/wyrmwood/blob/main/SECURITY.md"
+Documentation = "https://github.com/TheVoidThatConsumes/wyrmwood#readme"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]

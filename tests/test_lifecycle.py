@@ -68,7 +68,7 @@ def test_compatibility_identity_and_support_matrix():
     data = load(COMPATIBILITY)
     assert data["schema_version"] == 1
     assert data["product"] == "wyrmwood"
-    assert data["version"] == "0.3.0"
+    assert data["version"] == "0.3.1"
     assert data["event_schema"] == 1
     assert data["sigma"] == "2.1"
     assert data["python"]["minimum"] == "3.11"
@@ -376,8 +376,8 @@ def test_workspace_dependencies_are_bounded():
     ids = (ROOT / "packages" / "wyrm-ids" / "pyproject.toml").read_text(
         encoding="utf-8"
     )
-    for name in ("wyrm-common", "wyrm-ids", "wyrm-vpn", "wyrm-pot"):
-        assert f'"{name}~=0.3.0"' in root
+    for name in ("wyrm-common", "wyrm-ids", "wyrm-vpn", "wyrm-pot", "wyrm-canary"):
+        assert f'"{name}~=0.3.1"' in root
     assert '"wyrmtap~=0.1.0"' in root
-    assert '"wyrm-common~=0.3.0"' in ids
+    assert '"wyrm-common~=0.3.1"' in ids
     assert '"wyrmtap~=0.1.0"' in ids

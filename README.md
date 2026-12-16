@@ -1182,6 +1182,25 @@ sudo wyrm honeypot status --json
 sudo wyrm honeypot disable                       # disable + stop
 ```
 
+## Canary tripwires (opt-in)
+
+`wyrm-canary` plants unique tokens where they should not be touched and
+listens for callbacks. It is safe on a daily-driver host: the listener binds
+loopback by default, serves a fixed 404/NXDOMAIN, and records metadata only.
+
+```bash
+wyrm canary url                  # print a unique URL tripwire
+wyrm canary dns                  # print a unique DNS tripwire
+wyrm canary file --out bait.txt   # bait file containing the URL
+wyrm canary run                  # serve HTTP 8099 and DNS 5353
+wyrm canary list
+```
+
+Set `canary.enabled=true` for the service, and `canary.allow_lan=true` plus a
+specific `canary.bind` address if the artifacts must be reachable from other
+hosts. Events use the `wyrm-canary` source and never carry query strings,
+headers, bodies or credentials.
+
 ## Location (multi-sensor trilateration)
 
 Wyrmwood is a single-sensor program; trilateration needs observations from
@@ -1287,7 +1306,7 @@ Common causes:
 python3 -m venv .venv
 # install every workspace package plus the test extras
 .venv/bin/pip install -e packages/wyrmtap -e packages/wyrm-common \
-    -e packages/wyrm-ids -e packages/wyrm-vpn -e packages/wyrm-pot -e '.[test]'
+    -e packages/wyrm-ids -e packages/wyrm-vpn -e packages/wyrm-pot -e packages/wyrm-canary -e '.[test]'
 # or, for reproducible pinned third-party dependencies:
 .venv/bin/pip install -r requirements-dev.lock   # then the -e packages above
 .venv/bin/pytest -q

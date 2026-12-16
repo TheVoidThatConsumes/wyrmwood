@@ -9,6 +9,7 @@ resolution-markers = [
 
 [manifest]
 members = [
+    "wyrm-canary",
     "wyrm-common",
     "wyrm-ids",
     "wyrm-pot",
@@ -454,13 +455,24 @@ wheels = [
 ]
 
 [[package]]
+name = "wyrm-canary"
+version = "0.3.1"
+source = { editable = "packages/wyrm-canary" }
+dependencies = [
+    { name = "wyrm-common" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "wyrm-common", editable = "packages/wyrm-common" }]
+
+[[package]]
 name = "wyrm-common"
-version = "0.3.0"
+version = "0.3.1"
 source = { editable = "packages/wyrm-common" }
 
 [[package]]
 name = "wyrm-ids"
-version = "0.3.0"
+version = "0.3.1"
 source = { editable = "packages/wyrm-ids" }
 dependencies = [
     { name = "cryptography" },
@@ -488,7 +500,7 @@ provides-extras = ["vpn", "pot"]
 
 [[package]]
 name = "wyrm-pot"
-version = "0.3.0"
+version = "0.3.1"
 source = { editable = "packages/wyrm-pot" }
 dependencies = [
     { name = "wyrm-common" },
@@ -499,7 +511,7 @@ requires-dist = [{ name = "wyrm-common", editable = "packages/wyrm-common" }]
 
 [[package]]
 name = "wyrm-vpn"
-version = "0.3.0"
+version = "0.3.1"
 source = { editable = "packages/wyrm-vpn" }
 dependencies = [
     { name = "cryptography" },
@@ -534,9 +546,10 @@ provides-extras = ["test"]
 
 [[package]]
 name = "wyrmwood"
-version = "0.3.0"
+version = "0.3.1"
 source = { editable = "." }
 dependencies = [
+    { name = "wyrm-canary" },
     { name = "wyrm-common" },
     { name = "wyrm-ids" },
     { name = "wyrm-pot" },
@@ -558,6 +571,7 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8" },
     { name = "pyyaml", marker = "extra == 'test'", specifier = ">=6.0" },
     { name = "scapy", marker = "extra == 'test'", specifier = ">=2.6.0" },
+    { name = "wyrm-canary", editable = "packages/wyrm-canary" },
     { name = "wyrm-common", editable = "packages/wyrm-common" },
     { name = "wyrm-ids", editable = "packages/wyrm-ids" },
     { name = "wyrm-pot", editable = "packages/wyrm-pot" },

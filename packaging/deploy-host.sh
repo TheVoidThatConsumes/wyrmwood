@@ -229,9 +229,10 @@ fi
   "$STAGE/packages/wyrm-ids" \
   "$STAGE/packages/wyrm-vpn" \
   "$STAGE/packages/wyrm-pot" \
+  "$STAGE/packages/wyrm-canary" \
   "$STAGE" | tail -3
 for project in "" packages/wyrmtap packages/wyrm-common packages/wyrm-ids \
-               packages/wyrm-vpn packages/wyrm-pot; do
+               packages/wyrm-vpn packages/wyrm-pot packages/wyrm-canary; do
   expected="$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["project"]["version"])' "$STAGE/$project/pyproject.toml")"
   name="$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["project"]["name"])' "$STAGE/$project/pyproject.toml")"
   installed="$("$VENV/bin/pip" show "$name" 2>/dev/null | sed -n 's/^Version: //p')"
@@ -321,7 +322,10 @@ fi
 if "$VENV/bin/python" -c 'import json,sys; cfg=json.load(open(sys.argv[1])); sys.exit(0 if cfg.get("honeypot", {}).get("enabled") else 1)' "$CONFIG" 2>/dev/null; then
   systemctl enable --now wyrm-honeypot.service || true
 fi
-for unit in wyrm-vpn-watch.service wyrm-vpn.service wyrm-honeypot.service; do
+if "$VENV/bin/python" -c 'import json,sys; cfg=json.load(open(sys.argv[1])); sys.exit(0 if cfg.get("canary", {}).get("enabled") else 1)' "$CONFIG" 2>/dev/null; then
+  systemctl enable --now wyrm-canary.service || true
+fi
+for unit in wyrm-vpn-watch.service wyrm-vpn.service wyrm-honeypot.service wyrm-canary.service; do
   if systemctl is-active "$unit" >/dev/null 2>&1 || systemctl is-enabled "$unit" >/dev/null 2>&1; then
     systemctl restart "$unit" || true
   fi

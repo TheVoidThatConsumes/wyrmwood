@@ -29,6 +29,7 @@ PROJECTS = {
     "wyrm-ids": ROOT / "packages" / "wyrm-ids",
     "wyrm-vpn": ROOT / "packages" / "wyrm-vpn",
     "wyrm-pot": ROOT / "packages" / "wyrm-pot",
+    "wyrm-canary": ROOT / "packages" / "wyrm-canary",
     "wyrmwood": ROOT,
 }
 
@@ -51,6 +52,15 @@ CASES = [
             ("fail", ["wyrm", "honeypot", "--help"]),
             ("fail", ["python", "-c", "import wyrm_ids"]),
             ("fail", ["python", "-c", "import wyrm_pot"]),
+        ],
+    ),
+    (
+        "canary",
+        ["wyrm-common", "wyrm-canary"],
+        [
+            ("ok", ["wyrm", "canary", "--help"]),
+            ("fail", ["wyrm", "vpn", "--help"]),
+            ("fail", ["python", "-c", "import wyrm_ids"]),
         ],
     ),
     (

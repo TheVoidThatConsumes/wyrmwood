@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wyrm-vpn"
-version = "0.3.0"
-description = "Optional VPN add-on for Wyrmwood: WireGuard, IKEv2, per-device profiles and live verification."
+version = "0.3.1"
+description = "Same-LAN VPN endpoint with per-device profiles and live verification."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"

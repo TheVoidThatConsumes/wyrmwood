@@ -19,6 +19,7 @@ SOURCE_VPN = "wyrm-vpn"
 SOURCE_HONEYPOT = "wyrm-honeypot"
 SOURCE_HEALTH = "wyrm-health"
 SOURCE_DEVICES = "wyrm-devices"
+SOURCE_CANARY = "wyrm-canary"
 LEGACY_SOURCE = "wyrm"
 
 HEALTH_INTERVAL_SECONDS = 60
@@ -885,6 +886,151 @@ def honeypot_event(
         },
     }
     validate_honeypot_event(event)
+    return event
+
+
+CANARY_KINDS = ("url", "dns", "file")
+CANARY_OUTCOMES = ("tripped",)
+CANARY_SEVERITY = {"tripped": "high"}
+CANARY_SIGNATURE_IDS = {"tripped": 913001}
+CANARY_FORBIDDEN_FIELDS = HONEYPOT_FORBIDDEN_FIELDS | {
+    "query",
+    "body",
+    "headers",
+    "cookie",
+    "authorization",
+}
+
+
+def _canary_text(value: Any, limit: int) -> str | None:
+    if value is None:
+        return None
+    text = "".join(
+        ch for ch in str(value) if ord(ch) >= 32 and not 127 <= ord(ch) <= 159
+    )
+    return text[:limit]
+
+
+def validate_canary_event(event: dict[str, Any]) -> None:
+    """Reject payload, credential or header material in a canary event."""
+    data = event.get("data")
+    if not isinstance(data, dict):
+        raise ValueError("canary data must be an object")
+    for key in data:
+        if str(key).lower() in CANARY_FORBIDDEN_FIELDS:
+            raise ValueError(f"forbidden canary data field: {key}")
+    canary = data.get("canary")
+    if not isinstance(canary, dict):
+        raise ValueError("data.canary must be an object")
+    for key in canary:
+        if str(key).lower() in CANARY_FORBIDDEN_FIELDS:
+            raise ValueError(f"forbidden canary field: {key}")
+
+
+def canary_event(
+    *,
+    host: str,
+    timestamp: str,
+    canary_id: str,
+    kind: str,
+    protocol: str,
+    peer_ip: str,
+    peer_port: int,
+    port: int | None = None,
+    outcome: str = "tripped",
+    http_method: str | None = None,
+    http_path: str | None = None,
+    user_agent: str | None = None,
+    sensor_id: str | None = None,
+) -> dict[str, Any]:
+    """Ocelli envelope for a tripwire artifact being touched.
+
+    Metadata only: the token id, artifact kind, peer address and a bounded
+    request path/user agent. Query strings, headers, bodies and credentials
+    are deliberately not accepted.
+    """
+    if not isinstance(host, str) or not host:
+        raise ValueError("canary host must be a non-empty string")
+    if not isinstance(timestamp, str) or not timestamp:
+        raise ValueError("canary timestamp must be a non-empty string")
+    if not isinstance(canary_id, str) or not canary_id:
+        raise ValueError("canary_id must be a non-empty string")
+    if kind not in CANARY_KINDS:
+        raise ValueError(f"unknown canary kind: {kind}")
+    if protocol not in {"tcp", "udp"}:
+        raise ValueError("canary protocol must be tcp or udp")
+    if not isinstance(peer_ip, str) or not peer_ip:
+        raise ValueError("canary peer_ip must be a non-empty string")
+    if outcome not in CANARY_OUTCOMES:
+        raise ValueError(f"unknown canary outcome: {outcome}")
+    for label, value, low, high in (
+        ("peer_port", peer_port, 1, 65535),
+        ("port", port, 1, 65535),
+    ):
+        if value is None and label == "port":
+            continue
+        if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
+            raise ValueError(f"canary {label} out of range")
+    path = _canary_text(http_path, 200)
+    if path and "?" in path:
+        path = path.split("?", 1)[0]
+    method = _canary_text(http_method, 12)
+    agent = _canary_text(user_agent, 120)
+    identity = {
+        "host": host,
+        "canary_id": canary_id,
+        "peer_ip": peer_ip,
+        "peer_port": peer_port,
+        "outcome": outcome,
+        "timestamp": timestamp,
+    }
+    if sensor_id:
+        identity["sensor_id"] = sensor_id
+    level = CANARY_SEVERITY[outcome]
+    event = {
+        "schema_version": SCHEMA_VERSION,
+        "id": stable_id(SOURCE_CANARY, "alert", identity),
+        "source": SOURCE_CANARY,
+        "event_type": "alert",
+        "timestamp": timestamp,
+        "host": host,
+        "sensor_id": sensor_id,
+        "severity": level,
+        "entities": {
+            "user": None,
+            "peer": None,
+            "src_ip": peer_ip,
+            "mac": None,
+            "bssid": None,
+            "session_id": canary_id,
+        },
+        "data": {
+            "canary": {
+                "canary_id": canary_id,
+                "kind": kind,
+                "protocol": protocol,
+                "peer_ip": peer_ip,
+                "peer_port": peer_port,
+                "port": port,
+                "outcome": outcome,
+                "http_method": method,
+                "http_path": path,
+                "user_agent": agent,
+            },
+            "alert": {
+                "signature_id": CANARY_SIGNATURE_IDS[outcome],
+                "signature": "WYRM CANARY TRIPPED",
+                "category": "canary",
+                "severity": OCELLI_SEVERITY[level],
+                "severity_label": SEVERITY_LABEL[level],
+                "metadata": {
+                    "signature_severity": [SEVERITY_LABEL[level].title()],
+                    "wyrm_type": [f"CANARY_{outcome.upper()}"],
+                },
+            },
+        },
+    }
+    validate_canary_event(event)
     return event
 
 

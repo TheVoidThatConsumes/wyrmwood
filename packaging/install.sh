@@ -239,6 +239,7 @@ fi
   "$SCRIPT_DIR/packages/wyrm-ids" \
   "$SCRIPT_DIR/packages/wyrm-vpn" \
   "$SCRIPT_DIR/packages/wyrm-pot" \
+  "$SCRIPT_DIR/packages/wyrm-canary" \
   "$SCRIPT_DIR"
 
 echo "[4/7] writing config"
@@ -298,6 +299,7 @@ install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-vpn.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-vpn-watch.service /etc/systemd/system/
 # Installed but deliberately not enabled. Honeypot is opt-in via honeypot.enabled.
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-honeypot.service /etc/systemd/system/
+install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-canary.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-monitor.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-monitor.timer /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-retention.service /etc/systemd/system/

@@ -17,7 +17,7 @@ CASES = [
     # package directory, forbidden top-level imports
     (
         ROOT / "packages" / "wyrm-common" / "src" / "wyrm",
-        {"wyrm_ids", "wyrm_vpn", "wyrm_pot", "wyrmtap"},
+        {"wyrm_ids", "wyrm_vpn", "wyrm_pot", "wyrmtap", "wyrm_canary"},
     ),
     (
         ROOT / "packages" / "wyrm-vpn" / "src" / "wyrm_vpn",
@@ -25,7 +25,11 @@ CASES = [
     ),
     (
         ROOT / "packages" / "wyrm-pot" / "src" / "wyrm_pot",
-        {"wyrm_ids", "wyrm_vpn", "wyrmtap"},
+        {"wyrm_ids", "wyrm_vpn", "wyrmtap", "wyrm_canary"},
+    ),
+    (
+        ROOT / "packages" / "wyrm-canary" / "src" / "wyrm_canary",
+        {"wyrm_ids", "wyrm_vpn", "wyrm_pot", "wyrmtap"},
     ),
     (
         ROOT / "packages" / "wyrmtap" / "src" / "wyrmtap",

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wyrm-pot"
-version = "0.3.0"
-description = "Optional honeypot add-on for Wyrmwood with passive rate-limited local listeners."
+version = "0.3.1"
+description = "Passive honeypot listeners with connection and rate caps for early warning."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"

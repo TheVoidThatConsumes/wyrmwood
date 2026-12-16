@@ -19,6 +19,7 @@ Basic Features:
 | `wyrm-ids` | capture, detection, outbox, health, device timelines and local control API |
 | `wyrm-vpn` | optional same-LAN WireGuard / IKEv2 endpoint with per-device profiles |
 | `wyrm-pot` | optional passive honeypot listeners with connection and rate caps |
+| `wyrm-canary` | URL/DNS/file tripwires with a local callback listener |
 | `wyrmwood` | this meta-package: all of the above |
 
 ## Install

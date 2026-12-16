@@ -1,5 +1,15 @@
 {
   "alert_file": "/var/lib/wyrm/alerts/alerts.jsonl",
+  "canary": {
+    "allow_lan": false,
+    "bind": "127.0.0.1",
+    "dns_port": 5353,
+    "enabled": false,
+    "http_port": 8099,
+    "max_tokens": 1000,
+    "rate_limit_per_minute": 30,
+    "zone": "canary.lan"
+  },
   "capture": {
     "buffer_kib": 131072,
     "channel_plans": {},

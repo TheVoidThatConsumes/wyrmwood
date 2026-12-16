@@ -52,6 +52,7 @@ for project in \
   "$SRC_REPO/packages/wyrm-ids" \
   "$SRC_REPO/packages/wyrm-vpn" \
   "$SRC_REPO/packages/wyrm-pot" \
+  "$SRC_REPO/packages/wyrm-canary" \
   "$SRC_REPO"; do
   "$PYTHON" -m pip wheel --no-deps --wheel-dir "$OUT" "$project" >/dev/null
 done

@@ -444,6 +444,20 @@ class ResponseConfig:
 
 
 @dataclass
+class CanaryConfig:
+    """Tripwire artifacts and their local callback listener."""
+
+    enabled: bool = False
+    bind: str = "127.0.0.1"
+    http_port: int = 8099
+    dns_port: int = 5353
+    zone: str = "canary.lan"
+    allow_lan: bool = False
+    rate_limit_per_minute: int = 30
+    max_tokens: int = 1000
+
+
+@dataclass
 class Config:
     schema_version: int = CONFIG_SCHEMA_VERSION
     interface: str = "wlan1"
@@ -465,6 +479,7 @@ class Config:
     control: ControlConfig = field(default_factory=ControlConfig)
     fleet: FleetConfig = field(default_factory=FleetConfig)
     response: ResponseConfig = field(default_factory=ResponseConfig)
+    canary: CanaryConfig = field(default_factory=CanaryConfig)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Config":
@@ -493,6 +508,7 @@ class Config:
             ("control", ControlConfig),
             ("fleet", FleetConfig),
             ("response", ResponseConfig),
+            ("canary", CanaryConfig),
         ):
             raw = data.get(section, {})
             if isinstance(raw, dict):
@@ -562,6 +578,7 @@ class Config:
                 "control",
                 "fleet",
                 "response",
+                "canary",
             }
         }
         hp_data = data.get("honeypot", {})
@@ -623,6 +640,7 @@ class Config:
             response=ResponseConfig(
                 **_known(ResponseConfig, data.get("response", {}))
             ),
+            canary=CanaryConfig(**_known(CanaryConfig, data.get("canary", {}))),
         )
 
     def validate(self) -> None:
@@ -1537,6 +1555,44 @@ class Config:
             isinstance(resp.alert_types, list)
             and all(isinstance(item, str) and item for item in resp.alert_types),
             "response.alert_types must be a list of non-empty strings",
+        )
+
+        canary = self.canary
+        check(isinstance(canary.enabled, bool), "canary.enabled must be boolean")
+        check(
+            isinstance(canary.bind, str) and bool(canary.bind),
+            "canary.bind must be a non-empty address",
+        )
+        if not canary.allow_lan:
+            check(
+                canary.bind in {"127.0.0.1", "::1", "localhost"},
+                "canary.bind must be loopback unless canary.allow_lan=true",
+            )
+        check(
+            _is_int(canary.http_port) and 1 <= canary.http_port <= 65535,
+            "canary.http_port must be 1..65535",
+        )
+        check(
+            _is_int(canary.dns_port) and 1 <= canary.dns_port <= 65535,
+            "canary.dns_port must be 1..65535",
+        )
+        check(
+            canary.http_port != canary.dns_port,
+            "canary.http_port and canary.dns_port must differ",
+        )
+        check(
+            isinstance(canary.zone, str) and bool(canary.zone)
+            and not canary.zone.startswith("."),
+            "canary.zone must be a DNS name",
+        )
+        check(
+            _is_int(canary.rate_limit_per_minute)
+            and 1 <= canary.rate_limit_per_minute <= 6000,
+            "canary.rate_limit_per_minute must be 1..6000",
+        )
+        check(
+            _is_int(canary.max_tokens) and 1 <= canary.max_tokens <= 100000,
+            "canary.max_tokens must be 1..100000",
         )
 
         if errors:

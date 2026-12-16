@@ -1,0 +1,36 @@
+[Unit]
+Description=wyrm: canary/tripwire callback listener (opt-in)
+ConditionPathExists=/etc/wyrm/config.json
+
+[Service]
+Type=simple
+User=wyrm
+Group=wyrm
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+CapabilityBoundingSet=
+MemoryHigh=256M
+MemoryMax=512M
+TasksMax=128
+RestrictNamespaces=yes
+ProtectClock=yes
+ProtectKernelLogs=yes
+ProtectProc=invisible
+SystemCallFilter=@system-service
+ReadWritePaths=/var/lib/wyrm/state
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/wyrm/venv/bin/wyrm --config /etc/wyrm/config.json canary run
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

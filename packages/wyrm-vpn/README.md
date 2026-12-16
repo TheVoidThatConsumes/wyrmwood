@@ -1,6 +1,6 @@
 # wyrm-vpn
 
-An optional VPN add-on for Wyrmwood, usable without the IDS or the parser.
+A same-LAN VPN endpoint for WireGuard or IKEv2/strongSwan, with per-device profiles and live verification. Full standalone capability and optional VPN add-on for Wyrmwood.
 
 It manages a same-LAN VPN endpoint with either WireGuard or IKEv2 via
 strongSwan:
