@@ -56,11 +56,11 @@ def test_token_store_lifecycle_and_limit(tmp_path):
 
 
 def test_artifacts_use_the_configured_listener(tmp_path):
-    cfg = _config(tmp_path, http_port=8099, zone="bait.lan")
+    cfg = _config(tmp_path, http_port=2345, zone="bait.lan")
     store = canary.TokenStore(cfg)
     url = store.create("url")
     dns = store.create("dns")
-    assert canary.artifact(url, cfg) == f"http://127.0.0.1:8099/c/{url.id}"
+    assert canary.artifact(url, cfg) == f"http://127.0.0.1:2345/c/{url.id}"
     assert canary.artifact(dns, cfg) == f"{dns.id}.bait.lan"
 
 

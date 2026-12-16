@@ -295,7 +295,7 @@ def register(sub) -> None:
     _add_config(vqr)
     vqr.add_argument("--peer", required=True)
     vqr.add_argument("--full-tunnel", action="store_true")
-    vqr.add_argument("--endpoint", default=None, help="override host:port (default: LAN IP:51820)")
+    vqr.add_argument("--endpoint", default=None, help="override host:port (default: LAN IP:42069)")
 
 
 

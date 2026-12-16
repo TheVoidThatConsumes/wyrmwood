@@ -462,7 +462,7 @@ def test_apply_uses_explicit_ip_and_wg_without_routes(tmp_path, monkeypatch):
     assert len(wg_calls) == 1
     assert private_key in wg_calls[0][1]["input"]
     assert peer.public_key in wg_calls[0][1]["input"]
-    assert "ListenPort = 51820" in wg_calls[0][1]["input"]
+    assert "ListenPort = 42069" in wg_calls[0][1]["input"]
 
     second = provider.apply()
     assert second["server_key_generated"] is False
@@ -828,7 +828,7 @@ def test_endpoint_for_client_defaults_to_mdns(tmp_path):
     assert vpn_mod.endpoint_for_client(cfg) == "sensor-01.lan.example"
     assert (
         vpn_mod.endpoint_for_client(cfg, with_port=True)
-        == "sensor-01.lan.example:51820"
+        == "sensor-01.lan.example:42069"
     )
     cfg.vpn.public_endpoint = "vpn.example.net:443"
     assert (

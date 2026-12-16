@@ -266,7 +266,7 @@ class OutputConfig:
     webhook_url: str | None = None
     webhook_timeout: float = 5.0
     syslog_address: str | None = None
-    syslog_port: int = 514
+    syslog_port: int = 420
     syslog_protocol: str = "udp"  # udp | tcp | tls
     syslog_ca: str | None = None
     syslog_verify_tls: bool = True
@@ -328,7 +328,7 @@ class VpnConfig:
     enabled: bool = False
     provider: str = "wireguard"
     interface: str = "wg0"
-    listen_port: int = 51820
+    listen_port: int = 42069
     address: str = "10.8.0.1/24"
     private_key_file: str = "/etc/wireguard/wg0.key"
     peer_dir: str = "/etc/wireguard/peers"
@@ -456,8 +456,8 @@ class CanaryConfig:
 
     enabled: bool = False
     bind: str = "127.0.0.1"
-    http_port: int = 8099
-    dns_port: int = 15353
+    http_port: int = 2345
+    dns_port: int = 2468
     zone: str = "canary.lan"
     allow_lan: bool = False
     rate_limit_per_minute: int = 30

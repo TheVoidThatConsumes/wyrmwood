@@ -3,9 +3,9 @@
   "canary": {
     "allow_lan": false,
     "bind": "127.0.0.1",
-    "dns_port": 15353,
+    "dns_port": 2468,
     "enabled": false,
-    "http_port": 8099,
+    "http_port": 2345,
     "max_tokens": 1000,
     "rate_limit_per_minute": 30,
     "zone": "canary.lan"
@@ -126,7 +126,7 @@
     "ocelli_verify_tls": true,
     "sensor_id": null,
     "syslog_address": null,
-    "syslog_port": 514,
+    "syslog_port": 420,
     "syslog_protocol": "udp",
     "webhook_timeout": 5.0,
     "webhook_url": null
@@ -175,7 +175,7 @@
     "address": "10.8.0.1/24",
     "enabled": false,
     "interface": "wg0",
-    "listen_port": 51820,
+    "listen_port": 42069,
     "peer_dir": "/etc/wireguard/peers",
     "private_key_file": "/etc/wireguard/wg0.key",
     "provider": "wireguard",

@@ -488,7 +488,7 @@ def test_vpn_exposure_warns_without_firewall_rule(tmp_path, monkeypatch):
     cfg = Config()
     cfg.vpn.enabled = True
     monkeypatch.setattr(doctor_module, "which", lambda name: f"/usr/bin/{name}")
-    ss_out = "udp UNCONN 0 0 0.0.0.0:51820 0.0.0.0:*\nudp UNCONN 0 0 [::]:51820 [::]:*\n"
+    ss_out = "udp UNCONN 0 0 0.0.0.0:42069 0.0.0.0:*\nudp UNCONN 0 0 [::]:42069 [::]:*\n"
 
     def fake_run(cmd, *a, **k):
         joined = " ".join(cmd)
@@ -499,7 +499,7 @@ def test_vpn_exposure_warns_without_firewall_rule(tmp_path, monkeypatch):
     monkeypatch.setattr(doctor_module, "run", fake_run)
     check = doctor_module._check_vpn_exposure(cfg)
     assert check.status == "WARN"
-    assert "0.0.0.0:51820" in check.detail
+    assert "0.0.0.0:42069" in check.detail
     assert "firewall" in check.detail
 
 
@@ -511,8 +511,8 @@ def test_vpn_exposure_passes_with_drop_rule(tmp_path, monkeypatch):
     cfg = Config()
     cfg.vpn.enabled = True
     monkeypatch.setattr(doctor_module, "which", lambda name: f"/usr/bin/{name}")
-    ss_out = "udp UNCONN 0 0 0.0.0.0:51820 0.0.0.0:*\n"
-    nft_out = "table inet filter {\n  chain input {\n    udp dport 51820 ip saddr 192.0.2.0/24 accept\n    udp dport 51820 drop\n  }\n}\n"
+    ss_out = "udp UNCONN 0 0 0.0.0.0:42069 0.0.0.0:*\n"
+    nft_out = "table inet filter {\n  chain input {\n    udp dport 42069 ip saddr 192.0.2.0/24 accept\n    udp dport 42069 drop\n  }\n}\n"
 
     def fake_run(cmd, *a, **k):
         joined = " ".join(cmd)
@@ -540,7 +540,7 @@ def test_vpn_exposure_passes_when_bound_specifically(tmp_path, monkeypatch):
         doctor_module,
         "run",
         lambda *a, **k: subprocess.CompletedProcess(
-            a, 0, "udp UNCONN 0 0 192.0.2.5:51820 0.0.0.0:*\n", ""
+            a, 0, "udp UNCONN 0 0 192.0.2.5:42069 0.0.0.0:*\n", ""
         ),
     )
     check = doctor_module._check_vpn_exposure(cfg)

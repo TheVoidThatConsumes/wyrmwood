@@ -11,7 +11,7 @@ event hook. No payload, header, query string or credential is stored.
 wyrm canary url                 # print a unique URL tripwire
 wyrm canary dns                 # print a unique DNS tripwire
 wyrm canary file --out bait.txt # write a bait file with the URL inside
-wyrm canary run                 # serve HTTP 8099 and DNS 15353 on loopback
+wyrm canary run                 # serve HTTP 2345 and DNS 2468 on loopback
 wyrm canary list
 wyrm canary rm <id>
 ```

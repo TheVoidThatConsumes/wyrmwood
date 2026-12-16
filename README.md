@@ -1192,7 +1192,7 @@ loopback by default, serves a fixed 404/NXDOMAIN, and records metadata only.
 wyrm canary url                  # print a unique URL tripwire
 wyrm canary dns                  # print a unique DNS tripwire
 wyrm canary file --out bait.txt   # bait file containing the URL
-wyrm canary run                  # serve HTTP 8099 and DNS 15353
+wyrm canary run                  # serve HTTP 2345 and DNS 2468
 wyrm canary list
 ```
 
