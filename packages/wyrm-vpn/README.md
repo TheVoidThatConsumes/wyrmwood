@@ -1,9 +1,6 @@
 # wyrm-vpn
 
-A same-LAN VPN endpoint for WireGuard or IKEv2/strongSwan, with per-device profiles and live verification. Full standalone capability and optional VPN add-on for Wyrmwood.
-
-It manages a same-LAN VPN endpoint with either WireGuard or IKEv2 via
-strongSwan:
+A same-LAN VPN endpoint for WireGuard or IKEv2/strongSwan, with full standalone capability and optional VPN add-on for Wyrmwood. It manages a same-LAN VPN endpoint with WireGuard or IKEv2 (via strongSwan):
 
 - per-device client profiles with one-time Android setup sheets, Apple
   `.mobileconfig` files or WireGuard configs/QR codes.
@@ -11,7 +8,7 @@ strongSwan:
   and revocation that terminates the matching IKE_SA.
 - mDNS endpoint advertisement (`wyrm.local`) and stable-name handling.
 - live tunnel verification (`wyrm vpn verify`) and handshake watching.
-- firewall scoping to RFC1918 LANs, without a public relay.
+- firewall scoping to RFC1918 LANs without a public relay.
 
 ```bash
 sudo wyrm vpn android tablet
