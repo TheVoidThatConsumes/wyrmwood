@@ -33,6 +33,7 @@ dependencies = [
     "wyrm-vpn~=0.4.0",
     "wyrm-pot~=0.4.0",
     "wyrm-canary~=0.4.0",
+    "wyrm-uplink~=0.1.0",
 ]
 
 [project.optional-dependencies]
@@ -59,6 +60,7 @@ wyrm-ids = { workspace = true }
 wyrm-vpn = { workspace = true }
 wyrm-pot = { workspace = true }
 wyrm-canary = { workspace = true }
+wyrm-uplink = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

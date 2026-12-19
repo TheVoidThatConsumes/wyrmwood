@@ -240,6 +240,7 @@ fi
   "$SCRIPT_DIR/packages/wyrm-vpn" \
   "$SCRIPT_DIR/packages/wyrm-pot" \
   "$SCRIPT_DIR/packages/wyrm-canary" \
+  "$SCRIPT_DIR/packages/wyrm-uplink" \
   "$SCRIPT_DIR"
 
 echo "[4/7] writing config"

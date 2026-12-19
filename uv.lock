@@ -13,6 +13,7 @@ members = [
     "wyrm-common",
     "wyrm-ids",
     "wyrm-pot",
+    "wyrm-uplink",
     "wyrm-vpn",
     "wyrmtap",
     "wyrmwood",
@@ -510,6 +511,17 @@ dependencies = [
 requires-dist = [{ name = "wyrm-common", editable = "packages/wyrm-common" }]
 
 [[package]]
+name = "wyrm-uplink"
+version = "0.1.0"
+source = { editable = "packages/wyrm-uplink" }
+dependencies = [
+    { name = "wyrm-common" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "wyrm-common", editable = "packages/wyrm-common" }]
+
+[[package]]
 name = "wyrm-vpn"
 version = "0.4.0"
 source = { editable = "packages/wyrm-vpn" }
@@ -553,6 +565,7 @@ dependencies = [
     { name = "wyrm-common" },
     { name = "wyrm-ids" },
     { name = "wyrm-pot" },
+    { name = "wyrm-uplink" },
     { name = "wyrm-vpn" },
     { name = "wyrmtap" },
 ]
@@ -575,6 +588,7 @@ requires-dist = [
     { name = "wyrm-common", editable = "packages/wyrm-common" },
     { name = "wyrm-ids", editable = "packages/wyrm-ids" },
     { name = "wyrm-pot", editable = "packages/wyrm-pot" },
+    { name = "wyrm-uplink", editable = "packages/wyrm-uplink" },
     { name = "wyrm-vpn", editable = "packages/wyrm-vpn" },
     { name = "wyrmtap", editable = "packages/wyrmtap" },
 ]

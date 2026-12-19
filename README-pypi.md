@@ -20,6 +20,7 @@ Basic Features:
 | `wyrm-vpn` | optional same-LAN WireGuard / IKEv2 endpoint with per-device profiles |
 | `wyrm-pot` | optional passive honeypot listeners with connection and rate caps |
 | `wyrm-canary` | URL/DNS/file tripwires with a local callback listener |
+| `wyrm-uplink` | outbound WireGuard uplink profiles with sticky country selection |
 | `wyrmwood` | this meta-package: all of the above |
 
 ## Install

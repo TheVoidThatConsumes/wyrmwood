@@ -21,6 +21,7 @@ RUN pip install --no-cache-dir \
         ./packages/wyrm-vpn \
         ./packages/wyrm-pot \
         ./packages/wyrm-canary \
+        ./packages/wyrm-uplink \
         .
 
 # Non-root service user for detector/outbox. The capture service overrides

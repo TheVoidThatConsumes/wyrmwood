@@ -54,6 +54,7 @@ jobs:
             -e packages/wyrm-vpn \
             -e packages/wyrm-pot \
             -e packages/wyrm-canary \
+            -e packages/wyrm-uplink \
             -e ".[test]"
       - name: Install tshark (differential oracle)
         run: |

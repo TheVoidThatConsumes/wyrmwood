@@ -1,0 +1,1 @@
+"""Outbound WireGuard uplink profiles."""

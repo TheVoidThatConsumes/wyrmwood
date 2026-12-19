@@ -303,6 +303,7 @@ if ! "$VENV/bin/pip" install "${PIP_INSTALL[@]}" \
   "$STAGE/packages/wyrm-vpn" \
   "$STAGE/packages/wyrm-pot" \
   "$STAGE/packages/wyrm-canary" \
+  "$STAGE/packages/wyrm-uplink" \
   "$STAGE"; then
   echo "wyrm: install failed; restoring the previous environment" >&2
   rm -rf "$VENV"
@@ -312,7 +313,8 @@ if ! "$VENV/bin/pip" install "${PIP_INSTALL[@]}" \
 fi
 rm -rf "$BACKUP"
 for project in "" packages/wyrmtap packages/wyrm-common packages/wyrm-ids \
-               packages/wyrm-vpn packages/wyrm-pot packages/wyrm-canary; do
+               packages/wyrm-vpn packages/wyrm-pot packages/wyrm-canary \
+               packages/wyrm-uplink; do
   expected="$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["project"]["version"])' "$STAGE/$project/pyproject.toml")"
   name="$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["project"]["name"])' "$STAGE/$project/pyproject.toml")"
   installed="$("$VENV/bin/pip" show "$name" 2>/dev/null | sed -n 's/^Version: //p')"

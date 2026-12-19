@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wyrm-uplink"
+version = "0.1.0"
+description = "Outbound WireGuard uplink profiles with pinned endpoints and sticky country selection."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Wyrm contributors" }]
+dependencies = ["wyrm-common~=0.4.0"]
+
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: System Administrators",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Security",
+    "Topic :: System :: Networking :: Monitoring",
+]
+
+[project.entry-points."wyrm.commands"]
+uplink = "wyrm_uplink.cli:register"
+
+[project.urls]
+Homepage = "https://github.com/TheVoidThatConsumes/wyrmwood"
+Source = "https://github.com/TheVoidThatConsumes/wyrmwood"
+Issues = "https://github.com/TheVoidThatConsumes/wyrmwood/issues"
+Security = "https://github.com/TheVoidThatConsumes/wyrmwood/blob/main/SECURITY.md"
+Documentation = "https://github.com/TheVoidThatConsumes/wyrmwood#readme"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
