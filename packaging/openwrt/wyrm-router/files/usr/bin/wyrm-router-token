@@ -1,0 +1,6 @@
+#!/bin/sh
+# Print the router agent bearer token (root only: the file is 0600).
+cat /etc/wyrm-router/token 2>/dev/null || {
+	echo "no token at /etc/wyrm-router/token (run as root?)" >&2
+	exit 1
+}

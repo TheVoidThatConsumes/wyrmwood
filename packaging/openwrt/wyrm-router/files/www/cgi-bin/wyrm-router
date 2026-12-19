@@ -1,32 +1,38 @@
 #!/usr/bin/ucode
 // Wyrmwood OpenWrt enforcer agent (CGI for uhttpd).
 //
-// Exposes the Wyrmwood action shape under /actions/*:
-//   GET  /actions/capabilities
+// Exposes the same action contract as the Wyrmwood host enforcer:
+//   GET  /actions/capabilities        -> { ok, capabilities: [...], details }
 //   POST /actions/block|unblock|deauth|quarantine
 //   GET  /actions/<id>
 //
-// Bearer token from /etc/wyrm-router/token. Fixed verbs, validated arguments,
-// no shell interpolation of caller data, lockout guard, local JSONL audit.
+// Fixed verbs, validated arguments, no shell interpolation of caller data,
+// lockout guard, rate limit, and an HMAC-chained append-only audit whose key
+// lives in flash (/etc/wyrm-router/audit.key, 0600) while the mutable state
+// lives in RAM (/var/wyrm-router) so a small overlay never fills up.
 // Quarantine is advertised as unsupported until a per-client VLAN/DHCP
 // mechanism exists.
 'use strict';
 
 let fs = require('fs');
-let ubus = require('ubus');
 let digest = require('digest');
 
 const TOKEN_FILE = getenv('WYRM_ROUTER_TOKEN_FILE') ? getenv('WYRM_ROUTER_TOKEN_FILE') : '/etc/wyrm-router/token';
-const STATE_DIR = getenv('WYRM_ROUTER_STATE_DIR') ? getenv('WYRM_ROUTER_STATE_DIR') : '/etc/wyrm-router';
+const KEY_FILE = getenv('WYRM_ROUTER_KEY_FILE') ? getenv('WYRM_ROUTER_KEY_FILE') : '/etc/wyrm-router/audit.key';
+const STATE_DIR = getenv('WYRM_ROUTER_STATE_DIR') ? getenv('WYRM_ROUTER_STATE_DIR') : '/var/wyrm-router';
+const RUN_DIR = getenv('WYRM_ROUTER_RUN_DIR') ? getenv('WYRM_ROUTER_RUN_DIR') : '/run/wyrm-router';
 const ACTION_FILE = STATE_DIR + '/actions.json';
 const AUDIT_FILE = STATE_DIR + '/audit.jsonl';
-const RUN_DIR = '/run/wyrm-router';
+const CHAIN_FILE = STATE_DIR + '/audit.chain';
+const LOCK_FILE = RUN_DIR + '/state.lock';
 const NFT_FILE = RUN_DIR + '/nft.rules';
 const TABLE = 'wyrm_router';
 const MIN_TTL = 60;
 const MAX_TTL = 86400;
 const RATE_LIMIT = 30;
 const MAX_ACTIONS = 200;
+const MAX_AUDIT_BYTES = getenv('WYRM_ROUTER_MAX_AUDIT_BYTES') ? int(getenv('WYRM_ROUTER_MAX_AUDIT_BYTES')) : 65536;
+const ACTOR = 'oculi-router';
 
 function reason(status) {
 	if (status == 200) return 'OK';
@@ -49,7 +55,7 @@ function read_file(path) {
 }
 
 function write_private(path, data) {
-	let handle = fs.open(path, 'w');
+	let handle = fs.open(path, 'w', 0o600);
 	handle.write(data);
 	handle.close();
 	fs.chmod(path, 0o600);
@@ -128,6 +134,26 @@ function valid_ttl(value) {
 	return ttl;
 }
 
+function safe_ip(value) {
+	return replace(value, /[^0-9a-fA-F:.]/g, '');
+}
+
+function json_escape(value) {
+	let out = '';
+	for (let i = 0; i < length(value); i++) {
+		let ch = substr(value, i, 1);
+		let code = ord(ch);
+		if (ch == '"') out += '\\"';
+		else if (ch == '\\') out += '\\\\';
+		else if (code == 10) out += '\\n';
+		else if (code == 13) out += '\\r';
+		else if (code == 9) out += '\\t';
+		else if (code < 32) out += '\\u' + sprintf('%04x', code);
+		else out += ch;
+	}
+	return out;
+}
+
 function tokens(line) {
 	let parts = split(line, ' ');
 	let out = [];
@@ -159,7 +185,6 @@ function local_ips() {
 
 function gateway_info() {
 	let result = { ips: {}, macs: {} };
-	fs.mkdir(RUN_DIR, 0o700);
 	if (run_quiet('ip route show default', RUN_DIR + '/route') != 0)
 		return result;
 	let raw = read_file(RUN_DIR + '/route');
@@ -218,7 +243,6 @@ function refuse_lockout(kind, target, actor_ip) {
 
 function hostapd_interfaces() {
 	let out = [];
-	fs.mkdir(RUN_DIR, 0o700);
 	if (run_quiet('ubus list', RUN_DIR + '/ubus') != 0)
 		return out;
 	let raw = read_file(RUN_DIR + '/ubus');
@@ -227,7 +251,8 @@ function hostapd_interfaces() {
 	let lines = split(raw, '\n');
 	for (let i = 0; i < length(lines); i++) {
 		let name = trim(lines[i]);
-		if (substr(name, 0, 8) == 'hostapd.' && index(name, '-auth') < 0)
+		if (substr(name, 0, 8) == 'hostapd.' && index(name, '-auth') < 0 &&
+		    length(replace(name, /[^A-Za-z0-9_.-]/g, '')) == length(name))
 			push(out, name);
 	}
 	// The primary AP objects are hostapd.<iface>; keep them once.
@@ -240,7 +265,7 @@ function hostapd_interfaces() {
 
 function capabilities() {
 	let hostapd = hostapd_interfaces();
-	return {
+	let details = {
 		block: { supported: true, reason: null },
 		unblock: { supported: true, reason: null },
 		deauth: {
@@ -253,6 +278,12 @@ function capabilities() {
 			reason: 'no per-client VLAN/DHCP quarantine deployed'
 		}
 	};
+	let supported = [];
+	let detail_keys = keys(details);
+	for (let i = 0; i < length(detail_keys); i++)
+		if (details[detail_keys[i]].supported)
+			push(supported, detail_keys[i]);
+	return { supported: supported, details: details };
 }
 
 function nft(script) {
@@ -306,20 +337,111 @@ function load_state() {
 }
 
 function save_state(data) {
+	fs.mkdir(STATE_DIR, 0o700);
 	let tmp = ACTION_FILE + '.tmp';
 	write_private(tmp, sprintf('%J', data) + '\n');
 	fs.rename(tmp, ACTION_FILE);
 }
 
-function audit(entry) {
-	let record = { timestamp: time() };
-	let entry_keys = keys(entry);
-	for (let i = 0; i < length(entry_keys); i++)
-		record[entry_keys[i]] = entry[entry_keys[i]];
-	let handle = fs.open(AUDIT_FILE, 'a');
-	handle.write(sprintf('%J', record) + '\n');
-	handle.close();
+// -- HMAC-chained audit -----------------------------------------------------
+
+function audit_key() {
+	let raw = read_file(KEY_FILE);
+	return raw ? replace(raw, /\s+/g, '') : null;
 }
+
+function steps_body(steps) {
+	let parts = [];
+	for (let i = 0; i < length(steps); i++)
+		push(parts, sprintf('{"step":"%s","ok":%s,"detail":"%s"}',
+			json_escape(steps[i].step),
+			steps[i].ok == true ? 'true' : 'false',
+			json_escape(steps[i].detail != null ? steps[i].detail : '')));
+	return '[' + join(',', parts) + ']';
+}
+
+function audit_body(entry) {
+	return sprintf('{"timestamp":"%s","action_id":"%s","verb":"%s","target":"%s","ttl":%d,"actor":"%s","actor_ip":"%s","reason":"%s","steps":%s}',
+		json_escape(entry.timestamp),
+		json_escape(entry.action_id),
+		json_escape(entry.verb),
+		json_escape(entry.target),
+		entry.ttl,
+		json_escape(entry.actor),
+		json_escape(entry.actor_ip != null ? entry.actor_ip : ''),
+		json_escape(entry.reason != null ? entry.reason : ''),
+		steps_body(entry.steps));
+}
+
+function last_audit_hash() {
+	let raw = read_file(AUDIT_FILE);
+	if (raw) {
+		let lines = split(raw, '\n');
+		for (let i = length(lines) - 1; i >= 0; i--) {
+			if (!trim(lines[i]))
+				continue;
+			try {
+				let record = json(lines[i]);
+				if (type(record) == 'object' && type(record.hash) == 'string')
+					return record.hash;
+			} catch (e) {}
+		}
+		return '';
+	}
+	let pointer = read_file(CHAIN_FILE);
+	return pointer ? trim(split(pointer, '\n')[0]) : '';
+}
+
+function unhex(hex) {
+	let out = '';
+	for (let i = 0; i + 1 < length(hex); i += 2) {
+		let hi = index('0123456789abcdef', lc(substr(hex, i, 1)));
+		let lo = index('0123456789abcdef', lc(substr(hex, i + 1, 1)));
+		if (hi < 0 || lo < 0)
+			return null;
+		out += chr(hi * 16 + lo);
+	}
+	return out;
+}
+
+// RFC 2104 HMAC-SHA256 over the plain digest.sha256 primitive, because the
+// digest module does not ship hmac functions on every OpenWrt build.
+function hmac_sha256(data, key) {
+	let ipad = '';
+	let opad = '';
+	for (let i = 0; i < 64; i++) {
+		let k = i < length(key) ? ord(substr(key, i, 1)) : 0;
+		ipad += chr(k ^ 0x36);
+		opad += chr(k ^ 0x5c);
+	}
+	return digest.sha256(opad + unhex(digest.sha256(ipad + data)));
+}
+
+function audit(entry) {
+	let key = audit_key();
+	if (!key)
+		return;
+	let previous = last_audit_hash();
+	let body = audit_body(entry);
+	let hash = hmac_sha256(previous + body, key);
+	// body ends with '}': splice the chain fields in so the line stays one
+	// JSON object, hashing prev + body exactly as the verifier does.
+	let line = substr(body, 0, length(body) - 1) +
+		sprintf(',"prev":"%s","hash":"%s","alg":"hmac-sha256"}', previous, hash) + '\n';
+	fs.mkdir(STATE_DIR, 0o700);
+	let handle = fs.open(AUDIT_FILE, 'a', 0o600);
+	handle.write(line);
+	handle.close();
+	// Rotate in RAM before the file grows unbounded: the old file keeps its
+	// chain and the pointer carries its tail hash into the new chain.
+	let stat = fs.stat(AUDIT_FILE);
+	if (stat && stat.size > MAX_AUDIT_BYTES) {
+		fs.rename(AUDIT_FILE, AUDIT_FILE + '.1');
+		write_private(CHAIN_FILE, hash + '\n');
+	}
+}
+
+// -- request routing --------------------------------------------------------
 
 function action_id(target, verb) {
 	return substr(digest.sha256(sprintf('%d:%s:%s:%d', time(), target, verb, length(load_state().actions))), 0, 16);
@@ -330,10 +452,28 @@ function now_iso(offset) {
 	return sprintf('%04d-%02d-%02dT%02d:%02d:%02dZ', stamp.year, stamp.mon, stamp.mday, stamp.hour, stamp.min, stamp.sec);
 }
 
+function ubus_del_client(iface, mac) {
+	// Compact JSON, single-quoted for the shell: %J emits spaces (which
+	// would split the arguments) and bare double quotes (which the shell
+	// would consume). The MAC is validated hex, so the argument cannot
+	// contain a single quote.
+	let args = sprintf('{"addr":"%s","deauth":true,"reason":5,"ban_time":60000}', mac);
+	let rc = run_quiet("ubus call " + iface + " del_client '" + args + "'", RUN_DIR + '/ubus.out');
+	if (rc == 0)
+		return [true, ''];
+	let raw = read_file(RUN_DIR + '/ubus.out');
+	let detail = raw ? trim(split(raw, '\n')[0]) : '';
+	if (!length(detail))
+		detail = 'exit ' + rc;
+	return [false, substr(detail, 0, 200)];
+}
+
 function do_action(verb, params, actor_ip) {
 	let caps = capabilities();
-	if (!caps[verb] || !caps[verb].supported)
-		return [409, { ok: false, error: (caps[verb] ? caps[verb].reason : 'unsupported action') }];
+	if (verb != 'block' && verb != 'unblock' && verb != 'deauth' && verb != 'quarantine')
+		return [400, { ok: false, error: 'unknown action' }];
+	if (!caps.details[verb] || !caps.details[verb].supported)
+		return [409, { ok: false, error: caps.details[verb] ? caps.details[verb].reason : 'unsupported action' }];
 	let target = params.target != null ? params.target : params.mac;
 	let classified = classify(target);
 	if (!classified)
@@ -345,10 +485,16 @@ function do_action(verb, params, actor_ip) {
 		return [403, { ok: false, error: problem }];
 	let ttl = 0;
 	if (verb == 'block' || verb == 'quarantine') {
-		ttl = valid_ttl(params.ttl != null ? params.ttl : 3600);
+		ttl = valid_ttl(params.ttl != null ? params.ttl : (params.ttl_s != null ? params.ttl_s : 3600));
 		if (!ttl)
 			return [400, { ok: false, error: 'ttl must be 60..86400 seconds' }];
 	}
+	let reason_text = params.reason != null ? substr(sprintf('%s', params.reason), 0, 200) : '';
+
+	fs.mkdir(RUN_DIR, 0o700);
+	let lock = fs.open(LOCK_FILE, 'a', 0o600);
+	lock.lock('x');
+
 	let state = load_state();
 	let now = time();
 	let recent = [];
@@ -364,46 +510,47 @@ function do_action(verb, params, actor_ip) {
 	if (verb == 'block' || verb == 'unblock') {
 		if (!table_exists()) {
 			let rc = nft(ensure_script());
-			push(steps, { name: 'nft-ensure', ok: rc == 0, detail: rc == 0 ? '' : 'exit ' + rc });
+			push(steps, { step: 'nft-ensure', ok: rc == 0, detail: rc == 0 ? '' : 'exit ' + rc });
 		}
 		let set = set_for(kind);
 		let rule = verb == 'block'
 			? sprintf('add element inet %s %s { %s timeout %ds }\n', TABLE, set, normalized, ttl)
 			: sprintf('delete element inet %s %s { %s }\n', TABLE, set, normalized);
 		let rc = nft(rule);
-		push(steps, { name: 'nft-' + verb, ok: rc == 0, detail: rc == 0 ? '' : 'exit ' + rc });
+		let detail = rc == 0 ? '' : 'exit ' + rc;
+		if (rc != 0 && verb == 'unblock' &&
+		    (index(detail, 'No such file') >= 0 || index(detail, 'does not exist') >= 0)) {
+			rc = 0;
+			detail = 'already absent';
+		}
+		push(steps, { step: 'nft-' + verb, ok: rc == 0, detail: detail });
 	} else if (verb == 'deauth') {
 		if (kind != 'mac')
 			return [400, { ok: false, error: 'deauth requires a MAC' }];
 		let interfaces = hostapd_interfaces();
 		if (!length(interfaces))
 			return [409, { ok: false, error: 'no hostapd ubus object' }];
-		let conn = ubus.connect();
 		for (let i = 0; i < length(interfaces); i++) {
-			let ok = true;
-			let detail = '';
-			try {
-				conn.call(interfaces[i], 'del_client', {
-					addr: normalized, deauth: true, reason: 5, ban_time: 60000
-				});
-			} catch (e) {
-				ok = false;
-				detail = sprintf('%s', e);
-			}
-			push(steps, { name: interfaces[i], ok: ok, detail: detail });
+			let result = ubus_del_client(interfaces[i], normalized);
+			push(steps, { step: 'hostapd-' + substr(interfaces[i], 8), ok: result[0], detail: result[1] });
 		}
-		conn.close();
 	}
 
-	let success = length(steps) > 0;
+	let applied = true;
 	for (let i = 0; i < length(steps); i++)
 		if (!steps[i].ok)
-			success = false;
+			applied = false;
+	let ok_count = 0;
+	for (let i = 0; i < length(steps); i++)
+		if (steps[i].ok)
+			ok_count++;
+	let state_name = length(steps) && ok_count == length(steps) ? 'applied' : (ok_count ? 'partial' : 'failed');
 	let id = action_id(normalized, verb);
 	let action = {
-		id: id, verb: verb, target: normalized, ttl: ttl, actor_ip: actor_ip,
-		created_at: now_iso(),
+		action_id: id, verb: verb, target: normalized, ttl: ttl, actor: ACTOR,
+		applied_at: now_iso(),
 		expires_at: ttl ? now_iso(ttl) : null,
+		state: state_name,
 		steps: steps,
 		undo: verb == 'block' ? { verb: 'unblock', target: normalized } : null
 	};
@@ -412,7 +559,7 @@ function do_action(verb, params, actor_ip) {
 	if (length(ids) > MAX_ACTIONS) {
 		let ordered = [];
 		for (let i = 0; i < length(ids); i++)
-			push(ordered, [state.actions[ids[i]].created_at, ids[i]]);
+			push(ordered, [state.actions[ids[i]].applied_at, ids[i]]);
 		ordered = sort(ordered, function(a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; });
 		let kept = {};
 		for (let i = length(ordered) - MAX_ACTIONS; i < length(ordered); i++)
@@ -420,8 +567,14 @@ function do_action(verb, params, actor_ip) {
 		state.actions = kept;
 	}
 	save_state(state);
-	audit({ action_id: id, verb: verb, target: normalized, ttl: ttl, actor_ip: actor_ip, steps: steps });
-	return [200, { ok: success, action: action }];
+	audit({
+		timestamp: now_iso(),
+		action_id: id, verb: verb, target: normalized, ttl: ttl,
+		actor: ACTOR, actor_ip: safe_ip(actor_ip), reason: reason_text,
+		steps: steps
+	});
+	// The flock is released when the process exits after respond().
+	return [200, { ok: true, action_id: id, verb: verb, target: normalized, ttl: ttl, actor: ACTOR, applied_at: action.applied_at, expires_at: action.expires_at, state: state_name, steps: steps, undo: action.undo }];
 }
 
 // -- request ---------------------------------------------------------------
@@ -451,15 +604,18 @@ if (method == 'POST') {
 		respond(400, { ok: false, error: 'JSON body must be an object' });
 }
 
-if (method == 'GET' && path == '/actions/capabilities')
-	respond(200, { ok: true, capabilities: capabilities() });
+if (method == 'GET' && path == '/actions/capabilities') {
+	fs.mkdir(RUN_DIR, 0o700);
+	let caps = capabilities();
+	respond(200, { ok: true, capabilities: caps.supported, details: caps.details });
+}
 
 if (substr(path, 0, 9) == '/actions/') {
 	let rest = substr(path, 9);
 	if (method == 'GET') {
 		let action = load_state().actions[rest];
 		if (action)
-			respond(200, { ok: true, action: action });
+			respond(200, { ok: true, action_id: action.action_id, verb: action.verb, target: action.target, ttl: action.ttl, actor: action.actor, applied_at: action.applied_at, expires_at: action.expires_at, state: action.state, steps: action.steps, undo: action.undo });
 		respond(404, { ok: false, error: 'unknown action' });
 	}
 	if (method == 'POST') {

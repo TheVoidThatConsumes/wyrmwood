@@ -1,0 +1,210 @@
+#!/usr/bin/ucode
+// wyrm-router-verify: verify the HMAC-chained router audit log.
+//
+// Mirrors the Wyrmwood enforcer's verify_audit_chain: every record carries
+// prev/hash over a canonical body; the first record's prev is the tail hash
+// of audit.jsonl.1 when that rotated file exists (the chain crosses the
+// rotation boundary), otherwise the empty root.
+//
+// Usage: wyrm-router-verify
+// Env overrides (used by the test harness):
+//   WYRM_ROUTER_KEY_FILE   default /etc/wyrm-router/audit.key
+//   WYRM_ROUTER_STATE_DIR  default /var/wyrm-router
+// Exits 0 when the chain is intact, 1 otherwise.
+'use strict';
+
+let fs = require('fs');
+let digest = require('digest');
+
+const KEY_FILE = getenv('WYRM_ROUTER_KEY_FILE') ? getenv('WYRM_ROUTER_KEY_FILE') : '/etc/wyrm-router/audit.key';
+const STATE_DIR = getenv('WYRM_ROUTER_STATE_DIR') ? getenv('WYRM_ROUTER_STATE_DIR') : '/var/wyrm-router';
+const AUDIT_FILE = STATE_DIR + '/audit.jsonl';
+
+function read_file(path) {
+	try {
+		return fs.readfile(path);
+	} catch (e) {
+		return null;
+	}
+}
+
+function trim(value) {
+	return replace(replace(value, /^\s+/, ''), /\s+$/, '');
+}
+
+function json_escape(value) {
+	let out = '';
+	for (let i = 0; i < length(value); i++) {
+		let ch = substr(value, i, 1);
+		let code = ord(ch);
+		if (ch == '"') out += '\\"';
+		else if (ch == '\\') out += '\\\\';
+		else if (code == 10) out += '\\n';
+		else if (code == 13) out += '\\r';
+		else if (code == 9) out += '\\t';
+		else if (code < 32) out += '\\u' + sprintf('%04x', code);
+		else out += ch;
+	}
+	return out;
+}
+
+function steps_body(steps) {
+	let parts = [];
+	for (let i = 0; i < length(steps); i++) {
+		let step = steps[i];
+		if (type(step) != 'object')
+			return null;
+		let name = step.step != null ? sprintf('%s', step.step) : '';
+		let detail = step.detail != null ? sprintf('%s', step.detail) : '';
+		let ok = step.ok == true ? 'true' : 'false';
+		push(parts, sprintf('{"step":"%s","ok":%s,"detail":"%s"}',
+			json_escape(name), ok, json_escape(detail)));
+	}
+	return '[' + join(',', parts) + ']';
+}
+
+function canonical_body(row) {
+	let steps = steps_body(row.steps);
+	if (steps == null)
+		return null;
+	return sprintf('{"timestamp":"%s","action_id":"%s","verb":"%s","target":"%s","ttl":%d,"actor":"%s","actor_ip":"%s","reason":"%s","steps":%s}',
+		json_escape(row.timestamp != null ? sprintf('%s', row.timestamp) : ''),
+		json_escape(row.action_id != null ? sprintf('%s', row.action_id) : ''),
+		json_escape(row.verb != null ? sprintf('%s', row.verb) : ''),
+		json_escape(row.target != null ? sprintf('%s', row.target) : ''),
+		int(row.ttl),
+		json_escape(row.actor != null ? sprintf('%s', row.actor) : ''),
+		json_escape(row.actor_ip != null ? sprintf('%s', row.actor_ip) : ''),
+		json_escape(row.reason != null ? sprintf('%s', row.reason) : ''),
+		steps);
+}
+
+function unhex(hex) {
+	let out = '';
+	for (let i = 0; i + 1 < length(hex); i += 2) {
+		let hi = index('0123456789abcdef', lc(substr(hex, i, 1)));
+		let lo = index('0123456789abcdef', lc(substr(hex, i + 1, 1)));
+		if (hi < 0 || lo < 0)
+			return null;
+		out += chr(hi * 16 + lo);
+	}
+	return out;
+}
+
+// RFC 2104 HMAC-SHA256 over the plain digest.sha256 primitive; must match
+// the construction used by the agent CGI exactly.
+function hmac_sha256(data, key) {
+	let ipad = '';
+	let opad = '';
+	for (let i = 0; i < 64; i++) {
+		let k = i < length(key) ? ord(substr(key, i, 1)) : 0;
+		ipad += chr(k ^ 0x36);
+		opad += chr(k ^ 0x5c);
+	}
+	return digest.sha256(opad + unhex(digest.sha256(ipad + data)));
+}
+
+function verify_file(path, key, initial_previous, allow_boundary, result) {
+	let raw = read_file(path);
+	if (!raw)
+		return initial_previous;
+	let previous = initial_previous;
+	let first_chained = true;
+	let lines = split(raw, '\n');
+	for (let lineno = 1; lineno <= length(lines); lineno++) {
+		let line = lines[lineno - 1];
+		if (!trim(line))
+			continue;
+		let row = null;
+		try {
+			row = json(line);
+		} catch (e) {
+			result.ok = false;
+			result.error = 'invalid JSON at ' + path + ' line ' + lineno;
+			return previous;
+		}
+		if (type(row) != 'object') {
+			result.ok = false;
+			result.error = 'record is not an object at ' + path + ' line ' + lineno;
+			return previous;
+		}
+		let stored = row.hash;
+		let row_prev = row.prev;
+		row.hash = null;
+		row.prev = null;
+		row.alg = null;
+		if (stored == null) {
+			// Legacy unchained row: tolerated only at the start of a chain.
+			if (result.checked) {
+				result.ok = false;
+				result.error = 'unchained record after chain at ' + path + ' line ' + lineno;
+				return previous;
+			}
+			result.legacy += 1;
+			continue;
+		}
+		let body = canonical_body(row);
+		if (body == null) {
+			result.ok = false;
+			result.error = 'malformed steps at ' + path + ' line ' + lineno;
+			return previous;
+		}
+		let digest_value = hmac_sha256(previous + body, key);
+		if (row_prev != previous && first_chained && allow_boundary) {
+			// The record links to a predecessor file that no longer exists
+			// (double rotation or a RAM wipe): accept the boundary, keep
+			// the chain from here on, and report it.
+			result.boundary_unverified = true;
+			digest_value = hmac_sha256(row_prev + body, key);
+		}
+		if (digest_value != stored) {
+			result.ok = false;
+			result.error = 'chain mismatch at ' + path + ' line ' + lineno;
+			return previous;
+		}
+		previous = stored;
+		first_chained = false;
+		result.checked += 1;
+	}
+	return previous;
+}
+
+function main() {
+	let result = { ok: true, checked: 0, legacy: 0, boundary_unverified: false, last_hash: '' };
+	let raw_key = read_file(KEY_FILE);
+	if (!raw_key) {
+		print(sprintf('%J', { ok: false, error: 'missing audit key file ' + KEY_FILE }), '\n');
+		return 1;
+	}
+	let key = replace(raw_key, /\s+/g, '');
+	if (!length(key)) {
+		print(sprintf('%J', { ok: false, error: 'empty audit key file ' + KEY_FILE }), '\n');
+		return 1;
+	}
+	let rotated_tail = '';
+	let rotated_raw = read_file(AUDIT_FILE + '.1');
+	if (rotated_raw) {
+		let rotated = { ok: true, checked: 0, legacy: 0, boundary_unverified: false };
+		rotated_tail = verify_file(AUDIT_FILE + '.1', key, '', true, rotated);
+		if (!rotated.ok) {
+			print(sprintf('%J', { ok: false, error: rotated.error, checked: result.checked + rotated.checked }), '\n');
+			return 1;
+		}
+		result.legacy += rotated.legacy;
+		result.checked += rotated.checked;
+		if (rotated.boundary_unverified)
+			result.boundary_unverified = true;
+	}
+	// The current file's first record must chain onto the rotated file when
+	// one exists; when it is absent the boundary hash cannot be re-verified.
+	let allow_boundary = rotated_raw == null;
+	result.last_hash = verify_file(AUDIT_FILE, key, rotated_tail, allow_boundary, result);
+	if (!result.ok) {
+		print(sprintf('%J', result), '\n');
+		return 1;
+	}
+	print(sprintf('%J', result), '\n');
+	return result.ok ? 0 : 1;
+}
+
+exit(main());
