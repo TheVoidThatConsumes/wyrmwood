@@ -22,4 +22,4 @@ Requires Linux with systemd and a monitor-mode adapter for full capture;
 scan-only base mode works on macOS and Windows. `wyrmtap` is required for
 parsing. The VPN and honeypot add-ons are optional.
 
-Same-LAN, offline-first: no public relay or cloud dependency. Apache-2.0.
+Apache-2.0.
