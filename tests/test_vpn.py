@@ -1128,3 +1128,21 @@ def test_strongswan_probe_skips_an_ike_sa_without_installed_child(monkeypatch):
     count, peers = vpn_mod._strongswan_probe()
     assert count == 1  # established fallback, same as before
     assert peers == []  # but no installed child => no connected identity
+
+
+def test_live_snapshot_keeps_bounded_connected_peers(tmp_path):
+    from wyrm_vpn.vpn import read_vpn_live_state, write_vpn_live_state
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    write_vpn_live_state(
+        cfg,
+        {
+            "state": "up", "live_state": "up", "provider": "strongswan",
+            "sa_count": 1, "connected_peer_count": 2,
+            "connected_peers": ["tablet", "laptop", 7],
+            "checked_at": "2099-01-01T00:00:00Z", "error": None,
+        },
+    )
+    snapshot = read_vpn_live_state(cfg)
+    assert snapshot["connected_peers"] == ["tablet", "laptop", "7"]
+    assert snapshot["connected_peer_count"] == 2

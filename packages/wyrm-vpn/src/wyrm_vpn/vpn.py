@@ -1774,6 +1774,14 @@ def read_vpn_live_state(config: Config) -> dict | None:
         "connected_peer_count", "sa_count", "checked_at", "error",
     )
     result = {field: data.get(field) for field in fields}
+    peers = data.get("connected_peers")
+    if isinstance(peers, list):
+        # Metadata only, bounded like the producer contract.
+        result["connected_peers"] = [
+            "".join(ch for ch in str(peer) if 32 <= ord(ch) < 127)[:64]
+            for peer in peers[:32]
+            if peer
+        ]
     checked = data.get("checked_at")
     age = None
     if isinstance(checked, str):
