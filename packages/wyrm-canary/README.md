@@ -16,6 +16,5 @@ wyrm canary list
 wyrm canary rm <id>
 ```
 
-It runs standalone; it is also included in the Wyrmwood meta-package. The
-listener binds `127.0.0.1` unless `canary.allow_lan=true` and an explicit bind
-address are configured. Requires Python 3.11 or newer. Apache-2.0.
+The listener binds `127.0.0.1` unless `canary.allow_lan=true` and an explicit bind
+address are configured.Installable standalone or included in the Wyrmwood meta-package. Requires Python 3.11 or newer. Apache-2.0.
