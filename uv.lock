@@ -473,7 +473,7 @@ source = { editable = "packages/wyrm-common" }
 
 [[package]]
 name = "wyrm-ids"
-version = "0.4.0"
+version = "0.4.1"
 source = { editable = "packages/wyrm-ids" }
 dependencies = [
     { name = "cryptography" },
@@ -491,7 +491,7 @@ vpn = [
 
 [package.metadata]
 requires-dist = [
-    { name = "cryptography", specifier = ">=49.0.0" },
+    { name = "cryptography", specifier = ">=50.0.0" },
     { name = "wyrm-common", editable = "packages/wyrm-common" },
     { name = "wyrm-pot", marker = "extra == 'pot'", editable = "packages/wyrm-pot" },
     { name = "wyrm-vpn", marker = "extra == 'vpn'", editable = "packages/wyrm-vpn" },
@@ -523,7 +523,7 @@ requires-dist = [{ name = "wyrm-common", editable = "packages/wyrm-common" }]
 
 [[package]]
 name = "wyrm-vpn"
-version = "0.4.1"
+version = "0.4.2"
 source = { editable = "packages/wyrm-vpn" }
 dependencies = [
     { name = "cryptography" },
@@ -533,7 +533,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "cryptography", specifier = ">=49.0.0" },
+    { name = "cryptography", specifier = ">=50.0.0" },
     { name = "qrcode", specifier = ">=7.4" },
     { name = "wyrm-common", editable = "packages/wyrm-common" },
 ]

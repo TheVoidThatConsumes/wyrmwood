@@ -132,3 +132,29 @@ def test_scan_heartbeat_marks_empty_scan_degraded():
     assert event["data"]["status"] == "degraded"
     assert "scan.no_access_points" in event["data"]["reason_codes"]
     assert event["data"]["health"]["scan"]["access_points"] == 0
+
+
+def test_scan_normalizes_case_and_invisible_characters():
+    observations = [
+        _obs("00:11:22:33:44:55", "Corp"),
+        _obs("66:77:88:99:aa:bb", "corp"),
+        _obs("aa:bb:cc:dd:ee:ff", "Corp\u200b"),
+    ]
+    alerts = evaluate(observations, _config())
+    twins = [a for a in alerts if a.type == "EVIL_TWIN"]
+    assert {a.bssid for a in twins} == {"66:77:88:99:aa:bb", "aa:bb:cc:dd:ee:ff"}
+
+
+def test_cloned_bssid_with_a_lookalike_ssid_is_an_evil_twin():
+    observations = [
+        _obs("00:11:22:33:44:55", "Corp"),
+        _obs("00:11:22:33:44:55", "corp"),
+    ]
+    alerts = evaluate(observations, _config())
+    assert [a.type for a in alerts] == ["EVIL_TWIN"]
+
+
+def test_unknown_bssid_without_visible_authorized_ap_needs_rogue_policy():
+    observations = [_obs("66:77:88:99:aa:bb", "Corp")]
+    assert evaluate(observations, _config(rogue=False)) == []
+    assert [a.type for a in evaluate(observations, _config(rogue=True))] == ["ROGUE_AP"]

@@ -61,17 +61,24 @@ def _scan_alert(
     )
 
 
-def evaluate(observations: list[ScanObservation], config) -> list[Alert]:
-    """Classify scan observations against the configured allowlists.
+def evaluate(observations, config) -> list[Alert]:
+    """Rogue/evil-twin checks with the same SSID normalization as the detector.
 
-    No allowlist means no rogue classification: a neighbor scan cannot
-    distinguish an authorized AP from an unauthorized one without a baseline.
+    The OS scan API gives BSSID/SSID/security but not full IEs, so a clone that
+    reuses both the authorized BSSID and SSID is indistinguishable here; the
+    monitor-mode fingerprint path covers that case.
     """
+    from .detector import _normalize_ssid
+
     det = config.detection
     authorized_bssids = {
         value for value in (mac_norm(item) for item in det.rogue_ap_allowlist) if value
     }
-    authorized_ssids = {item for item in det.rogue_ssid_allowlist if item}
+    authorized_ssids = {
+        _normalize_ssid(item): item
+        for item in det.rogue_ssid_allowlist
+        if item
+    }
     if not authorized_ssids:
         return []
 
@@ -79,23 +86,27 @@ def evaluate(observations: list[ScanObservation], config) -> list[Alert]:
     alerts: list[Alert] = []
     seen: set[tuple[str, str, str]] = set()
 
-    # Which authorized BSSIDs were actually seen for each authorized SSID?
     authorized_seen: set[tuple[str, str]] = set()
     for observation in observations:
         bssid = mac_norm(observation.bssid)
-        ssid = (observation.ssid or "").strip()
+        ssid = _normalize_ssid((observation.ssid or "").strip())
         if bssid and ssid and bssid in authorized_bssids and ssid in authorized_ssids:
             authorized_seen.add((bssid, ssid))
 
     for observation in observations:
         bssid = mac_norm(observation.bssid)
-        ssid = (observation.ssid or "").strip()
+        raw_ssid = (observation.ssid or "").strip()
+        ssid = _normalize_ssid(raw_ssid)
         if not bssid or not ssid or ssid not in authorized_ssids:
             continue
-        if bssid in authorized_bssids:
+        if bssid in authorized_bssids and authorized_ssids.get(ssid) == raw_ssid:
             continue
 
-        twin = any(
+        twin = (
+            # Same authorized BSSID, but a lookalike/renamed SSID: a clone
+            # cannot be told apart by BSSID alone in scan mode.
+            bssid in authorized_bssids and authorized_ssids[ssid] != raw_ssid
+        ) or any(
             authorized_bssid != bssid and authorized_ssid == ssid
             for authorized_bssid, authorized_ssid in authorized_seen
         )
@@ -115,7 +126,7 @@ def evaluate(observations: list[ScanObservation], config) -> list[Alert]:
                 alert_type=alert_type,
                 observation=observation,
                 bssid=bssid,
-                ssid=ssid,
+                ssid=raw_ssid,
                 timestamp=timestamp,
             )
         )

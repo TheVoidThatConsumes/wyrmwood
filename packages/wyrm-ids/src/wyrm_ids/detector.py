@@ -31,7 +31,13 @@ def _normalize_ssid(value: str) -> str:
     """
     import unicodedata
 
-    return unicodedata.normalize("NFKC", str(value or "")).strip().casefold()
+    text = unicodedata.normalize("NFKC", str(value or ""))
+    # Drop control and format characters (zero-width spaces, bidi overrides):
+    # they are invisible in a console but change the SSID bytes.
+    text = "".join(
+        ch for ch in text if unicodedata.category(ch) not in {"Cc", "Cf"}
+    )
+    return text.strip().casefold()
 
 
 def _levenshtein(left: str, right: str) -> int:

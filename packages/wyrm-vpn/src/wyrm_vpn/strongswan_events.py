@@ -36,6 +36,11 @@ def _first(regex: re.Pattern[str], line: str) -> str | None:
     return match.group(1) if match else None
 
 
+def _unquoted(line: str) -> str:
+    """Remove quoted spans: identities are attacker-chosen text."""
+    return re.sub(r"'[^']*'|\"[^\"]*\"", " ", line)
+
+
 def _initiator(line: str) -> bool | None:
     lower = line.lower()
     if "initiator" in lower:
@@ -63,7 +68,9 @@ def parse_strongswan_line(
     text = line.strip()
     if not text:
         return None
-    lower = text.lower()
+    # Match structure, not attacker-controlled identity text inside quotes.
+    clean = _unquoted(text)
+    lower = clean.lower()
     # Require a charon component tag. Attacker-controlled identity text in a
     # log line must not be able to manufacture an event without the tag.
     if not re.search(r"\[(?:ike|chd|lib)\]", lower):
@@ -103,8 +110,8 @@ def parse_strongswan_line(
         outcome=event,
         connection=connection,
         remote_gateway=remote_gateway,
-        ike_sa=_first(_IKE_RE, text),
-        child_sa=_first(_CHILD_RE, text),
+        ike_sa=_first(_IKE_RE, clean),
+        child_sa=_first(_CHILD_RE, clean),
         initiator=_initiator(text),
         peer=peer,
         reason=None,

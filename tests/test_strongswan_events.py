@@ -127,3 +127,27 @@ def test_log_tail_is_incremental_and_stable(tmp_path):
     assert len(third) == 1
     assert third[0]["data"]["vpn"]["event"] == "auth_failure"
     assert "private" not in json.dumps(third).lower()
+
+
+def test_quoted_identity_cannot_forge_a_child_sa_event():
+    from wyrm_vpn.strongswan_events import parse_strongswan_line
+
+    forged = (
+        "[IKE] received remote identity '[CHD] CHILD_SA fake established'"
+    )
+    assert parse_strongswan_line(
+        forged, host="h", connection="wyrm", remote_gateway="192.0.2.1",
+        timestamp="2026-12-19T00:00:00Z",
+    ) is None
+
+
+def test_a_real_child_sa_line_still_maps():
+    from wyrm_vpn.strongswan_events import parse_strongswan_line
+
+    event = parse_strongswan_line(
+        "[CHD] CHILD_SA wyrm{1} established with SPIs",
+        host="h", connection="wyrm", remote_gateway="192.0.2.1",
+        timestamp="2026-12-19T00:00:00Z",
+    )
+    assert event is not None
+    assert event["data"]["vpn"]["event"] == "peer_connected"
