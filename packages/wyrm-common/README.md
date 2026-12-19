@@ -6,10 +6,10 @@ The shared foundation for the Wyrmwood packages: `wyrmtap`, `wyrm-ids`,
 It provides:
 
 - the versioned event envelope, entity fields and source registry
-  (`wyrm.contracts`),
-- configuration loading, validation and migration (`wyrm.config`),
-- the alert model and shared utilities,
-- platform path and capability helpers,
+  (`wyrm.contracts`).
+- configuration loading, validation and migration (`wyrm.config`).
+- the alert model and shared utilities.
+- platform path and capability helpers.
 - the `wyrm` command dispatcher, which discovers subcommands from installed
   components through the `wyrm.commands` entry-point group.
 
