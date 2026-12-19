@@ -39,9 +39,11 @@ scripts/build-router-ipk.sh --ssh root@ROUTER --install
 ```
 
 This downloads the matching snapshot SDK, builds `wyrm-router_0.1.0-1_*.ipk`
-into `dist/`, installs it with opkg and prints the bearer token. On a
-machine without the router reachable, `--target <target>/<subtarget>` builds
-without installing.
+(or `wyrm-router-0.1.0-r1.apk` on apk-based snapshots) into `dist/`, installs
+it with the router's package manager (apk or opkg) and prints the bearer
+token. On a machine without the router reachable,
+`--target <target>/<subtarget>` builds without installing. Set
+`WYRM_ROUTER_SSH_OPTS` for extra ssh options (e.g. the router key).
 
 ### Manual (no SDK)
 

@@ -8,6 +8,11 @@ PKG_MAINTAINER:=Wyrm contributors
 
 include $(INCLUDE_DIR)/package.mk
 
+# Script-only package: no compilation step, the default make would look for
+# a Makefile in the build dir.
+define Build/Compile
+endef
+
 define Package/wyrm-router
   SECTION:=net
   CATEGORY:=Network

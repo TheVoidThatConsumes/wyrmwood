@@ -6,9 +6,10 @@
 # usage:
 #   build-router-ipk.sh --ssh root@ROUTER [--install] [--output-dir DIR]
 #   build-router-ipk.sh --target ath79/generic [--output-dir DIR]
-#   build-router-ipk.sh --sdk-url URL.tar.xz [--output-dir DIR]
+#   build-router-ipk.sh --sdk-url URL.tar.xz|URL.tar.zst [--output-dir DIR]
 #
-# The SDK (~300 MB) is downloaded once into DIR/.sdk and cached.
+# The snapshot SDK is downloaded once into DIR/.sdk and cached. The artifact
+# is a .apk on apk-based snapshots, a .ipk otherwise; both are looked for.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -18,6 +19,8 @@ SSH_TARGET=
 TARGET=
 SDK_URL=
 INSTALL=0
+# Extra ssh/scp options, e.g. WYRM_ROUTER_SSH_OPTS="-i ~/.ssh/id_rsa_router".
+SSH_OPTS=${WYRM_ROUTER_SSH_OPTS:-}
 
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -34,10 +37,10 @@ mkdir -p "$OUT_DIR"
 
 if [ -n "$SSH_TARGET" ]; then
 	echo "reading target from $SSH_TARGET"
-	RELEASE=$(ssh "$SSH_TARGET" 'cat /etc/openwrt_release 2>/dev/null' || true)
+	RELEASE=$(ssh $SSH_OPTS "$SSH_TARGET" 'cat /etc/openwrt_release 2>/dev/null' || true)
 	DISTRIB_TARGET=$(printf '%s\n' "$RELEASE" | sed -n 's/^DISTRIB_TARGET='\''\([^'\'']*\)'\''.*/\1/p')
 	DISTRIB_RELEASE=$(printf '%s\n' "$RELEASE" | sed -n 's/^DISTRIB_RELEASE='\''\([^'\'']*\)'\''.*/\1/p')
-	OPENWRT_VERSION=$(ssh "$SSH_TARGET" 'cat /etc/openwrt_version 2>/dev/null' || true)
+	OPENWRT_VERSION=$(ssh $SSH_OPTS "$SSH_TARGET" 'cat /etc/openwrt_version 2>/dev/null' || true)
 	[ -n "$DISTRIB_TARGET" ] || { echo "cannot read DISTRIB_TARGET from $SSH_TARGET" >&2; exit 1; }
 	TARGET=$DISTRIB_TARGET
 	echo "router target: $TARGET ($DISTRIB_RELEASE${OPENWRT_VERSION:+ $OPENWRT_VERSION})"
@@ -60,9 +63,9 @@ if [ -z "$SDK_URL" ]; then
 	[ -n "$SDK_NAME" ] || { echo "no snapshot SDK found for $TARGET" >&2; exit 1; }
 	SDK_URL="$BASE/$SDK_NAME"
 	if [ -n "${OPENWRT_VERSION:-}" ]; then
-		SDK_REV=$(printf '%s\n' "$INDEX" | grep -o 'r[0-9]\+-[a-f0-9]\+' | head -n 1)
+		SDK_REV=$(printf '%s\n' "$INDEX" | grep -o 'r[0-9]\+-[a-f0-9]\+' | head -n 1 || true)
 		if [ -n "$SDK_REV" ] && [ "$SDK_REV" != "$OPENWRT_VERSION" ]; then
-			echo "warning: SDK snapshot ($SDK_REV) differs from the router ($OPENWRT_VERSION); userspace ipk should still install"
+			echo "warning: SDK snapshot ($SDK_REV) differs from the router ($OPENWRT_VERSION); userspace packages should still install"
 		fi
 	fi
 fi
@@ -91,26 +94,49 @@ echo "staging the package"
 rm -rf "$SDK_DIR/package/wyrm-router"
 cp -r "$PKG_DIR" "$SDK_DIR/package/wyrm-router"
 
+# Some snapshot SDKs ship without a .config; a bare make would then open the
+# interactive menuconfig and hang. Generate the default config first, then
+# enable the package so its ipk/apk target is built.
+if [ ! -f "$SDK_DIR/.config" ]; then
+	echo "generating the default SDK config"
+	make -C "$SDK_DIR" defconfig </dev/null >/dev/null 2>&1
+fi
+if ! grep -q '^CONFIG_PACKAGE_wyrm-router=' "$SDK_DIR/.config"; then
+	echo 'CONFIG_PACKAGE_wyrm-router=m' >> "$SDK_DIR/.config"
+fi
+
 echo "building (this can take a while on first run)"
-make -C "$SDK_DIR" -j"$(nproc)" package/wyrm-router/compile V=sc
+make -C "$SDK_DIR" -j"$(nproc)" package/wyrm-router/compile V=sc </dev/null
 
-IPK=$(find "$SDK_DIR/bin" -name 'wyrm-router_*.ipk' | head -n 1)
-[ -n "$IPK" ] || { echo "no ipk produced" >&2; exit 1; }
+ARTIFACT=$(find "$SDK_DIR/bin" \( -name 'wyrm-router_*.ipk' -o -name 'wyrm-router-*.apk' \) | head -n 1)
+[ -n "$ARTIFACT" ] || { echo "no package produced" >&2; exit 1; }
 
-cp "$IPK" "$OUT_DIR/"
-IPK_NAME=$(basename "$IPK")
-echo "built: $OUT_DIR/$IPK_NAME"
-(cd "$OUT_DIR" && sha256sum "$IPK_NAME")
+cp "$ARTIFACT" "$OUT_DIR/"
+ARTIFACT_NAME=$(basename "$ARTIFACT")
+echo "built: $OUT_DIR/$ARTIFACT_NAME"
+(cd "$OUT_DIR" && sha256sum "$ARTIFACT_NAME")
 
 echo "package contents:"
-ar p "$IPK" data.tar.gz | tar -tzf - | grep -v '^\./$'
+case "$ARTIFACT_NAME" in
+	*.ipk) ar p "$ARTIFACT" data.tar.gz | tar -tzf - | grep -v '^\./$' ;;
+	*.apk) tar -tzf "$ARTIFACT" 2>/dev/null | grep -v '^\./$' || true ;;
+esac
 
 if [ -n "$SSH_TARGET" ] && [ "$INSTALL" = 1 ]; then
 	echo "installing on $SSH_TARGET"
-	scp "$OUT_DIR/$IPK_NAME" "$SSH_TARGET:/tmp/$IPK_NAME"
-	ssh "$SSH_TARGET" "opkg install /tmp/$IPK_NAME && rm /tmp/$IPK_NAME"
+	scp -O $SSH_OPTS "$OUT_DIR/$ARTIFACT_NAME" "$SSH_TARGET:/tmp/$ARTIFACT_NAME"
+	HAS_APK=$(ssh $SSH_OPTS "$SSH_TARGET" 'command -v apk || true')
+	HAS_OPKG=$(ssh $SSH_OPTS "$SSH_TARGET" 'command -v opkg || true')
+	if [ -n "$HAS_APK" ]; then
+		ssh $SSH_OPTS "$SSH_TARGET" "apk add --allow-untrusted /tmp/$ARTIFACT_NAME && rm /tmp/$ARTIFACT_NAME"
+	elif [ -n "$HAS_OPKG" ]; then
+		ssh $SSH_OPTS "$SSH_TARGET" "opkg install /tmp/$ARTIFACT_NAME && rm /tmp/$ARTIFACT_NAME"
+	else
+		echo "no package manager on the router; use the manual install from the README" >&2
+		exit 1
+	fi
 	echo "token for Oculi:"
-	ssh "$SSH_TARGET" 'cat /etc/wyrm-router/token'
+	ssh $SSH_OPTS "$SSH_TARGET" 'cat /etc/wyrm-router/token'
 fi
 
 if [ -n "$SSH_TARGET" ] && [ "$INSTALL" != 1 ]; then
