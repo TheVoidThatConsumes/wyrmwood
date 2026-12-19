@@ -6,7 +6,7 @@ ConditionPathExists=/etc/wyrm/config.json
 [Service]
 Type=simple
 User=root
-Group=root
+Group=wyrm
 UMask=0077
 NoNewPrivileges=yes
 PrivateTmp=yes
