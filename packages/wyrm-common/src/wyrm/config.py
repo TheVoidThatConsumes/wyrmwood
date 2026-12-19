@@ -9,6 +9,7 @@ except ImportError:  # pragma: no cover - exercised on Windows CI
     pwd = None
 import re
 import stat
+import tempfile
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
@@ -418,6 +419,10 @@ class ControlConfig:
     bind: str = "127.0.0.1"
     port: int = 6666
     token: str | None = None
+    # Required for a non-loopback bind: the API carries a bearer token and
+    # one-time profile artifacts (PSK / private key).
+    tls_cert: str | None = None
+    tls_key: str | None = None
 
 
 @dataclass
@@ -1482,6 +1487,24 @@ class Config:
             "control.bind must be a loopback or private address",
         )
         check(
+            bool(control.tls_cert) == bool(control.tls_key),
+            "control.tls_cert and control.tls_key must be set together",
+        )
+        for label, value in (
+            ("control.tls_cert", control.tls_cert),
+            ("control.tls_key", control.tls_key),
+        ):
+            check(
+                value is None
+                or (isinstance(value, str) and bool(value) and ".." not in Path(value).parts),
+                f"{label} must be a path without '..'",
+            )
+        if address is not None and not address.is_loopback:
+            check(
+                bool(control.tls_cert) and bool(control.tls_key),
+                "control TLS cert/key are required for a non-loopback bind",
+            )
+        check(
             _is_int(control.port) and 1 <= control.port <= 65535,
             "control.port must be 1..65535",
         )
@@ -1667,33 +1690,37 @@ class Config:
         p = Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)
         existing = p.stat() if p.exists() else None
-        tmp = p.with_name(p.name + ".tmp")
-        # Create the temp file 0600 from the start: the config can carry the
-        # Oculi bearer token and the Elastic API key, so it must never exist
-        # with default umask permissions, not even for a moment (audit W-8).
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        # Unique O_EXCL temp in the target directory: the config can carry the
+        # console bearer token and the Elastic API key, so it must never exist
+        # with default umask permissions, and a fixed name must not be raced.
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=p.name + ".", suffix=".tmp", dir=p.parent
+        )
+        tmp = Path(tmp_name)
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(asdict(self), fh, indent=2, sort_keys=True)
-                fh.write("\n")
-                fh.flush()
-                os.fsync(fh.fileno())
+            mode = stat.S_IMODE(existing.st_mode) if existing is not None else 0o600
+            os.fchmod(fd, mode)
+            if existing is not None and hasattr(os, "geteuid") and os.geteuid() == 0:
+                try:
+                    os.fchown(fd, existing.st_uid, existing.st_gid)
+                except PermissionError:
+                    pass
+            handle = os.fdopen(fd, "w", encoding="utf-8")
+            fd = -1
+            with handle:
+                json.dump(asdict(self), handle, indent=2, sort_keys=True)
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp, p)
         except Exception:
+            if fd >= 0:
+                os.close(fd)
             try:
                 tmp.unlink()
             except OSError:
                 pass
             raise
-        if existing is not None:
-            os.chmod(tmp, stat.S_IMODE(existing.st_mode))
-            if hasattr(os, "geteuid") and os.geteuid() == 0:
-                try:
-                    os.chown(tmp, existing.st_uid, existing.st_gid)
-                except PermissionError:
-                    pass
-        else:
-            os.chmod(tmp, 0o600)
-        os.replace(tmp, p)
         return p
 
     def to_dict(self) -> dict[str, Any]:

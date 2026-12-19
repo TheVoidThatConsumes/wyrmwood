@@ -34,6 +34,7 @@ from wyrm.util import write_private_atomic
 LOG = logging.getLogger("wyrm_ids.fleet")
 MAX_RESPONSE = 1 << 20
 _MAX_CLOCK_SKEW = timedelta(minutes=5)
+_MAX_ENVELOPE_LIFETIME = timedelta(hours=24)
 _LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
 
 
@@ -154,6 +155,10 @@ def verify_envelope(config: Config, envelope: dict) -> dict:
         raise FleetError("fleet envelope expired")
     if expires <= issued:
         raise FleetError("fleet envelope expires_at must follow issued_at")
+    if expires - issued > _MAX_ENVELOPE_LIFETIME:
+        raise FleetError(
+            "fleet envelope lifetime exceeds 24 hours; issue shorter envelopes"
+        )
     message = _canonical(
         {
             "sensor_id": envelope["sensor_id"],

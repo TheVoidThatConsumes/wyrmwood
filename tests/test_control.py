@@ -263,3 +263,43 @@ def test_action_route_maps_lockout_and_unavailable(tmp_path, monkeypatch):
         assert "enforcer unavailable" in json.loads(body)["error"]
     finally:
         server.stop()
+
+
+def test_control_serves_tls_when_configured(tmp_path, monkeypatch):
+    import ssl
+    import subprocess
+    import urllib.request
+
+    cert = tmp_path / "control.crt"
+    key = tmp_path / "control.key"
+    subprocess.run(
+        [
+            "openssl", "req", "-x509", "-newkey", "ed25519", "-nodes",
+            "-keyout", str(key), "-out", str(cert), "-days", "1",
+            "-subj", "/CN=127.0.0.1",
+            "-addext", "subjectAltName=IP:127.0.0.1",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.control.enabled = True
+    cfg.control.bind = "127.0.0.1"
+    cfg.control.token = "t" * 32
+    cfg.control.tls_cert = str(cert)
+    cfg.control.tls_key = str(key)
+    cfg.validate()
+    server = control.ControlServer(cfg, port=0)
+    base = server.start()
+    try:
+        assert base.startswith("https://")
+        request = urllib.request.Request(
+            base + "/version", headers={"Authorization": "Bearer " + "t" * 32}
+        )
+        with urllib.request.urlopen(
+            request, timeout=5, context=ssl._create_unverified_context()
+        ) as response:
+            assert response.status == 200
+            assert json.loads(response.read())["version"]
+    finally:
+        server.stop()

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import stat
 from pathlib import Path
 
@@ -37,6 +38,7 @@ def _enforcer(tmp_path, monkeypatch, *, calls=None, network=None, hostapd=None):
         hostapd=lambda iface, command: calls.append((iface, command)) or _Proc(),
         network=network if network is not None else {"ips": {"192.168.1.1"}, "macs": set()},
         clock=lambda: 1000.0,
+        audit_key_path=tmp_path / "audit.key",
     )
 
 
@@ -81,9 +83,9 @@ def test_block_is_applied_recorded_and_audited(tmp_path, monkeypatch):
     assert enforcer.status(action.action_id)["target"] == "192.0.2.9"
     assert stat.S_IMODE(enforcer.actions_path.stat().st_mode) == 0o600
     assert stat.S_IMODE(enforcer.audit_path.stat().st_mode) == 0o600
-    from wyrm_ids.respond import verify_audit_chain
-
-    assert verify_audit_chain(enforcer.audit_path)["ok"] is True
+    assert mod.verify_audit_chain(
+        enforcer.audit_path, enforcer._audit_key_path
+    )["ok"] is True
 
 
 def test_lockout_targets_and_actor_are_refused(tmp_path, monkeypatch):
@@ -123,3 +125,16 @@ def test_handle_capabilities_and_unknown_verbs(tmp_path, monkeypatch):
     assert handle(enforcer, {"verb": "capabilities"})["ok"] is True
     assert handle(enforcer, {"verb": "nope"})["ok"] is False
     assert handle(enforcer, {"verb": "status", "params": {"id": "missing"}})["ok"] is False
+
+
+def test_audit_hmac_detects_tampering_and_rejects_late_legacy_rows(tmp_path, monkeypatch):
+    calls = []
+    enforcer = _enforcer(tmp_path, monkeypatch, calls=calls)
+    enforcer.apply("block", {"target": "192.0.2.9"}, "a")
+    assert mod.verify_audit_chain(enforcer.audit_path, enforcer._audit_key_path)["ok"] is True
+    rows = enforcer.audit_path.read_text().splitlines()
+    tampered = json.loads(rows[0])
+    tampered["target"] = "192.0.2.99"
+    rows[0] = json.dumps(tampered, sort_keys=True, separators=(",", ":"))
+    enforcer.audit_path.write_text("\n".join(rows) + "\n")
+    assert mod.verify_audit_chain(enforcer.audit_path, enforcer._audit_key_path)["ok"] is False

@@ -203,3 +203,14 @@ def test_secret_file_refuses_a_symlink(tmp_path):
     link.symlink_to(victim)
     with pytest.raises(FleetError, match="symlink"):
         fleet._read_secret_file(str(link), "fleet.token_file")
+
+
+def test_overlong_envelope_lifetime_is_rejected(tmp_path):
+    private, public_key = _key()
+    cfg = _config(tmp_path, public_key)
+    issued = datetime.now(timezone.utc)
+    envelope = _envelope(
+        cfg, private, issued=issued, expires=issued + timedelta(days=2)
+    )
+    with pytest.raises(FleetError, match="lifetime exceeds"):
+        fleet.verify_envelope(cfg, envelope)

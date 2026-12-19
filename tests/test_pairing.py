@@ -64,6 +64,9 @@ def test_free_loopback_port_prefers_6666(monkeypatch):
         def getsockname(self):
             return ("127.0.0.1", 6666)
 
+        def close(self):
+            pass
+
     monkeypatch.setattr(pairing.socket, "socket", FakeSocket)
     assert pairing._free_loopback_port() == 6666
     assert seen == [("127.0.0.1", 6666)]

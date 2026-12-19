@@ -346,3 +346,16 @@ def test_packaged_example_config_loads_at_the_current_schema():
     root = Path(__file__).resolve().parents[1]
     cfg = Config.load(root / "packaging" / "config.example.json")
     assert cfg.schema_version == CONFIG_SCHEMA_VERSION
+
+
+def test_non_loopback_control_requires_tls():
+    import pytest
+
+    cfg = Config()
+    cfg.control.bind = "192.168.1.50"
+    cfg.control.token = "t" * 32
+    with pytest.raises(ValueError, match="TLS cert/key"):
+        cfg.validate()
+    cfg.control.tls_cert = "/etc/wyrm/control.crt"
+    cfg.control.tls_key = "/etc/wyrm/control.key"
+    cfg.validate()

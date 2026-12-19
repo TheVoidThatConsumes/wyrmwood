@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hmac
 import ipaddress
+import ssl
 import json
 import logging
 import re
@@ -502,7 +503,8 @@ class ControlServer:
         if self._httpd is None:
             return None
         host, port = self._httpd.server_address[:2]
-        return f"http://{host}:{port}/api/v1"
+        scheme = "https" if self.config.control.tls_cert else "http"
+        return f"{scheme}://{host}:{port}/api/v1"
 
     def start(self) -> str:
         token = self.config.control.token
@@ -515,6 +517,12 @@ class ControlServer:
             ),
             _ControlHandler,
         )
+        if self.config.control.tls_cert and self.config.control.tls_key:
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(
+                self.config.control.tls_cert, self.config.control.tls_key
+            )
+            httpd.socket = context.wrap_socket(httpd.socket, server_side=True)
         httpd.config = self.config  # type: ignore[attr-defined]
         httpd.store = ProfileStore(  # type: ignore[attr-defined]
             Path(self.config.state_dir) / "vpn-profiles"

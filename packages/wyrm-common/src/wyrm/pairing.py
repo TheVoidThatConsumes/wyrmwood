@@ -114,15 +114,23 @@ def discover_oculi_config(explicit: str | None = None) -> Path:
     )
 
 
-def _free_loopback_port(preferred: int = 6666) -> int:
+def _reserve_loopback_port(preferred: int = 6666):
+    """Bind and keep the port so no local process can steal it mid-write."""
     for port in (preferred, 0):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-            try:
-                sock.bind(("127.0.0.1", port))
-            except OSError:
-                continue
-            return int(sock.getsockname()[1])
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            sock.bind(("127.0.0.1", port))
+        except OSError:
+            sock.close()
+            continue
+        return sock, int(sock.getsockname()[1])
     raise PairingError("no loopback port available")
+
+
+def _free_loopback_port(preferred: int = 6666) -> int:
+    sock, port = _reserve_loopback_port(preferred)
+    sock.close()
+    return port
 
 
 def _default_token_file(oculi_config: Path, explicit: str | None) -> Path:
@@ -200,7 +208,7 @@ def pair_oculi(
         wyrm = {}
     # Do not impose a prototype port. Pick a free loopback port now and
     # persist it in both configs; the port is stable across restarts.
-    port = _free_loopback_port()
+    reservation, port = _reserve_loopback_port()
     wyrm["base_url"] = f"http://127.0.0.1:{port}/api/v1"
     wyrm["enabled"] = True
     wyrm["token_file"] = str(token_file)
@@ -223,6 +231,7 @@ def pair_oculi(
     if ingest and not config.outputs.oculi_url:
         config.outputs.oculi_url = ingest
     config.save(config_path)
+    reservation.close()
 
     return {
         "control_enabled": True,

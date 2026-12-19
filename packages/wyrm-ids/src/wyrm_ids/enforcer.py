@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import hashlib
+import hmac
 import ipaddress
 import json
 import os
@@ -36,6 +37,7 @@ from wyrm.config import Config
 from wyrm.util import write_private_atomic
 
 SOCKET_PATH = Path(os.environ.get("WYRM_ENFORCER_SOCKET", "/run/wyrm-enforcer/enforcer.sock"))
+AUDIT_KEY_PATH = Path("/etc/wyrm/enforcer-audit.key")
 TABLE = "wyrm_enforcer"
 MAC_RE = re.compile(r"^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$")
 IFACE_RE = re.compile(r"^[A-Za-z0-9_=+.-]{1,15}$")
@@ -169,6 +171,7 @@ class Enforcer:
         hostapd=None,
         network=None,
         clock=time.time,
+        audit_key_path: str | Path | None = None,
     ) -> None:
         self.config = config
         self.state_dir = Path(config.state_dir)
@@ -180,6 +183,9 @@ class Enforcer:
         )
         self._network = network or self._network_info
         self._clock = clock
+        self._audit_key_path = (
+            Path(audit_key_path) if audit_key_path is not None else AUDIT_KEY_PATH
+        )
         self._lock = threading.Lock()
 
     # -- state ---------------------------------------------------------
@@ -199,6 +205,24 @@ class Enforcer:
             (json.dumps(data, indent=2, sort_keys=True) + "\n").encode("utf-8"),
         )
 
+    def _audit_key(self) -> bytes:
+        try:
+            fd = os.open(
+                self._audit_key_path,
+                os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0),
+            )
+        except FileNotFoundError:
+            key = os.urandom(32)
+            write_private_atomic(self._audit_key_path, key)
+            return key
+        try:
+            key = os.read(fd, 64)
+        finally:
+            os.close(fd)
+        if len(key) != 32:
+            raise EnforcerError("invalid audit HMAC key")
+        return key
+
     def _audit(self, entry: dict) -> None:
         payload = {"timestamp": _iso(self._clock()), **entry}
         fd = os.open(
@@ -216,8 +240,10 @@ class Enforcer:
                 if line.strip():
                     previous = str(json.loads(line).get("hash") or "")
             body = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-            digest = hashlib.sha256((previous + body).encode()).hexdigest()
-            record = {**payload, "prev": previous, "hash": digest}
+            digest = hmac.new(
+                self._audit_key(), (previous + body).encode(), hashlib.sha256
+            ).hexdigest()
+            record = {**payload, "prev": previous, "hash": digest, "alg": "hmac-sha256"}
             os.write(fd, (json.dumps(record, sort_keys=True) + "\n").encode())
             os.fsync(fd)
         finally:
@@ -403,6 +429,47 @@ class Enforcer:
 
     def status(self, action_id: str) -> dict | None:
         return self._load()["actions"].get(action_id)
+
+
+def verify_audit_chain(path: str | Path, key_path: str | Path) -> dict:
+    """Verify the HMAC-chained enforcer audit; legacy rows only at the start."""
+    key = Path(key_path).read_bytes()
+    if len(key) != 32:
+        return {"ok": False, "error": "invalid audit HMAC key", "checked": 0}
+    previous = ""
+    checked = 0
+    legacy = 0
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        return {"ok": False, "error": str(exc), "checked": 0}
+    for lineno, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            return {"ok": False, "error": "invalid JSON", "checked": checked,
+                    "broken_at": lineno}
+        stored = row.pop("hash", None)
+        row_prev = row.pop("prev", None)
+        row.pop("alg", None)
+        if stored is None:
+            if checked:
+                return {"ok": False, "error": "unchained row after chain",
+                        "checked": checked, "broken_at": lineno}
+            legacy += 1
+            continue
+        body = json.dumps(row, sort_keys=True, separators=(",", ":"))
+        digest = hmac.new(
+            key, (previous + body).encode(), hashlib.sha256
+        ).hexdigest()
+        if row_prev != previous or digest != stored:
+            return {"ok": False, "error": "chain mismatch", "checked": checked,
+                    "broken_at": lineno}
+        previous = stored
+        checked += 1
+    return {"ok": True, "checked": checked, "legacy": legacy, "last_hash": previous}
 
 
 def _which(name: str) -> str | None:

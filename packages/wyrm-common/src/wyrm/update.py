@@ -211,7 +211,24 @@ def verify(release: Release, pubkey: Path) -> None:
         raise UpdateError("release tarball checksum does not match SHA256SUMS")
     mldsa_sig = release.directory / "SHA256SUMS.mldsa.sig"
     mldsa_pub = DEFAULT_MLDSA_PUBKEY
-    if mldsa_sig.is_file() and mldsa_pub.is_file():
+
+    def _present(path: Path) -> bool:
+        try:
+            return path.is_file()
+        except OSError:
+            return False
+
+    mldsa_pub_ok = _present(mldsa_pub)
+    mldsa_sig_ok = _present(mldsa_sig)
+    if mldsa_pub_ok and not mldsa_sig_ok:
+        raise UpdateError(
+            "the ML-DSA key is pinned but this release has no ML-DSA signature"
+        )
+    if mldsa_sig_ok and not mldsa_pub_ok:
+        raise UpdateError(
+            "this release has an ML-DSA signature but no pinned ML-DSA key"
+        )
+    if mldsa_sig_ok and mldsa_pub_ok:
         proc = subprocess.run(
             [
                 "openssl", "pkeyutl", "-verify", "-rawin", "-pubin",
@@ -236,6 +253,7 @@ def installed_mismatches() -> list[str]:
         "wyrm-vpn",
         "wyrm-pot",
         "wyrm-canary",
+        "wyrm-uplink",
         "wyrmwood",
     ):
         try:
@@ -245,6 +263,10 @@ def installed_mismatches() -> list[str]:
             continue
         if found != __version__:
             problems.append(f"{name}={found}")
+    try:
+        version("wyrmtap")
+    except PackageNotFoundError:
+        problems.append("wyrmtap missing")
     return problems
 
 
