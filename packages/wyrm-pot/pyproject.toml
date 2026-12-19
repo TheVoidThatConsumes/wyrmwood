@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "wyrm-pot"
 version = "0.4.0"
-description = "Passive honeypot listeners with early warning system."
+description = "Passive honeypot listeners with EWS."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
