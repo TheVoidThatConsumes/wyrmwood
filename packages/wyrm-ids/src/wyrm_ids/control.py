@@ -260,6 +260,22 @@ class _ControlHandler(BaseHTTPRequestHandler):
             )
             return
         if result.get("ok"):
+            if isinstance(result.get("capabilities"), dict):
+                details = result["capabilities"]
+                supported = [
+                    name
+                    for name, entry in details.items()
+                    if isinstance(entry, dict) and entry.get("supported")
+                ]
+                self._json(
+                    200,
+                    {"ok": True, "capabilities": supported, "details": details},
+                )
+                return
+            action = result.get("action")
+            if isinstance(action, dict):
+                self._json(200, {"ok": True, **action})
+                return
             self._json(200, result)
             return
         error = str(result.get("error") or "enforcer error")

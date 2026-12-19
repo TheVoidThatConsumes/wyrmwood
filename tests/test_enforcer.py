@@ -75,10 +75,10 @@ def test_block_is_applied_recorded_and_audited(tmp_path, monkeypatch):
         "oculi-control", "192.168.1.50",
     )
     assert action.steps[0]["ok"] is True
-    assert action.steps[0]["name"] == "nft-block"
+    assert action.steps[0]["step"] == "nft-block"
     assert any("192.0.2.9 timeout 600s" in script for script in calls)
     assert action.undo == {"verb": "unblock", "target": "192.0.2.9"}
-    assert enforcer.status(action.id)["target"] == "192.0.2.9"
+    assert enforcer.status(action.action_id)["target"] == "192.0.2.9"
     assert stat.S_IMODE(enforcer.actions_path.stat().st_mode) == 0o600
     assert stat.S_IMODE(enforcer.audit_path.stat().st_mode) == 0o600
     from wyrm_ids.respond import verify_audit_chain
@@ -106,7 +106,7 @@ def test_deauth_reports_each_interface(tmp_path, monkeypatch):
     calls = []
     enforcer = _enforcer(tmp_path, monkeypatch, calls=calls, hostapd=True)
     action = enforcer.apply("deauth", {"mac": "aa:bb:cc:dd:ee:ff"}, "a")
-    assert action.steps[0]["name"] == "hostapd-wlan0"
+    assert action.steps[0]["step"] == "hostapd-wlan0"
     assert ("wlan0", ["deauthenticate", "aa:bb:cc:dd:ee:ff"]) in calls
 
 

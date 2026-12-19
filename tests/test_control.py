@@ -202,22 +202,39 @@ def test_action_routes_proxy_to_the_enforcer(tmp_path, monkeypatch):
     def fake(request):
         seen.update(request)
         if request["verb"] == "capabilities":
-            return {"ok": True, "capabilities": {"block": {"supported": True}}}
-        return {"ok": True, "action": {"id": "abc", "verb": request["verb"]}}
+            return {
+                "ok": True,
+                "capabilities": {
+                    "block": {"supported": True},
+                    "quarantine": {"supported": False},
+                },
+            }
+        return {
+            "ok": True,
+            "action": {
+                "action_id": "abc", "verb": request["verb"], "target": "192.0.2.9",
+                "state": "applied", "steps": [{"step": "nft-block", "ok": True}],
+            },
+        }
 
     monkeypatch.setattr("wyrm_ids.control.enforcer.request", fake)
     try:
         status, _, body = _request(base, "GET", "/actions/capabilities", "t" * 32)
         assert status == 200
-        assert json.loads(body)["capabilities"]["block"]["supported"] is True
+        payload = json.loads(body)
+        assert "block" in payload["capabilities"]
+        assert "quarantine" not in payload["capabilities"]
+        assert payload["details"]["block"]["supported"] is True
         assert seen["actor"] == "oculi-control"
         assert seen["actor_ip"] == "127.0.0.1"
 
-        status, _, _ = _request(
+        status, _, body = _request(
             base, "POST", "/actions/block", "t" * 32,
             {"target": "192.0.2.9", "ttl": 600},
         )
         assert status == 200
+        assert json.loads(body)["action_id"] == "abc"
+        assert json.loads(body)["state"] == "applied"
         assert seen["verb"] == "block"
         assert seen["params"]["target"] == "192.0.2.9"
 

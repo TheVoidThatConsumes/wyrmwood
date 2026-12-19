@@ -51,20 +51,21 @@ class EnforcerError(ValueError):
 
 @dataclass
 class Step:
-    name: str
+    step: str
     ok: bool
     detail: str = ""
 
 
 @dataclass
 class Action:
-    id: str
+    action_id: str
     verb: str
     target: str
     ttl: int
     actor: str
-    created_at: str
+    applied_at: str
     expires_at: str | None
+    state: str
     steps: list[dict] = field(default_factory=list)
     undo: dict | None = None
 
@@ -304,7 +305,7 @@ class Enforcer:
         target = str(params.get("target") or params.get("mac") or "")
         kind, normalized = classify_target(target)
         self._refuse_lockout(kind, normalized, actor_ip)
-        ttl = _ttl(params.get("ttl", 3600)) if verb in {"block", "quarantine"} else 0
+        ttl = _ttl(params.get("ttl", params.get("ttl_s", 3600))) if verb in {"block", "quarantine"} else 0
         reason = str(params.get("reason") or "")[:200]
         with self._lock:
             data = self._load()
@@ -312,13 +313,14 @@ class Enforcer:
                 raise EnforcerError("action rate limit reached")
             data["recent"].append(self._clock())
             action = Action(
-                id=secrets.token_hex(8),
+                action_id=secrets.token_hex(8),
                 verb=verb,
                 target=normalized,
                 ttl=ttl,
                 actor=actor[:64],
-                created_at=_iso(self._clock()),
+                applied_at=_iso(self._clock()),
                 expires_at=_iso(self._clock() + ttl) if ttl else None,
+                state="failed",
             )
             steps: list[Step] = []
             if verb in {"block", "unblock"}:
@@ -328,17 +330,22 @@ class Enforcer:
             action.steps = [asdict(step) for step in steps]
             if verb == "block":
                 action.undo = {"verb": "unblock", "target": normalized}
-            data["actions"][action.id] = asdict(action)
+            ok_steps = [step for step in steps if step.ok]
+            action.state = (
+                "applied" if steps and len(ok_steps) == len(steps)
+                else "partial" if ok_steps else "failed"
+            )
+            data["actions"][action.action_id] = asdict(action)
             if len(data["actions"]) > MAX_ACTIONS:
                 for old in sorted(
                     data["actions"],
-                    key=lambda key: data["actions"][key].get("created_at", ""),
+                    key=lambda key: data["actions"][key].get("applied_at", ""),
                 )[: len(data["actions"]) - MAX_ACTIONS]:
                     data["actions"].pop(old, None)
             self._save(data)
             self._audit(
                 {
-                    "action_id": action.id,
+                    "action_id": action.action_id,
                     "verb": verb,
                     "target": normalized,
                     "ttl": ttl,
