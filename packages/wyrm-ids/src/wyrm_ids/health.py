@@ -483,7 +483,17 @@ def _derive_subsystems(health: dict) -> tuple[dict, list[str]]:
         mark("network", "degraded", "network.endpoint_unverified")
     if network.get("firewall_matches_lan") is False:
         mark("network", "degraded", "network.firewall_mismatch")
-    if endpoint_relevant and (network.get("mdns") or {}).get("resolves_on_host") is False:
+    mdns_state = network.get("mdns") or {}
+    explicit_name = bool(network.get("endpoint_name")) and (
+        network.get("endpoint_name") != "auto"
+    )
+    # The built-in responder is enough for mDNS clients; host-side resolution
+    # is only required when the operator pinned an explicit name.
+    if (
+        endpoint_relevant
+        and mdns_state.get("resolves_on_host") is False
+        and (explicit_name or not mdns_state.get("builtin_active"))
+    ):
         mark("network", "unknown", "network.mdns_unresolved")
 
     if vpn.get("enabled"):

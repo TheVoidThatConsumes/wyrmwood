@@ -794,14 +794,23 @@ def _check_vpn_network(config: Config) -> list[Check]:
                 checks.append(
                     Check("vpn endpoint", "PASS", detail + " (host resolves)")
                 )
+            elif mdns.get("builtin_active"):
+                checks.append(
+                    Check(
+                        "vpn endpoint",
+                        "PASS",
+                        detail
+                        + " advertised; the host has no .local resolver, but "
+                        "mDNS clients resolve it directly",
+                    )
+                )
             else:
                 checks.append(
                     Check(
                         "vpn endpoint",
                         "WARN",
                         detail
-                        + " advertised; host resolver does not resolve .local "
-                        "(client may still resolve it)",
+                        + " advertised; host resolver does not resolve .local",
                         "ensure libnss-mdns is installed for host-side resolution",
                     )
                 )

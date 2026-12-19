@@ -587,3 +587,37 @@ def test_health_marks_a_rejected_ingest_token():
     )
     assert "outbox.auth" in codes
     assert subsystems["sink"]["state"] == "critical"
+
+
+def test_builtin_mdns_without_host_resolver_is_not_degraded():
+    from wyrm_ids.health import _derive_subsystems
+
+    _, codes = _derive_subsystems(
+        {
+            "vpn": {"enabled": True},
+            "network": {
+                "endpoint_state": "advertised",
+                "mdns": {
+                    "builtin_active": True,
+                    "resolves_on_host": False,
+                },
+            },
+        }
+    )
+    assert "network.mdns_unresolved" not in codes
+
+
+def test_explicit_unresolvable_name_is_still_flagged():
+    from wyrm_ids.health import _derive_subsystems
+
+    _, codes = _derive_subsystems(
+        {
+            "vpn": {"enabled": True},
+            "network": {
+                "endpoint_name": "fixed.local",
+                "endpoint_state": "explicit_unverified",
+                "mdns": {"builtin_active": True, "resolves_on_host": False},
+            },
+        }
+    )
+    assert "network.mdns_unresolved" in codes
