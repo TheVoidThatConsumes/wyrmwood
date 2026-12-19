@@ -1088,3 +1088,43 @@ def test_vpn_recover_prepares_a_valid_psk_config(tmp_path):
     assert recovered.vpn.provider == "strongswan"
     assert recovered.vpn.strongswan.per_device_psk is True
     assert Config.load(path).vpn.strongswan.per_device_psk is True
+
+
+def test_strongswan_probe_reports_remote_identity(monkeypatch):
+    from wyrm_vpn import vpn as vpn_mod
+
+    text = (
+        "wyrm: #2, reqid 1, ESTABLISHED, IKEv2, abc\n"
+        "  local  '192.168.1.215' @ 192.168.1.215[500]\n"
+        "  remote 'tablet' @ 192.168.1.216[500]\n"
+        "  wyrm: #1, reqid 2, INSTALLED, TUNNEL\n"
+    )
+    monkeypatch.setattr(
+        vpn_mod.shutil, "which",
+        lambda name: "/usr/sbin/swanctl" if name == "swanctl" else None,
+    )
+    monkeypatch.setattr(
+        vpn_mod, "_run", lambda command: type("P", (), {"stdout": text})()
+    )
+    count, peers = vpn_mod._strongswan_probe()
+    assert count == 1
+    assert peers == ["tablet"]
+
+
+def test_strongswan_probe_skips_an_ike_sa_without_installed_child(monkeypatch):
+    from wyrm_vpn import vpn as vpn_mod
+
+    text = (
+        "wyrm: #2, reqid 1, ESTABLISHED, IKEv2, abc\n"
+        "  remote 'tablet' @ 192.168.1.216[500]\n"
+    )
+    monkeypatch.setattr(
+        vpn_mod.shutil, "which",
+        lambda name: "/usr/sbin/swanctl" if name == "swanctl" else None,
+    )
+    monkeypatch.setattr(
+        vpn_mod, "_run", lambda command: type("P", (), {"stdout": text})()
+    )
+    count, peers = vpn_mod._strongswan_probe()
+    assert count == 1  # established fallback, same as before
+    assert peers == []  # but no installed child => no connected identity

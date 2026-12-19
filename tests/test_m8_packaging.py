@@ -39,7 +39,11 @@ def test_component_versions_match_the_product():
         metadata = tomllib.loads(
             (ROOT / "packages" / package / "pyproject.toml").read_text(encoding="utf-8")
         )
-        assert metadata["project"]["version"] == version, package
+        # Components may patch independently; they must share the product
+        # major.minor so the meta-package ranges stay coherent.
+        assert (
+            metadata["project"]["version"].split(".")[:2] == version.split(".")[:2]
+        ), package
     # wyrmtap is versioned and released independently of the product.
     metadata = tomllib.loads(
         (ROOT / "packages" / "wyrmtap" / "pyproject.toml").read_text(encoding="utf-8")

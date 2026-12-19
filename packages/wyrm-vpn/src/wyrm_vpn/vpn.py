@@ -1633,8 +1633,8 @@ class VpnVerificationUnavailable(VpnError):
     """Live VPN verification tooling is not available on this host."""
 
 
-def _strongswan_sa_count() -> int:
-    """Count installed child SAs, falling back to IKE ESTABLISHED lines."""
+def _strongswan_probe() -> tuple[int, list[str]]:
+    """Installed child SA count plus authenticated remote identities."""
     tools = []
     if shutil.which("swanctl"):
         tools.append(["swanctl", "--list-sas"])
@@ -1652,8 +1652,27 @@ def _strongswan_sa_count() -> int:
         text = proc.stdout or ""
         installed = len(re.findall(r"state:\s*INSTALLED", text, re.IGNORECASE))
         established = len(re.findall(r"\bESTABLISHED\b", text))
-        return installed if installed else established
+        peers: list[str] = []
+        # Top-level IKE_SA blocks start in column zero. Only established SAs
+        # with an installed child are connected peers.
+        for block in re.split(r"(?m)^(?=\S)", text):
+            upper = block.upper()
+            if "ESTABLISHED" not in upper or "INSTALLED" not in upper:
+                continue
+            match = re.search(r"(?m)^\s*remote\s+'([^']+)'", block)
+            if not match:
+                continue
+            peer = "".join(
+                ch for ch in match.group(1) if 32 <= ord(ch) < 127
+            )[:64]
+            if peer and peer not in peers:
+                peers.append(peer)
+        return (installed if installed else established), peers[:32]
     raise VpnError(errors[0] if errors else "strongSwan probe failed")
+
+
+def _strongswan_sa_count() -> int:
+    return _strongswan_probe()[0]
 
 
 def verify_vpn_live(config: Config) -> dict:
@@ -1678,12 +1697,14 @@ def verify_vpn_live(config: Config) -> dict:
         return result
     if cfg.provider == "strongswan":
         try:
-            count = _strongswan_sa_count()
+            count, peers = _strongswan_probe()
         except VpnVerificationUnavailable:
             raise
         except VpnError as exc:
             raise VpnError(str(exc)) from exc
         result["sa_count"] = count
+        result["connected_peers"] = peers
+        result["connected_peer_count"] = len(peers)
         result["state"] = "up" if count else "down"
         result["live_state"] = result["state"]
         return result
@@ -1707,15 +1728,26 @@ def verify_vpn_live(config: Config) -> dict:
         raise VpnVerificationUnavailable("wg is not installed")
     peers = read_wg_peers(cfg.interface)
     now = int(time.time())
+    names: dict[str, str] = {}
+    try:
+        for peer in WireGuardPeerStore(cfg.peer_dir, cfg.address).list_peers():
+            names[peer.public_key] = peer.name
+    except Exception:
+        names = {}
     connected = 0
-    for live in peers.values():
+    connected_names: list[str] = []
+    for public_key, live in peers.items():
         handshake = int(live.get("latest_handshake", 0) or 0)
         if handshake and now - handshake <= VPN_CONNECTED_WITHIN_SECONDS:
             connected += 1
+            name = names.get(public_key)
+            if name and name not in connected_names:
+                connected_names.append(name)
     result["state"] = "up"
     result["live_state"] = "up"
     result["peer_count"] = len(peers)
     result["connected_peer_count"] = connected
+    result["connected_peers"] = sorted(connected_names)[:32]
     return result
 
 
