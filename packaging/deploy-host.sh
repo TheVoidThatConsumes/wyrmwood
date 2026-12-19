@@ -412,7 +412,10 @@ fi
 if "$VENV/bin/python" -c 'import json,sys; cfg=json.load(open(sys.argv[1])); sys.exit(0 if cfg.get("canary", {}).get("enabled") else 1)' "$CONFIG" 2>/dev/null; then
   systemctl enable --now wyrm-canary.service || true
 fi
-for unit in wyrm-vpn-watch.service wyrm-vpn.service wyrm-honeypot.service wyrm-canary.service; do
+if "$VENV/bin/python" -c 'import json,sys; cfg=json.load(open(sys.argv[1])); sys.exit(0 if cfg.get("control", {}).get("enabled") else 1)' "$CONFIG" 2>/dev/null; then
+  systemctl enable --now wyrm-enforcer.service || true
+fi
+for unit in wyrm-vpn-watch.service wyrm-vpn.service wyrm-honeypot.service wyrm-canary.service wyrm-enforcer.service; do
   if systemctl is-active "$unit" >/dev/null 2>&1 || systemctl is-enabled "$unit" >/dev/null 2>&1; then
     systemctl restart "$unit" || true
   fi

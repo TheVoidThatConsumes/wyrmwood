@@ -31,6 +31,7 @@ UNITS=(
   wyrm-vpn-secrets.timer
   wyrm-honeypot.service
   wyrm-canary.service
+  wyrm-enforcer.service
   suricata-xfrmi.service
   suricata-wg0.service
 )

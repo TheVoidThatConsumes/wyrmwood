@@ -193,3 +193,56 @@ def test_repeated_bad_tokens_are_throttled(tmp_path, monkeypatch):
         assert status == 429
     finally:
         server.stop()
+
+
+def test_action_routes_proxy_to_the_enforcer(tmp_path, monkeypatch):
+    server, base, _ = _start(tmp_path, monkeypatch)
+    seen = {}
+
+    def fake(request):
+        seen.update(request)
+        if request["verb"] == "capabilities":
+            return {"ok": True, "capabilities": {"block": {"supported": True}}}
+        return {"ok": True, "action": {"id": "abc", "verb": request["verb"]}}
+
+    monkeypatch.setattr("wyrm_ids.control.enforcer.request", fake)
+    try:
+        status, _, body = _request(base, "GET", "/actions/capabilities", "t" * 32)
+        assert status == 200
+        assert json.loads(body)["capabilities"]["block"]["supported"] is True
+        assert seen["actor"] == "oculi-control"
+        assert seen["actor_ip"] == "127.0.0.1"
+
+        status, _, _ = _request(
+            base, "POST", "/actions/block", "t" * 32,
+            {"target": "192.0.2.9", "ttl": 600},
+        )
+        assert status == 200
+        assert seen["verb"] == "block"
+        assert seen["params"]["target"] == "192.0.2.9"
+
+        status, _, _ = _request(base, "POST", "/actions/nope", "t" * 32, {})
+        assert status == 400
+    finally:
+        server.stop()
+
+
+def test_action_route_maps_lockout_and_unavailable(tmp_path, monkeypatch):
+    server, base, _ = _start(tmp_path, monkeypatch)
+    try:
+        monkeypatch.setattr(
+            "wyrm_ids.control.enforcer.request",
+            lambda request: {"ok": False, "error": "refusing to block a management address"},
+        )
+        status, _, _ = _request(base, "POST", "/actions/block", "t" * 32, {"target": "192.168.1.1"})
+        assert status == 403
+
+        def unavailable(request):
+            raise OSError("enforcer socket missing")
+
+        monkeypatch.setattr("wyrm_ids.control.enforcer.request", unavailable)
+        status, _, body = _request(base, "GET", "/actions/capabilities", "t" * 32)
+        assert status == 503
+        assert "enforcer unavailable" in json.loads(body)["error"]
+    finally:
+        server.stop()

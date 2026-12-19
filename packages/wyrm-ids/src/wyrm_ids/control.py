@@ -19,6 +19,7 @@ from urllib.parse import urlparse
 
 from wyrm import __version__
 from wyrm.config import Config
+from . import enforcer
 from .health import collect_health
 
 try:  # wyrm-vpn is an optional add-on
@@ -247,6 +248,33 @@ class _ControlHandler(BaseHTTPRequestHandler):
             None,
         )
 
+    def _action_call(self, request: dict) -> None:
+        request["actor"] = "oculi-control"
+        request["actor_ip"] = self.client_address[0]
+        try:
+            result = enforcer.request(request)
+        except OSError as exc:
+            self._json(
+                503,
+                {"supported": False, "error": f"enforcer unavailable: {exc}"},
+            )
+            return
+        if result.get("ok"):
+            self._json(200, result)
+            return
+        error = str(result.get("error") or "enforcer error")
+        if error == "unknown action":
+            status = 404
+        elif "refusing" in error:
+            status = 403
+        elif "rate limit" in error:
+            status = 429
+        elif "unsupported" in error:
+            status = 409
+        else:
+            status = 400
+        self._json(status, result)
+
     def _handle(self, method: str) -> None:
         if not self._authorized():
             return
@@ -263,6 +291,30 @@ class _ControlHandler(BaseHTTPRequestHandler):
         if method == "GET" and route == "/health":
             result = collect_health(self.config)
             self._json(200, result)
+            return
+        if method == "GET" and route == "/actions/capabilities":
+            self._action_call({"verb": "capabilities"})
+            return
+        if route.startswith("/actions/"):
+            rest = route[len("/actions/") :]
+            if method == "GET" and rest and "/" not in rest:
+                self._action_call({"verb": "status", "params": {"id": rest}})
+                return
+            if method == "POST" and rest and "/" not in rest:
+                if rest not in {"block", "unblock", "deauth", "quarantine"}:
+                    self._json(400, {"error": "unknown action"})
+                    return
+                payload = self._body()
+                if payload is None:
+                    return
+                params = (
+                    payload["params"]
+                    if isinstance(payload.get("params"), dict)
+                    else payload
+                )
+                self._action_call({"verb": rest, "params": params})
+                return
+            self._json(404, {"error": "not found"})
             return
         if method == "POST" and route == "/vpn/verify":
             payload = self._body()

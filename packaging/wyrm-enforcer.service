@@ -1,0 +1,40 @@
+[Unit]
+Description=wyrm: narrow root enforcement helper for Oculi admin actions
+After=network.target
+ConditionPathExists=/etc/wyrm/config.json
+
+[Service]
+Type=simple
+User=root
+Group=root
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
+MemoryHigh=256M
+MemoryMax=512M
+TasksMax=128
+RestrictNamespaces=yes
+ProtectClock=yes
+ProtectKernelLogs=yes
+ProtectProc=invisible
+SystemCallFilter=@system-service
+RuntimeDirectory=wyrm-enforcer
+RuntimeDirectoryMode=0750
+ReadWritePaths=/var/lib/wyrm/state
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/wyrm/venv/bin/wyrm-enforcer --config /etc/wyrm/config.json
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

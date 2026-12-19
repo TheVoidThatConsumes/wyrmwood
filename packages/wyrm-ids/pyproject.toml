@@ -37,6 +37,7 @@ pot = ["wyrm-pot~=0.4.0"]
 
 [project.scripts]
 wyrmd = "wyrm_ids.wyrmd:main"
+wyrm-enforcer = "wyrm_ids.enforcer:main"
 
 [project.entry-points."wyrm.commands"]
 ids = "wyrm_ids.cli:register"

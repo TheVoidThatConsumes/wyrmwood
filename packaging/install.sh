@@ -306,6 +306,7 @@ install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-vpn-watch.service /etc/systemd/syst
 # Installed but deliberately not enabled. Honeypot is opt-in via honeypot.enabled.
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-honeypot.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-canary.service /etc/systemd/system/
+install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-enforcer.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-monitor.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-monitor.timer /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-retention.service /etc/systemd/system/
