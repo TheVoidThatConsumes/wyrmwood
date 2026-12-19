@@ -1121,6 +1121,51 @@ class Detector:
             vendor=vendor,
         )
 
+    def _security_change_alert(
+        self, *, bssid: str, digest: str | None, ts: float, frame_no: int,
+        channel: int | None,
+    ) -> Alert | None:
+        """Always-on narrow check: RSN parameters changed for a known BSSID.
+
+        The full IE fingerprint stays opt-in; a changed RSN element is a
+        strong security signal with little benign churn. The first-seen value
+        is kept as the baseline on a mismatch (a twin must not become legit).
+        """
+        if digest is None:
+            return None
+        if bssid not in self._rsn_digests:
+            self._rsn_digests[bssid] = digest
+            return None
+        previous = self._rsn_digests[bssid]
+        if previous is None:
+            self._rsn_digests[bssid] = digest
+            return None
+        if previous == digest:
+            return None
+        key = ("SECURITY_CHANGE", bssid)
+        last = self._last_alert.get(key)
+        if last is not None and ts - last < self.config.window_seconds:
+            return None
+        self._last_alert[key] = ts
+        return self._make_alert(
+            type_="SECURITY_CHANGE",
+            severity="high",
+            src=bssid,
+            dst=None,
+            bssid=bssid,
+            ssid=None,
+            channel=channel,
+            count=1,
+            first_ts=ts,
+            last_ts=ts,
+            frame_start=frame_no,
+            frame_end=frame_no,
+            evidence=json.dumps(
+                {"previous_rsn": previous[:16], "observed_rsn": digest[:16]},
+                sort_keys=True,
+            ),
+        )
+
     def _security_alert(
         self, *, bssid: str, digest: str | None, ts: float, frame_no: int, channel: int | None
     ) -> Alert | None:
@@ -1701,10 +1746,17 @@ class Detector:
                     )
                     if alert:
                         alerts.append(alert)
+                digest = _rsn_digest(frame)
+                alert = self._security_change_alert(
+                    bssid=bssid, digest=digest, ts=ts, frame_no=frame_no,
+                    channel=channel,
+                )
+                if alert:
+                    alerts.append(alert)
                 if self.config.detect_security_downgrade:
                     alert = self._security_alert(
                         bssid=bssid,
-                        digest=_rsn_digest(frame),
+                        digest=digest,
                         ts=ts,
                         frame_no=frame_no,
                         channel=channel,

@@ -876,3 +876,20 @@ def test_weird_detection_is_opt_in_and_throttled():
     assert "ssid-too-long" in first[0].evidence
     both = detect_packets([pkt, pkt], cfg)
     assert [a.type for a in both].count("WEIRD") == 1
+
+
+def test_security_change_is_always_on_and_throttled():
+    rsn_a = bytes.fromhex("0100000fac040100000fac040100000fac020000")
+    rsn_b = bytes.fromhex("0100000fac040100000fac040100000fac028000")
+    packets = [
+        beacon_ext("Corp", bssid=AP, ts=1000, rsn=rsn_a),
+        beacon_ext("Corp", bssid=AP, ts=1001, rsn=rsn_b),
+        beacon_ext("Corp", bssid=AP, ts=1002, rsn=rsn_b),
+    ]
+    alerts = [
+        a for a in detect_packets(packets, DetectionConfig(window_seconds=10))
+        if a.type == "SECURITY_CHANGE"
+    ]
+    assert len(alerts) == 1
+    assert alerts[0].bssid == AP
+    assert "previous_rsn" in alerts[0].evidence
