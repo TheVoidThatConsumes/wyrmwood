@@ -1,0 +1,471 @@
+#!/usr/bin/ucode
+// Wyrmwood OpenWrt enforcer agent (CGI for uhttpd).
+//
+// Exposes the Wyrmwood action shape under /actions/*:
+//   GET  /actions/capabilities
+//   POST /actions/block|unblock|deauth|quarantine
+//   GET  /actions/<id>
+//
+// Bearer token from /etc/wyrm-router/token. Fixed verbs, validated arguments,
+// no shell interpolation of caller data, lockout guard, local JSONL audit.
+// Quarantine is advertised as unsupported until a per-client VLAN/DHCP
+// mechanism exists.
+'use strict';
+
+let fs = require('fs');
+let ubus = require('ubus');
+let digest = require('digest');
+
+const TOKEN_FILE = getenv('WYRM_ROUTER_TOKEN_FILE') ? getenv('WYRM_ROUTER_TOKEN_FILE') : '/etc/wyrm-router/token';
+const STATE_DIR = getenv('WYRM_ROUTER_STATE_DIR') ? getenv('WYRM_ROUTER_STATE_DIR') : '/etc/wyrm-router';
+const ACTION_FILE = STATE_DIR + '/actions.json';
+const AUDIT_FILE = STATE_DIR + '/audit.jsonl';
+const RUN_DIR = '/run/wyrm-router';
+const NFT_FILE = RUN_DIR + '/nft.rules';
+const TABLE = 'wyrm_router';
+const MIN_TTL = 60;
+const MAX_TTL = 86400;
+const RATE_LIMIT = 30;
+const MAX_ACTIONS = 200;
+
+function reason(status) {
+	if (status == 200) return 'OK';
+	if (status == 400) return 'Bad Request';
+	if (status == 401) return 'Unauthorized';
+	if (status == 403) return 'Forbidden';
+	if (status == 404) return 'Not Found';
+	if (status == 409) return 'Conflict';
+	if (status == 413) return 'Payload Too Large';
+	if (status == 429) return 'Too Many Requests';
+	return 'Service Unavailable';
+}
+
+function read_file(path) {
+	try {
+		return fs.readfile(path);
+	} catch (e) {
+		return null;
+	}
+}
+
+function write_private(path, data) {
+	let handle = fs.open(path, 'w');
+	handle.write(data);
+	handle.close();
+	fs.chmod(path, 0o600);
+}
+
+function run_quiet(command, output) {
+	return system(command + ' >' + output + ' 2>&1');
+}
+
+function respond(status, payload) {
+	if (status != 200)
+		print('Status: ' + status + ' ' + reason(status) + '\r\n');
+	print('Content-Type: application/json\r\nCache-Control: no-store\r\n\r\n');
+	print(sprintf('%J', payload), '\n');
+	exit(0);
+}
+
+function env(name, fallback) {
+	let value = getenv(name);
+	return value != null ? value : fallback;
+}
+
+function hex_char(ch) {
+	return index('0123456789abcdef', lc(ch)) >= 0;
+}
+
+function is_mac(value) {
+	let parts = split(value, ':');
+	if (length(parts) != 6)
+		return false;
+	for (let i = 0; i < 6; i++) {
+		let part = parts[i];
+		if (length(part) != 2 || !hex_char(substr(part, 0, 1)) || !hex_char(substr(part, 1, 1)))
+			return false;
+	}
+	return true;
+}
+
+function is_ipv4(value) {
+	let parts = split(value, '.');
+	if (length(parts) != 4)
+		return false;
+	for (let i = 0; i < 4; i++) {
+		let part = parts[i];
+		let number = int(part);
+		if (sprintf('%d', number) != part || number < 0 || number > 255)
+			return false;
+	}
+	return true;
+}
+
+function is_ipv6(value) {
+	return index(value, ':') >= 0 && length(value) <= 45 &&
+		length(replace(value, /[^0-9a-fA-F:.]/g, '')) == length(value);
+}
+
+function classify(value) {
+	let text = value != null ? trim(value) : '';
+	if (is_mac(text))
+		return ['mac', lc(text)];
+	if (is_ipv4(text))
+		return ['ipv4', text];
+	if (is_ipv6(text))
+		return ['ipv6', text];
+	return null;
+}
+
+function trim(value) {
+	return replace(replace(value, /^\s+/, ''), /\s+$/, '');
+}
+
+function valid_ttl(value) {
+	let ttl = int(value);
+	if (sprintf('%d', ttl) != sprintf('%d', value) || ttl < MIN_TTL || ttl > MAX_TTL)
+		return null;
+	return ttl;
+}
+
+function tokens(line) {
+	let parts = split(line, ' ');
+	let out = [];
+	for (let i = 0; i < length(parts); i++)
+		if (length(parts[i]))
+			push(out, parts[i]);
+	return out;
+}
+
+function local_ips() {
+	let ips = { '127.0.0.1': true, '::1': true };
+	if (run_quiet('ip -o addr show', RUN_DIR + '/addr') == 0) {
+		let raw = read_file(RUN_DIR + '/addr');
+		if (raw) {
+			let lines = split(raw, '\n');
+			for (let i = 0; i < length(lines); i++) {
+				let parts = tokens(lines[i]);
+				for (let n = 0; n < length(parts); n++) {
+					if ((parts[n] == 'inet' || parts[n] == 'inet6') && n + 1 < length(parts)) {
+						let cidr = parts[n + 1];
+						ips[split(cidr, '/')[0]] = true;
+					}
+				}
+			}
+		}
+	}
+	return ips;
+}
+
+function gateway_info() {
+	let result = { ips: {}, macs: {} };
+	fs.mkdir(RUN_DIR, 0o700);
+	if (run_quiet('ip route show default', RUN_DIR + '/route') != 0)
+		return result;
+	let raw = read_file(RUN_DIR + '/route');
+	if (!raw)
+		return result;
+	let parts = tokens(split(raw, '\n')[0]);
+	for (let i = 0; i < length(parts); i++) {
+		if (parts[i] == 'via' && i + 1 < length(parts)) {
+			result.ips[parts[i + 1]] = true;
+			if (run_quiet('ip neigh show ' + parts[i + 1], RUN_DIR + '/neigh') == 0) {
+				let neigh = read_file(RUN_DIR + '/neigh');
+				if (neigh) {
+					let bits = tokens(split(neigh, '\n')[0]);
+					for (let n = 0; n < length(bits); n++)
+						if (is_mac(bits[n]))
+							result.macs[lc(bits[n])] = true;
+				}
+			}
+		}
+	}
+	return result;
+}
+
+function dns_ips() {
+	let ips = {};
+	let raw = read_file('/etc/resolv.conf');
+	if (!raw)
+		return ips;
+	let lines = split(raw, '\n');
+	for (let i = 0; i < length(lines); i++) {
+		let parts = tokens(lines[i]);
+		if (length(parts) >= 2 && parts[0] == 'nameserver')
+			ips[parts[1]] = true;
+	}
+	return ips;
+}
+
+function refuse_lockout(kind, target, actor_ip) {
+	let ips = local_ips();
+	let gateway = gateway_info();
+	let dns = dns_ips();
+	let gateway_keys = keys(gateway.ips);
+	for (let i = 0; i < length(gateway_keys); i++)
+		ips[gateway_keys[i]] = true;
+	let dns_keys = keys(dns);
+	for (let i = 0; i < length(dns_keys); i++)
+		ips[dns_keys[i]] = true;
+	if (actor_ip)
+		ips[actor_ip] = true;
+	if ((kind == 'ipv4' || kind == 'ipv6') && ips[target])
+		return 'refusing to block a management address: ' + target;
+	if (kind == 'mac' && gateway.macs[target])
+		return 'refusing to block the gateway MAC: ' + target;
+	return null;
+}
+
+function hostapd_interfaces() {
+	let out = [];
+	fs.mkdir(RUN_DIR, 0o700);
+	if (run_quiet('ubus list', RUN_DIR + '/ubus') != 0)
+		return out;
+	let raw = read_file(RUN_DIR + '/ubus');
+	if (!raw)
+		return out;
+	let lines = split(raw, '\n');
+	for (let i = 0; i < length(lines); i++) {
+		let name = trim(lines[i]);
+		if (substr(name, 0, 8) == 'hostapd.' && index(name, '-auth') < 0)
+			push(out, name);
+	}
+	// The primary AP objects are hostapd.<iface>; keep them once.
+	let unique = [];
+	for (let i = 0; i < length(out); i++)
+		if (index(unique, out[i]) < 0)
+			push(unique, out[i]);
+	return unique;
+}
+
+function capabilities() {
+	let hostapd = hostapd_interfaces();
+	return {
+		block: { supported: true, reason: null },
+		unblock: { supported: true, reason: null },
+		deauth: {
+			supported: length(hostapd) > 0,
+			reason: length(hostapd) ? null : 'no hostapd ubus object',
+			interfaces: hostapd
+		},
+		quarantine: {
+			supported: false,
+			reason: 'no per-client VLAN/DHCP quarantine deployed'
+		}
+	};
+}
+
+function nft(script) {
+	write_private(NFT_FILE, script);
+	let rc = system('nft -f ' + NFT_FILE);
+	fs.unlink(NFT_FILE);
+	return rc;
+}
+
+function table_exists() {
+	return system('nft list table inet ' + TABLE + ' >/dev/null 2>&1') == 0;
+}
+
+function ensure_script() {
+	let lines = ['add table inet ' + TABLE];
+	let more = [
+		'add chain inet ' + TABLE + ' input { type filter hook input priority -10; policy accept; }',
+		'add chain inet ' + TABLE + ' forward { type filter hook forward priority -10; policy accept; }',
+		'add set inet ' + TABLE + ' blocked_ips4 { type ipv4_addr; flags timeout; }',
+		'add set inet ' + TABLE + ' blocked_ips6 { type ipv6_addr; flags timeout; }',
+		'add set inet ' + TABLE + ' blocked_macs { type ether_addr; flags timeout; }'
+	];
+	for (let m = 0; m < length(more); m++)
+		push(lines, more[m]);
+	let chains = ['input', 'forward'];
+	let rules = [
+		'ip saddr @blocked_ips4 drop', 'ip daddr @blocked_ips4 drop',
+		'ip6 saddr @blocked_ips6 drop', 'ip6 daddr @blocked_ips6 drop',
+		'ether saddr @blocked_macs drop', 'ether daddr @blocked_macs drop'
+	];
+	for (let c = 0; c < length(chains); c++)
+		for (let r = 0; r < length(rules); r++)
+			push(lines, 'add rule inet ' + TABLE + ' ' + chains[c] + ' ' + rules[r]);
+	return join('\n', lines) + '\n';
+}
+
+function set_for(kind) {
+	return kind == 'ipv4' ? 'blocked_ips4' : kind == 'ipv6' ? 'blocked_ips6' : 'blocked_macs';
+}
+
+function load_state() {
+	let raw = read_file(ACTION_FILE);
+	if (raw) {
+		try {
+			let data = json(raw);
+			if (type(data) == 'object' && type(data.actions) == 'object')
+				return data;
+		} catch (e) {}
+	}
+	return { version: 1, actions: {}, recent: [] };
+}
+
+function save_state(data) {
+	let tmp = ACTION_FILE + '.tmp';
+	write_private(tmp, sprintf('%J', data) + '\n');
+	fs.rename(tmp, ACTION_FILE);
+}
+
+function audit(entry) {
+	let record = { timestamp: time() };
+	let entry_keys = keys(entry);
+	for (let i = 0; i < length(entry_keys); i++)
+		record[entry_keys[i]] = entry[entry_keys[i]];
+	let handle = fs.open(AUDIT_FILE, 'a');
+	handle.write(sprintf('%J', record) + '\n');
+	handle.close();
+}
+
+function action_id(target, verb) {
+	return substr(digest.sha256(sprintf('%d:%s:%s:%d', time(), target, verb, length(load_state().actions))), 0, 16);
+}
+
+function now_iso(offset) {
+	let stamp = gmtime(time() + (offset ? offset : 0));
+	return sprintf('%04d-%02d-%02dT%02d:%02d:%02dZ', stamp.year, stamp.mon, stamp.mday, stamp.hour, stamp.min, stamp.sec);
+}
+
+function do_action(verb, params, actor_ip) {
+	let caps = capabilities();
+	if (!caps[verb] || !caps[verb].supported)
+		return [409, { ok: false, error: (caps[verb] ? caps[verb].reason : 'unsupported action') }];
+	let target = params.target != null ? params.target : params.mac;
+	let classified = classify(target);
+	if (!classified)
+		return [400, { ok: false, error: 'target must be one MAC or IP address' }];
+	let kind = classified[0];
+	let normalized = classified[1];
+	let problem = refuse_lockout(kind, normalized, actor_ip);
+	if (problem)
+		return [403, { ok: false, error: problem }];
+	let ttl = 0;
+	if (verb == 'block' || verb == 'quarantine') {
+		ttl = valid_ttl(params.ttl != null ? params.ttl : 3600);
+		if (!ttl)
+			return [400, { ok: false, error: 'ttl must be 60..86400 seconds' }];
+	}
+	let state = load_state();
+	let now = time();
+	let recent = [];
+	for (let i = 0; i < length(state.recent); i++)
+		if (now - state.recent[i] < 60)
+			push(recent, state.recent[i]);
+	state.recent = recent;
+	if (length(recent) >= RATE_LIMIT)
+		return [429, { ok: false, error: 'action rate limit reached' }];
+	push(state.recent, now);
+
+	let steps = [];
+	if (verb == 'block' || verb == 'unblock') {
+		if (!table_exists()) {
+			let rc = nft(ensure_script());
+			push(steps, { name: 'nft-ensure', ok: rc == 0, detail: rc == 0 ? '' : 'exit ' + rc });
+		}
+		let set = set_for(kind);
+		let rule = verb == 'block'
+			? sprintf('add element inet %s %s { %s timeout %ds }\n', TABLE, set, normalized, ttl)
+			: sprintf('delete element inet %s %s { %s }\n', TABLE, set, normalized);
+		let rc = nft(rule);
+		push(steps, { name: 'nft-' + verb, ok: rc == 0, detail: rc == 0 ? '' : 'exit ' + rc });
+	} else if (verb == 'deauth') {
+		if (kind != 'mac')
+			return [400, { ok: false, error: 'deauth requires a MAC' }];
+		let interfaces = hostapd_interfaces();
+		if (!length(interfaces))
+			return [409, { ok: false, error: 'no hostapd ubus object' }];
+		let conn = ubus.connect();
+		for (let i = 0; i < length(interfaces); i++) {
+			let ok = true;
+			let detail = '';
+			try {
+				conn.call(interfaces[i], 'del_client', {
+					addr: normalized, deauth: true, reason: 5, ban_time: 60000
+				});
+			} catch (e) {
+				ok = false;
+				detail = sprintf('%s', e);
+			}
+			push(steps, { name: interfaces[i], ok: ok, detail: detail });
+		}
+		conn.close();
+	}
+
+	let success = length(steps) > 0;
+	for (let i = 0; i < length(steps); i++)
+		if (!steps[i].ok)
+			success = false;
+	let id = action_id(normalized, verb);
+	let action = {
+		id: id, verb: verb, target: normalized, ttl: ttl, actor_ip: actor_ip,
+		created_at: now_iso(),
+		expires_at: ttl ? now_iso(ttl) : null,
+		steps: steps,
+		undo: verb == 'block' ? { verb: 'unblock', target: normalized } : null
+	};
+	state.actions[id] = action;
+	let ids = keys(state.actions);
+	if (length(ids) > MAX_ACTIONS) {
+		let ordered = [];
+		for (let i = 0; i < length(ids); i++)
+			push(ordered, [state.actions[ids[i]].created_at, ids[i]]);
+		ordered = sort(ordered, function(a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; });
+		let kept = {};
+		for (let i = length(ordered) - MAX_ACTIONS; i < length(ordered); i++)
+			kept[ordered[i][1]] = state.actions[ordered[i][1]];
+		state.actions = kept;
+	}
+	save_state(state);
+	audit({ action_id: id, verb: verb, target: normalized, ttl: ttl, actor_ip: actor_ip, steps: steps });
+	return [200, { ok: success, action: action }];
+}
+
+// -- request ---------------------------------------------------------------
+let method = env('REQUEST_METHOD', 'GET');
+let path = env('PATH_INFO', '');
+let actor = env('REMOTE_ADDR', '');
+let raw_token = read_file(TOKEN_FILE);
+if (!raw_token)
+	respond(503, { ok: false, error: 'router agent token is not installed' });
+let token = split(raw_token, '\n')[0];
+let auth = env('HTTP_AUTHORIZATION', '');
+if (digest.sha256(auth) != digest.sha256('Bearer ' + token))
+	respond(401, { ok: false, error: 'unauthorized' });
+
+let body = {};
+if (method == 'POST') {
+	let length_hdr = int(env('CONTENT_LENGTH', '0'));
+	if (length_hdr < 0 || length_hdr > 65536)
+		respond(413, { ok: false, error: 'request body too large' });
+	let raw = length_hdr ? read_file('/dev/stdin') : '';
+	try {
+		body = raw ? json(raw) : {};
+	} catch (e) {
+		respond(400, { ok: false, error: 'invalid JSON body' });
+	}
+	if (type(body) != 'object')
+		respond(400, { ok: false, error: 'JSON body must be an object' });
+}
+
+if (method == 'GET' && path == '/actions/capabilities')
+	respond(200, { ok: true, capabilities: capabilities() });
+
+if (substr(path, 0, 9) == '/actions/') {
+	let rest = substr(path, 9);
+	if (method == 'GET') {
+		let action = load_state().actions[rest];
+		if (action)
+			respond(200, { ok: true, action: action });
+		respond(404, { ok: false, error: 'unknown action' });
+	}
+	if (method == 'POST') {
+		let params = type(body.params) == 'object' ? body.params : body;
+		let result = do_action(rest, params, actor);
+		respond(result[0], result[1]);
+	}
+}
+respond(404, { ok: false, error: 'not found' });
