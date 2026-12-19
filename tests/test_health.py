@@ -577,3 +577,13 @@ def test_health_redacts_url_userinfo(monkeypatch, tmp_path):
     assert result["health"]["fleet"]["last_error"] == (
         "connect https://***@fleet.local/ failed"
     )
+
+
+def test_health_marks_a_rejected_ingest_token():
+    from wyrm_ids.health import _derive_subsystems
+
+    subsystems, codes = _derive_subsystems(
+        {"sink": {"last_http_status": 401, "last_error": "HTTP 401", "pending": 1}}
+    )
+    assert "outbox.auth" in codes
+    assert subsystems["sink"]["state"] == "critical"

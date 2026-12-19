@@ -461,6 +461,10 @@ def _derive_subsystems(health: dict) -> tuple[dict, list[str]]:
         mark("sink", "critical", "outbox.blocked")
     if sink.get("dead", 0):
         mark("sink", "critical", "outbox.dead")
+    status = sink.get("last_http_status")
+    last_error = str(sink.get("last_error") or "")
+    if status in (401, 403) or "401" in last_error or "403" in last_error:
+        mark("sink", "critical", "outbox.auth")
     if (sink.get("oldest_pending_age_s") or 0) > OUTBOX_OLDEST_WARN_S:
         mark("sink", "degraded", "outbox.oldest")
     if sink.get("dropped_total", 0):
@@ -790,6 +794,7 @@ def collect_health(config: Config) -> dict:
         "detector.stalled": "detector stalled",
         "outbox.blocked": "outbox blocked",
         "outbox.dead": "outbox dead events",
+        "outbox.auth": "Oculi rejected the ingest token (401/403)",
         "outbox.oldest": "outbox backlog age",
         "outbox.dropped": "outbox dropped events",
         "disk.critical": "disk below critical threshold",
