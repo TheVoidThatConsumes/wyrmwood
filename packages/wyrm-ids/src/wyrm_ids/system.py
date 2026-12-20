@@ -232,6 +232,23 @@ _DROP_RE = re.compile(r"(\d+)\s+packets dropped by (kernel|interface)")
 _RECV_RE = re.compile(r"(\d+)\s+packets captured")
 
 
+def capture_hop_plan(config: Config, interface: str) -> list[int]:
+    """Effective hop plan for a running capture.
+
+    ``follow_uplink`` replaces the *default* hop list (the installer enables it
+    so a fresh sensor tracks the uplink instead of a placeholder channel), but
+    an explicit plan is an operator choice and always wins.
+    """
+
+    explicit = (
+        interface in config.capture.channel_plans
+        or bool([c for c in config.capture.hop_channels if c])
+    )
+    if config.capture.follow_uplink and not explicit:
+        return []
+    return hop_plan_for(config, interface)
+
+
 def _parse_tcpdump_stats(text: str) -> dict:
     """Extract libpcap counters from tcpdump's exit statistics block."""
     kernel = interface = received = None
@@ -296,15 +313,27 @@ def _record_capture_stats(
     parsed: dict,
     *,
     restarted: bool,
+    retune: bool = False,
 ) -> None:
-    """Append one capture run's libpcap counters to capture-stats.json."""
+    """Append one capture run's libpcap counters to capture-stats.json.
+
+    ``restarts`` counts unexpected restarts only. Earlier counters also
+    counted deliberate channel retunes (follow-uplink), so the first write
+    after this field existed resets them.
+    """
     path = _capture_stats_path(config)
     with _STATS_LOCK:
         data = _read_capture_stats(path)
         entry = data.get(interface)
         if not isinstance(entry, dict):
             entry = {}
-        if restarted:
+        if "restart_semantics" not in entry:
+            entry["restarts"] = 0
+            entry["restart_semantics"] = "unexpected"
+        if retune:
+            # A deliberate retune is a healthy boundary, not a failure.
+            entry["restarts"] = 0
+        elif restarted:
             entry["restarts"] = int(entry.get("restarts", 0)) + 1
         entry["last_exit_code"] = exit_code
         entry["last_exit_at"] = now_iso()
@@ -366,7 +395,8 @@ def _capture_loop(config: Config, interface: str, stop: threading.Event) -> None
         with stderr_path.open("wb") as errfh:
             proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=errfh)
             hop = None
-            plan = hop_plan_for(config, interface)
+            retune = False
+            plan = capture_hop_plan(config, interface)
             if plan:
                 hop = threading.Thread(
                     target=_hop_loop,
@@ -380,6 +410,7 @@ def _capture_loop(config: Config, interface: str, stop: threading.Event) -> None
                 stop.wait(1)
                 if (
                     config.capture.follow_uplink
+                    and not plan
                     and time.monotonic() - follow_check >= 30
                 ):
                     follow_check = time.monotonic()
@@ -401,6 +432,7 @@ def _capture_loop(config: Config, interface: str, stop: threading.Event) -> None
                         except subprocess.TimeoutExpired:
                             proc.kill()
                             proc.wait()
+                        retune = True
                         break
             if stop.is_set() and proc.poll() is None:
                 proc.terminate()
@@ -421,6 +453,7 @@ def _capture_loop(config: Config, interface: str, stop: threading.Event) -> None
             proc.returncode,
             parsed,
             restarted=not stop.is_set(),
+            retune=retune,
         )
         if not stop.is_set():
             stop.wait(5)

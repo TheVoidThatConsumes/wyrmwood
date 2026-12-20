@@ -205,3 +205,34 @@ def test_default_hop_plan_is_regulatory(monkeypatch):
     assert system.default_hop_channels() == [1, 5, 9, 13]
     monkeypatch.setattr(system, "_regulatory_country", lambda: None)
     assert system.default_hop_channels() == [1, 6, 11]
+
+
+def test_follow_uplink_only_replaces_the_default_hop_plan(tmp_path):
+    cfg = Config(state_dir=str(tmp_path))
+    cfg.capture.follow_uplink = True
+    # The installer enables follow_uplink; it must not fight the default
+    # hop list, nor an explicit plan.
+    assert system.capture_hop_plan(cfg, "wlan1") == []
+    cfg.capture.hop_channels = [1, 6, 11]
+    assert system.capture_hop_plan(cfg, "wlan1") == [1, 6, 11]
+    cfg.capture.channel_plans = {"wlan1": []}
+    assert system.capture_hop_plan(cfg, "wlan1") == []
+    cfg.capture.follow_uplink = False
+    assert system.capture_hop_plan(cfg, "wlan1") == []
+
+
+def test_record_capture_stats_does_not_count_deliberate_retunes(tmp_path):
+    import json
+
+    cfg = Config(state_dir=str(tmp_path))
+    _record_capture_stats(
+        cfg, "wlan1", -15, {"received": 1, "drops_kernel": 0, "drops_interface": 0},
+        restarted=True,
+    )
+    path = tmp_path / "capture-stats.json"
+    assert json.loads(path.read_text())["wlan1"]["restarts"] == 1
+    _record_capture_stats(
+        cfg, "wlan1", 0, {"received": 1, "drops_kernel": 0, "drops_interface": 0},
+        restarted=True, retune=True,
+    )
+    assert json.loads(path.read_text())["wlan1"]["restarts"] == 0
