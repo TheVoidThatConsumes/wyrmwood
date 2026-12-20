@@ -5,6 +5,9 @@ PKG_VERSION:=0.1.0
 PKG_RELEASE:=1
 PKG_LICENSE:=Apache-2.0
 PKG_MAINTAINER:=Wyrm contributors
+# Pure ucode/shell: one artifact for every target. The build system maps this
+# to Architecture: all (.ipk) or arch:noarch (.apk).
+PKGARCH:=all
 
 include $(INCLUDE_DIR)/package.mk
 

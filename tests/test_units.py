@@ -511,3 +511,12 @@ def test_apt_workflow_publishes_to_github_pages():
         "contents: write",
     ):
         assert needle in workflow
+
+
+def test_router_package_is_architecture_independent():
+    makefile = (
+        PACKAGING / "openwrt" / "wyrm-router" / "Makefile"
+    ).read_text(encoding="utf-8")
+    # Script-only package: one artifact for every OpenWrt target, not one
+    # per router architecture.
+    assert "PKGARCH:=all" in makefile
