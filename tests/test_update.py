@@ -131,6 +131,9 @@ def test_installed_mismatches_reports_missing_components(monkeypatch):
 
 def test_check_does_not_offer_same_release_repair_for_patch_skew(tmp_path, monkeypatch):
     _release(tmp_path, "0.4.0")
+    # Discovery also looks at the current directory: never let a built
+    # dist/ in the checkout leak into this test.
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(update, "PRODUCT_VERSION", "0.4.0")
     monkeypatch.setattr(update, "DEFAULT_UPDATE_DIRS", (tmp_path,))
     monkeypatch.setattr(update, "MEDIA_ROOTS", ())
