@@ -99,12 +99,28 @@ ssh root@ROUTER wyrm-router-verify
 In Oculi's enforcer configuration:
 
 - base URL: `https://ROUTER/cgi-bin/wyrm-router/actions`
-- bearer token: `ssh root@ROUTER wyrm-router-token`
+- bearer token: `ssh root@ROUTER wyrm-router-token` (Oculi stores it in a
+  0600 `token_file`, never inline in its config)
+- TLS: uhttpd serves a self-signed certificate, so pin it instead of using
+  the system trust store. Export it with
+  `scripts/build-router-ipk.sh --ssh root@ROUTER --export-ca` (writes
+  `router-ca.pem` into the output dir) and point Oculi's `wyrm.cafile` at
+  it. The reference router's certificate carries `IP:192.168.1.1` plus the
+  router hostnames in its SANs, so verification passes with the URL host.
+  If you regenerate the router certificate, include the LAN IP as an IP SAN.
 
 Oculi remains the approval UI; the router enforces. The router speaks the
 same contract as the Wyrmwood host enforcer (`capabilities` list,
 `action_id`, `state`, `steps[].step`, `expires_at`, `undo`), so the Oculi
 device view works against either endpoint.
+
+Rotate the token (e.g. after it was exposed, or when re-pairing):
+
+```sh
+ssh root@ROUTER 'umask 077; ucode -e '\''let fs = require("fs"); let f = fs.open("/dev/urandom", "r"); let b = f.read(32); f.close(); print(b64enc(b), "\n");'\'' > /etc/wyrm-router/token.new && mv /etc/wyrm-router/token.new /etc/wyrm-router/token && chmod 0600 /etc/wyrm-router/token'
+```
+
+The agent reads the token on every request, so rotation needs no restart.
 
 ## Limits
 

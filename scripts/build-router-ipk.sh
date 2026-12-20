@@ -8,6 +8,10 @@
 #   build-router-ipk.sh --target ath79/generic [--output-dir DIR]
 #   build-router-ipk.sh --sdk-url URL.tar.xz|URL.tar.zst [--output-dir DIR]
 #
+# --export-ca (with --ssh) also fetches the router's uhttpd certificate to
+# DIR/router-ca.pem so a console can pin it (wyrm.cafile) instead of using
+# the system trust store.
+#
 # The snapshot SDK is downloaded once into DIR/.sdk and cached. The artifact
 # is a .apk on apk-based snapshots, a .ipk otherwise; both are looked for.
 set -euo pipefail
@@ -19,6 +23,7 @@ SSH_TARGET=
 TARGET=
 SDK_URL=
 INSTALL=0
+EXPORT_CA=0
 # Extra ssh/scp options, e.g. WYRM_ROUTER_SSH_OPTS="-i ~/.ssh/id_rsa_router".
 SSH_OPTS=${WYRM_ROUTER_SSH_OPTS:-}
 
@@ -28,6 +33,7 @@ while [ $# -gt 0 ]; do
 		--target) TARGET=$2; shift 2 ;;
 		--sdk-url) SDK_URL=$2; shift 2 ;;
 		--install) INSTALL=1; shift ;;
+		--export-ca) EXPORT_CA=1; shift ;;
 		--output-dir) OUT_DIR=$2; shift 2 ;;
 		*) echo "unknown argument: $1" >&2; exit 2 ;;
 	esac
@@ -141,4 +147,10 @@ fi
 
 if [ -n "$SSH_TARGET" ] && [ "$INSTALL" != 1 ]; then
 	echo "to install: $0 --ssh $SSH_TARGET --install"
+fi
+
+if [ -n "$SSH_TARGET" ] && [ "$EXPORT_CA" = 1 ]; then
+	CERT=$(ssh $SSH_OPTS "$SSH_TARGET" 'uci get uhttpd.main.cert 2>/dev/null || echo /etc/uhttpd.crt')
+	scp -O $SSH_OPTS "$SSH_TARGET:$CERT" "$OUT_DIR/router-ca.pem"
+	echo "router CA exported to $OUT_DIR/router-ca.pem (pin it as wyrm.cafile)"
 fi
