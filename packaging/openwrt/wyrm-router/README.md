@@ -102,7 +102,7 @@ In Oculi's enforcer configuration:
 - bearer token: `ssh root@ROUTER wyrm-router-token` (Oculi stores it in a
   0600 `token_file`, never inline in its config)
 - TLS: uhttpd's certificate is signed by a local CA, so pin that CA instead
-  of using the system trust store. `sudo wyrm router pair` does it in one
+  of using the system trust store. `wyrm router pair` does it in one
   action (reads the token and CA over SSH, writes Oculi's `wyrm` block and
   verifies capabilities). Manually,
   `scripts/build-router-ipk.sh --ssh root@ROUTER --export-ca` writes

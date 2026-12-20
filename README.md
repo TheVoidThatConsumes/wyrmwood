@@ -368,8 +368,8 @@ that as the remaining action.
 The optional OpenWrt router enforcer is paired the same way:
 
 ```bash
-sudo wyrm router pair                      # discovers the default gateway
-sudo wyrm router pair --host root@192.168.1.1
+wyrm router pair                      # discovers the default gateway
+wyrm router pair --host root@192.168.1.1
 wyrm router status                         # capabilities and lockout guard
 ```
 
