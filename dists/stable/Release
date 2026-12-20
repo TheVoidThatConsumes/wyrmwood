@@ -1,0 +1,24 @@
+Architectures: all
+Codename: stable
+Components: main
+Date: Sun, 20 Dec 2026 11:29:07 +0000
+Description: Wyrmwood 802.11 intrusion detection sensor
+Label: Wyrmwood
+Origin: Wyrmwood
+Suite: stable
+MD5Sum:
+ 5c9a50847eace266ab760672afc742ca              194 Release
+ fe102914456c129ed8531b3efaafe60b              897 main/binary-all/Packages
+ baa4eb2654066188056147e11f9bb250              604 main/binary-all/Packages.gz
+SHA1:
+ 763978a0860de3125478453402b32786c4ea62d9              194 Release
+ 77c3b548af74a7b7b95692dc7402b54d68a74eb4              897 main/binary-all/Packages
+ a51085274600674f9d381b325870c23bdb38ddc1              604 main/binary-all/Packages.gz
+SHA256:
+ ae4cfc00af3ef98bc6cadbcc6db11755711a0e6e915dabccc0c871b13cbde130              194 Release
+ ddc071ac3d357631dc6c1d66e68208003606e1c99828fb0207ed929d30ef36e0              897 main/binary-all/Packages
+ 73238e73d1040e8767a2201a2efcdca17915330576b218d9465ad7350c8346d9              604 main/binary-all/Packages.gz
+SHA512:
+ 2c60b7870d804069229f6c2bbc4df5e88d8501f551c0d4e4995abf0639b1b8ffb0715a45dc2c01beeae060fecc63d7f12d8be789f1e6e7084618f439adb1831e              194 Release
+ 4748dd0aedc02d9fe39bbfe9accc585480ede0b724608374979ebca71f1670b35a847ce59429feacc40903f4090c2f74c2d1e0d608712e77491724e3cbbc5e64              897 main/binary-all/Packages
+ e0d905f30ce932162a4995f3b6aa42fe9015afdac0e8859bec3dc5e0f9cd74116687ca923f5c21f94e90f8bb7cbb589ff6756fe3b92d143c558622dca90d26b8              604 main/binary-all/Packages.gz

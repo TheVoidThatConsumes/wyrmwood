@@ -1,0 +1,20 @@
+Package: wyrmwood
+Architecture: all
+Version: 0.4.2
+Priority: optional
+Section: net
+Maintainer: Wyrmwood contributors
+Depends: python3, python3-venv, python3-pip, tcpdump, iw, wireless-regdb, libpcap0.8, wireguard-tools, ieee-data
+Recommends: tshark
+Filename: pool/main/w/wyrmwood/wyrmwood_0.4.2_all.deb
+Size: 260036
+MD5sum: d83f1bd7edd5ffbf41b8b5a783f7c253
+SHA1: b69879e2476d15393ac8b3f761c5d1e71911fcd7
+SHA256: 480c39029887e2e03ae44c500660aeb1827a5b5a2aa96185d0ab33da09f53942
+SHA512: d4ec6600d55f4cbcb3f76de960a6a340ddedca4b520d0c1c178c1080ff4b38c1c203b895a73aa83bf241fdc5e873ce15f47e70a8fbe1b6243b8064236781441b
+Description: 802.11 wireless intrusion detection sensor
+ A small, installable 802.11 intrusion detection sensor for Linux:
+ monitor-mode capture, management-frame flood/evil-twin/PMF detection,
+ device timelines, opt-in WireGuard VPN and passive honeypot, and Oculi
+ SIEM delivery.
+
