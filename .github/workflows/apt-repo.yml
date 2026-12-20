@@ -23,16 +23,20 @@ concurrency:
 
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    # Self-hosted like CI: no GitHub-hosted minutes, and the host already
+    # has dpkg-deb, gpg and apt-ftparchive.
+    runs-on: [self-hosted, wyrm-pc]
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Install apt-ftparchive
+      - name: Install apt-ftparchive if missing
         run: |
-          sudo apt-get update
-          sudo apt-get install -y apt-utils
+          if ! command -v apt-ftparchive >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y apt-utils
+          fi
 
       - name: Build the .deb
         run: scripts/build-deb.sh
