@@ -86,6 +86,10 @@ if [ "${APT_UNSIGNED:-0}" = "1" ]; then
   echo "warning: repository is unsigned (APT_UNSIGNED=1)" >&2
 else
   KEY="${APT_GPG_KEY:?set APT_GPG_KEY (or APT_UNSIGNED=1 for local tests)}"
+  if ! gpg --batch --list-secret-keys "$KEY" >/dev/null 2>&1; then
+    echo "build-apt-repo: no secret key for $KEY in GNUPGHOME" >&2
+    exit 1
+  fi
   GPG=(gpg --batch --yes --armor --default-key "$KEY")
   if [ -n "${APT_GPG_PASSPHRASE_FILE:-}" ]; then
     GPG+=(--pinentry-mode loopback --passphrase-file "$APT_GPG_PASSPHRASE_FILE")

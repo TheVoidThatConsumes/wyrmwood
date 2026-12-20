@@ -51,7 +51,9 @@ jobs:
             exit 1
           fi
           install -d -m 0700 "$RUNNER_TEMP/gnupg"
-          echo "GNUPGHOME=$RUNNER_TEMP/gnupg" >> "$GITHUB_ENV"
+          # GITHUB_ENV only reaches later steps; this step must export it too.
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"
           printf '%s\n' "$APT_GPG_PRIVATE_KEY" | gpg --batch --import
           key="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')"
           test -n "$key"
@@ -72,7 +74,7 @@ jobs:
           else
             git worktree add --detach _apt
             git -C _apt checkout --orphan gh-pages
-            git -C _apt rm -rf .
+            git -C _apt rm -rf --quiet .
           fi
           scripts/build-apt-repo.sh _apt dist/wyrmwood_*_all.deb
           git -C _apt add -A
