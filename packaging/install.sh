@@ -5,6 +5,10 @@
 set -euo pipefail
 
 IFACE="${WYRM_INTERFACE:-wlan1}"
+# An apt upgrade reruns this installer with no flags; it must keep the
+# interface the sensor is already configured for.
+IFACE_EXPLICIT=0
+[ -n "${WYRM_INTERFACE:-}" ] && IFACE_EXPLICIT=1
 CHANNEL="${WYRM_CHANNEL:-6}"
 ALLOW_DEFAULT=0
 # Offensive tooling (aireplay-ng) is only installed when the operator asks
@@ -30,7 +34,7 @@ SENSOR_ID="${WYRM_SENSOR_ID:-}"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --interface) IFACE="${2:?missing value}"; shift 2 ;;
+    --interface) IFACE="${2:?missing value}"; IFACE_EXPLICIT=1; shift 2 ;;
     --channel)   CHANNEL="${2:?missing value}"; shift 2 ;;
     --allow-default-interface) ALLOW_DEFAULT=1; shift ;;
     --with-live-test) WITH_LIVE_TEST=1; shift ;;
@@ -70,6 +74,27 @@ if [ -n "$OCULI_URL" ] && [ -z "$OCULI_TOKEN" ]; then
   fi
 fi
 
+CONFIG="/etc/wyrm/config.json"
+# On an upgrade (the .deb postinst runs this with no flags) keep the
+# configured monitor interface instead of falling back to wlan1. An explicit
+# --interface or WYRM_INTERFACE always wins.
+if [ "$IFACE_EXPLICIT" -eq 0 ] && [ -r "$CONFIG" ]; then
+  CONFIGURED_IFACE="$(python3 - "$CONFIG" 2>/dev/null <<'PY' || true
+import json, sys
+data = json.load(open(sys.argv[1]))
+value = data.get("interface") or ""
+if not value:
+    interfaces = (data.get("capture") or {}).get("interfaces") or []
+    value = interfaces[0] if interfaces else ""
+print(value)
+PY
+)"
+  if [ -n "$CONFIGURED_IFACE" ]; then
+    IFACE="$CONFIGURED_IFACE"
+    echo "  keeping the configured interface: $IFACE"
+  fi
+fi
+
 if ! [[ "$IFACE" =~ ^[A-Za-z0-9_.:-]{1,32}$ ]]; then
   echo "wyrm: invalid interface name: $IFACE" >&2
   exit 2
@@ -86,7 +111,6 @@ fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VENV="/opt/wyrm/venv"
-CONFIG="/etc/wyrm/config.json"
 TMP_TOKEN=""
 TMP_UPGRADE=""
 cleanup() {

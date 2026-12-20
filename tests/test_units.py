@@ -477,3 +477,37 @@ def test_release_ships_the_short_upgrade_entrypoint():
     assert "README-pypi.md upgrade LICENSE" in release
     wrapper = (PACKAGING / ".." / "upgrade").read_text(encoding="utf-8")
     assert "packaging/deploy-host.sh" in wrapper
+
+
+def test_installer_keeps_the_configured_interface_on_upgrade():
+    installer = (PACKAGING / "install.sh").read_text(encoding="utf-8")
+    # apt reruns the postinst with no flags; never fall back to wlan1 then.
+    assert "IFACE_EXPLICIT" in installer
+    assert "keeping the configured interface" in installer
+
+
+def test_apt_repo_builder_indexes_and_signs():
+    script = (PACKAGING / ".." / "scripts" / "build-apt-repo.sh").read_text(
+        encoding="utf-8"
+    )
+    assert "apt-ftparchive packages" in script
+    assert "binary-all" in script
+    assert "--clearsign" in script
+    assert "Release.gpg" in script
+    assert "APT_GPG_KEY" in script
+    # An old .deb in the pool must survive a publish.
+    assert "cp -p" in script
+
+
+def test_apt_workflow_publishes_to_github_pages():
+    workflow = (
+        PACKAGING / ".." / ".github" / "workflows" / "apt-repo.yml"
+    ).read_text(encoding="utf-8")
+    for needle in (
+        "gh-pages",
+        "APT_GPG_PRIVATE_KEY",
+        "build-apt-repo.sh",
+        "build-deb.sh",
+        "contents: write",
+    ):
+        assert needle in workflow

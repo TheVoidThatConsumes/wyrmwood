@@ -1,0 +1,80 @@
+name: APT repository
+
+# Publishes a signed APT repository to the gh-pages branch after a GitHub
+# release is published (or on demand). Users then install with apt:
+#   deb [signed-by=/etc/apt/keyrings/wyrmwood.asc] \
+#     https://<owner>.github.io/wyrmwood stable main
+#
+# One-time setup is documented in RELEASING.md: an OpenPGP signing key in the
+# APT_GPG_PRIVATE_KEY secret (optional APT_GPG_PASSPHRASE) and GitHub Pages
+# enabled for the gh-pages branch.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apt-repository
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install apt-ftparchive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apt-utils
+
+      - name: Build the .deb
+        run: scripts/build-deb.sh
+
+      - name: Import the APT signing key
+        env:
+          APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+          APT_GPG_PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
+        run: |
+          if [ -z "$APT_GPG_PRIVATE_KEY" ]; then
+            echo "APT_GPG_PRIVATE_KEY is not set; see RELEASING.md" >&2
+            exit 1
+          fi
+          install -d -m 0700 "$RUNNER_TEMP/gnupg"
+          echo "GNUPGHOME=$RUNNER_TEMP/gnupg" >> "$GITHUB_ENV"
+          printf '%s\n' "$APT_GPG_PRIVATE_KEY" | gpg --batch --import
+          key="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')"
+          test -n "$key"
+          echo "APT_GPG_KEY=$key" >> "$GITHUB_ENV"
+          if [ -n "$APT_GPG_PASSPHRASE" ]; then
+            printf '%s\n' "$APT_GPG_PASSPHRASE" > "$RUNNER_TEMP/apt-passphrase"
+            chmod 600 "$RUNNER_TEMP/apt-passphrase"
+            echo "APT_GPG_PASSPHRASE_FILE=$RUNNER_TEMP/apt-passphrase" >> "$GITHUB_ENV"
+          fi
+
+      - name: Publish to gh-pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            git fetch origin gh-pages
+            git worktree add --detach _apt FETCH_HEAD
+          else
+            git worktree add --detach _apt
+            git -C _apt checkout --orphan gh-pages
+            git -C _apt rm -rf .
+          fi
+          scripts/build-apt-repo.sh _apt dist/wyrmwood_*_all.deb
+          git -C _apt add -A
+          if git -C _apt diff --cached --quiet; then
+            echo "APT repository already up to date"
+            exit 0
+          fi
+          git -C _apt commit -m "apt: publish $(basename dist/wyrmwood_*_all.deb)"
+          git -C _apt push origin HEAD:gh-pages

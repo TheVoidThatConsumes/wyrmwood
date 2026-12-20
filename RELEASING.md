@@ -149,3 +149,58 @@ sudo bash packaging/deploy-host.sh \
   --release dist/wyrm-<version>.tar.gz \
   --verify-openssl packaging/wyrm-release-ed25519.pub
 ```
+
+## APT repository (GitHub Pages)
+
+`.github/workflows/apt-repo.yml` builds the `.deb`, regenerates a signed APT
+repository and pushes it to the `gh-pages` branch. It runs when a GitHub
+release is published, or manually from Actions -> APT repository -> Run
+workflow. `scripts/build-apt-repo.sh` keeps every `.deb` already in the pool,
+so old versions stay installable.
+
+One-time setup:
+
+1. Create a dedicated OpenPGP signing key and keep it with the other release
+   keys (never in the repository):
+
+   ```bash
+   gpg --quick-generate-key "Wyrmwood APT signing key" rsa4096 sign 2y
+   fpr="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')"
+   gpg --armor --export-secret-keys "$fpr" > /path/to/offline/keys/wyrm-apt-key.asc
+   gpg --armor --export "$fpr" > /path/to/offline/keys/wyrmwood-archive-keyring.asc
+   ```
+
+2. Store the private key as a repository secret (add the passphrase secret
+   only if the key has one):
+
+   ```bash
+   gh secret set APT_GPG_PRIVATE_KEY < /path/to/offline/keys/wyrm-apt-key.asc
+   gh secret set APT_GPG_PASSPHRASE    # optional; paste the passphrase
+   ```
+
+3. Enable Pages: repository Settings -> Pages -> Source: "Deploy from a
+   branch", branch `gh-pages`, folder `/ (root)`.
+
+Users then install and upgrade with apt:
+
+```bash
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://<owner>.github.io/wyrmwood/wyrmwood-archive-keyring.asc \
+  | sudo tee /etc/apt/keyrings/wyrmwood.asc >/dev/null
+echo "deb [signed-by=/etc/apt/keyrings/wyrmwood.asc] https://<owner>.github.io/wyrmwood stable main" \
+  | sudo tee /etc/apt/sources.list.d/wyrmwood.list
+sudo apt update
+sudo apt install wyrmwood
+# later
+sudo apt update && sudo apt upgrade
+```
+
+Build a repository locally with a test key:
+
+```bash
+APT_GPG_KEY=<fingerprint> scripts/build-apt-repo.sh /tmp/apt-repo \
+  dist/wyrmwood_<version>_all.deb
+```
+
+The offline/USB path is unchanged: the signed product bundle and `.deb` remain
+the same-LAN install route when no apt repository is reachable.
