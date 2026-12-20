@@ -340,6 +340,34 @@ def register(sub) -> None:
     )
     _add_config(cserve)
 
+    p = sub.add_parser(
+        "router",
+        help="pair Oculi with the OpenWrt router enforcer over SSH",
+    )
+    rsub = p.add_subparsers(dest="action", required=False)
+    p.set_defaults(
+        action="status",
+        host=None,
+        oculi_config=None,
+        token_file=None,
+        ca_file=None,
+        json=False,
+    )
+    rpair = rsub.add_parser("pair")
+    rpair.add_argument(
+        "--host",
+        default=None,
+        metavar="[USER@]HOST",
+        help="router SSH target (default: the default gateway)",
+    )
+    rpair.add_argument("--oculi-config", default=None, metavar="PATH")
+    rpair.add_argument("--token-file", default=None, metavar="PATH")
+    rpair.add_argument("--ca-file", default=None, metavar="PATH")
+    rpair.add_argument("--json", action="store_true")
+    rstatus = rsub.add_parser("status")
+    rstatus.add_argument("--oculi-config", default=None, metavar="PATH")
+    rstatus.add_argument("--json", action="store_true")
+
     p = sub.add_parser("update", help="install the newest signed release")
     p.add_argument("--check", action="store_true", help="check for an update and exit")
     p.add_argument("--dry-run", action="store_true", help="verify without installing")
@@ -1262,6 +1290,42 @@ def cmd_mirror(args) -> int:
     return 0 if healthy else 1
 
 
+def cmd_router(args) -> int:
+    from .router import PairingError, pair, status
+
+    try:
+        if args.action == "pair":
+            result = pair(
+                args.host,
+                oculi_config=args.oculi_config,
+                token_file=args.token_file,
+                ca_file=args.ca_file,
+            )
+        else:
+            result = status(oculi_config=args.oculi_config)
+    except PairingError as exc:
+        print(f"wyrm: {exc}", file=sys.stderr)
+        return 2
+    if getattr(args, "json", False):
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 0
+    if args.action == "pair":
+        print(f"router: {result['host']} ({result['base_url']})")
+        print(f"Oculi config: {result['oculi_config']}")
+        print(f"Router token: {result['token_file']} (0600)")
+        print(f"Router CA: {result['cafile']}")
+        print(f"capabilities: {', '.join(result['capabilities']) or 'none'}")
+        print("Oculi: restart required to load the new token and CA")
+    else:
+        print(f"router: {result['base_url']}")
+        print(f"capabilities: {', '.join(result['capabilities']) or 'none'}")
+        for name, detail in sorted(result.get("details", {}).items()):
+            state = "supported" if detail.get("supported") else "unsupported"
+            reason = detail.get("reason")
+            print(f"  {name}: {state}{f' ({reason})' if reason else ''}")
+    return 0
+
+
 def cmd_control(args) -> int:
     if getattr(args, "action", "enable") == "serve":
         from .control import ControlServer
@@ -1533,6 +1597,8 @@ def dispatch(args) -> int:
         return cmd_upgrade(args)
     if args.command == "control":
         return cmd_control(args)
+    if args.command == "router":
+        return cmd_router(args)
     if args.command == "update":
         return cmd_update(args)
     if args.command == "test":

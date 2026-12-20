@@ -150,7 +150,15 @@ if [ -n "$SSH_TARGET" ] && [ "$INSTALL" != 1 ]; then
 fi
 
 if [ -n "$SSH_TARGET" ] && [ "$EXPORT_CA" = 1 ]; then
-	CERT=$(ssh $SSH_OPTS "$SSH_TARGET" 'uci get uhttpd.main.cert 2>/dev/null || echo /etc/uhttpd.crt')
-	scp -O $SSH_OPTS "$SSH_TARGET:$CERT" "$OUT_DIR/router-ca.pem"
+	# Prefer the CA certificate installed beside uhttpd; fall back to the
+	# configured leaf certificate for self-signed setups. Use ssh+cat
+	# because stripped OpenWrt images may lack scp/sftp.
+	ssh $SSH_OPTS "$SSH_TARGET" '
+		if [ -r /etc/uhttpd-ca.crt ]; then
+			cat /etc/uhttpd-ca.crt
+		else
+			cert=$(uci get uhttpd.main.cert 2>/dev/null || echo /etc/uhttpd.crt)
+			cat "$cert"
+		fi' > "$OUT_DIR/router-ca.pem"
 	echo "router CA exported to $OUT_DIR/router-ca.pem (pin it as wyrm.cafile)"
 fi

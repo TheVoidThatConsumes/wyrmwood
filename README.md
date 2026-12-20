@@ -365,6 +365,18 @@ taken), writes Oculi's `wyrm` block and a `0600` token file, and enables/starts
 control endpoint. Restart Oculi once to load the token; the command reports
 that as the remaining action.
 
+The optional OpenWrt router enforcer is paired the same way:
+
+```bash
+sudo wyrm router pair                      # discovers the default gateway
+sudo wyrm router pair --host root@192.168.1.1
+wyrm router status                         # capabilities and lockout guard
+```
+
+`router pair` reads the bearer token and the router CA over SSH, writes both
+into Oculi's configuration (token file `0600`), and verifies the capabilities
+endpoint with the pinned CA. The token is never printed.
+
 For a non-Oculi integration, `control.enabled=true` runs the authenticated
 HTTP API in `wyrm-control.service` (unprivileged `wyrm` user, primary group
 `wyrm-control`, supplementary group `wyrm`). The root `wyrm-enforcer.service`

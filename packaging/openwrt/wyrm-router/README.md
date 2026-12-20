@@ -101,13 +101,17 @@ In Oculi's enforcer configuration:
 - base URL: `https://ROUTER/cgi-bin/wyrm-router/actions`
 - bearer token: `ssh root@ROUTER wyrm-router-token` (Oculi stores it in a
   0600 `token_file`, never inline in its config)
-- TLS: uhttpd serves a self-signed certificate, so pin it instead of using
-  the system trust store. Export it with
-  `scripts/build-router-ipk.sh --ssh root@ROUTER --export-ca` (writes
-  `router-ca.pem` into the output dir) and point Oculi's `wyrm.cafile` at
-  it. The reference router's certificate carries `IP:192.168.1.1` plus the
+- TLS: uhttpd's certificate is signed by a local CA, so pin that CA instead
+  of using the system trust store. `sudo wyrm router pair` does it in one
+  action (reads the token and CA over SSH, writes Oculi's `wyrm` block and
+  verifies capabilities). Manually,
+  `scripts/build-router-ipk.sh --ssh root@ROUTER --export-ca` writes
+  `router-ca.pem` into the output dir: it exports `/etc/uhttpd-ca.crt` when
+  present and falls back to the uhttpd certificate. Point Oculi's
+  `wyrm.cafile` at it. The certificate must carry `IP:192.168.1.1` plus the
   router hostnames in its SANs, so verification passes with the URL host.
-  If you regenerate the router certificate, include the LAN IP as an IP SAN.
+  If you regenerate the router certificate, include the LAN IP as an IP SAN
+  and install the CA at `/etc/uhttpd-ca.crt`.
 
 Oculi remains the approval UI; the router enforces. The router speaks the
 same contract as the Wyrmwood host enforcer (`capabilities` list,
