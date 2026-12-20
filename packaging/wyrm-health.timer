@@ -1,5 +1,8 @@
 [Unit]
 Description=wyrm: periodic wyrm-health heartbeat
+# Component mode only (see wyrm-health.service).
+ConditionPathExists=/etc/wyrm/component-mode
+Conflicts=wyrmd.service
 
 [Timer]
 OnBootSec=60s

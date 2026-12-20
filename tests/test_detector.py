@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+
+import pytest
 from scapy.all import Dot11, Dot11AssoReq, Dot11Auth, Dot11Beacon, Dot11Deauth, Dot11Disas, Dot11Elt, Dot11ProbeReq, Dot11ProbeResp, Ether, IP, RadioTap
 
 from wyrm.config import DetectionConfig
@@ -67,7 +70,7 @@ def test_deauth_flood_randomized_sources_is_detected():
     assert len(floods) == 1
     assert floods[0].bssid == AP
     assert floods[0].src_mac is None  # aggregate: no single source
-    assert floods[0].count == 3  # fires at threshold crossing
+    assert floods[0].count == 5  # whole burst in the window, not just threshold
     assert floods[0].severity == "high"
 
 
@@ -110,7 +113,37 @@ def test_mixed_sources_fire_aggregate_only():
     floods = [a for a in detect_packets(packets, cfg) if a.type == "DEAUTH_FLOOD"]
     assert len(floods) == 1
     assert floods[0].src_mac is None
-    assert floods[0].count == 4  # fires at threshold crossing
+    assert floods[0].count == 5  # total across the burst window
+
+
+def test_deauth_flood_reports_total_and_duration():
+    cfg = DetectionConfig(window_seconds=10, deauth_threshold=5)
+    packets = [deauth(ts=1000 + i * 0.1) for i in range(15)]  # 1.4 s burst
+    floods = [a for a in detect_packets(packets, cfg) if a.type == "DEAUTH_FLOOD"]
+    assert len(floods) == 1
+    assert floods[0].count == 15
+    assert floods[0].first_seen != floods[0].last_seen
+    from datetime import datetime
+
+    first = datetime.fromisoformat(floods[0].first_seen.replace("Z", "+00:00"))
+    last = datetime.fromisoformat(floods[0].last_seen.replace("Z", "+00:00"))
+    assert (last - first).total_seconds() == pytest.approx(1.4, abs=1e-3)
+
+
+def test_deauth_flood_window_closes_during_streaming():
+    from wyrm_ids.detector import Detector
+
+    cfg = DetectionConfig(window_seconds=10, deauth_threshold=3)
+    detector = Detector(cfg)
+    alerts = []
+    for i in range(4):
+        alerts.extend(detector.feed(deauth(ts=1000 + i * 0.1), i + 1))
+    assert not any(a.type == "DEAUTH_FLOOD" for a in alerts)
+    # A later frame closes the window and releases the full burst summary.
+    alerts.extend(detector.feed(beacon("late", ts=1015), 5))
+    floods = [a for a in alerts if a.type == "DEAUTH_FLOOD"]
+    assert len(floods) == 1
+    assert floods[0].count == 4
 
 
 def test_deauth_below_threshold_is_quiet():
@@ -171,6 +204,46 @@ def test_rogue_ap_allowlist():
     packets = [beacon("evil", src="cc:cc:cc:cc:cc:cc", bssid="cc:cc:cc:cc:cc:cc", ts=1000)]
     alerts = detect_packets(packets, cfg)
     assert any(a.type == "ROGUE_AP" and a.bssid == "cc:cc:cc:cc:cc:cc" for a in alerts)
+
+
+def test_rogue_aps_collapse_to_one_alert_per_window():
+    import json
+
+    cfg = DetectionConfig(window_seconds=10, rogue_ap_allowlist=[AP])
+    packets = []
+    for idx, bssid in enumerate(
+        ("cc:00:00:00:00:01", "cc:00:00:00:00:02", "cc:00:00:00:00:03")
+    ):
+        for beacon_idx in range(3):
+            packets.append(
+                beacon(
+                    f"Rogue{idx}",
+                    src=bssid,
+                    bssid=bssid,
+                    ts=1000 + idx * 0.1 + beacon_idx * 0.01,
+                )
+            )
+    alerts = [a for a in detect_packets(packets, cfg) if a.type == "ROGUE_AP"]
+    assert len(alerts) == 1
+    assert alerts[0].bssid is None
+    assert alerts[0].count == 9
+    evidence = json.loads(alerts[0].evidence)
+    assert evidence["distinct_bssids"] == 3
+    assert {row["bssid"] for row in evidence["rogue_bssids"]} == {
+        "cc:00:00:00:00:01",
+        "cc:00:00:00:00:02",
+        "cc:00:00:00:00:03",
+    }
+
+
+def test_rogue_ap_emits_new_window_after_deadline():
+    cfg = DetectionConfig(window_seconds=10, rogue_ap_allowlist=[AP])
+    packets = [
+        beacon("Rogue", src="cc:00:00:00:00:01", bssid="cc:00:00:00:00:01", ts=1000),
+        beacon("Rogue", src="cc:00:00:00:00:01", bssid="cc:00:00:00:00:01", ts=1020),
+    ]
+    alerts = [a for a in detect_packets(packets, cfg) if a.type == "ROGUE_AP"]
+    assert len(alerts) == 2
 
 
 def test_non_80211_packets_are_ignored():
@@ -538,6 +611,28 @@ def test_wps_brute_from_probe_storm():
     assert any(a.type == "WPS_BRUTE" for a in alerts)
 
 
+def test_wps_auth_storm_reports_wps_with_source_not_just_auth_flood():
+    def auth_wps(src=STA, bssid=AP, ts=1000.0):
+        pkt = (
+            RadioTap()
+            / Dot11(type=0, subtype=11, addr1=bssid, addr2=src, addr3=bssid)
+            / Dot11Auth(algo=0, seqnum=1, status=0)
+            / Dot11Elt(ID=221, info=b"\x00\x50\xf2\x04\x10\x10\x00\x01\x10")
+        )
+        pkt.time = ts
+        return pkt
+
+    cfg = DetectionConfig(
+        window_seconds=10, detect_wps=True, wps_threshold=3, auth_threshold=100
+    )
+    packets = [auth_wps(ts=1000 + i * 0.2) for i in range(3)]
+    alerts = detect_packets(packets, cfg)
+    wps = [a for a in alerts if a.type == "WPS_BRUTE"]
+    assert len(wps) == 1
+    assert wps[0].src_mac == STA
+    assert not any(a.type == "AUTH_FLOOD" for a in alerts)
+
+
 def test_csa_alert():
     cfg = DetectionConfig(detect_csa=True)
     alerts = detect_packets([csa_beacon(ts=1000)], cfg)
@@ -892,4 +987,10 @@ def test_security_change_is_always_on_and_throttled():
     ]
     assert len(alerts) == 1
     assert alerts[0].bssid == AP
-    assert "previous_rsn" in alerts[0].evidence
+    assert alerts[0].ssid == "Corp"
+    evidence = json.loads(alerts[0].evidence)
+    assert "previous_rsn" in evidence
+    assert "observed_rsn" in evidence
+    assert "mfpc" in evidence["changed"]
+    assert evidence["previous"]["mfpc"] is False
+    assert evidence["observed"]["mfpc"] is True

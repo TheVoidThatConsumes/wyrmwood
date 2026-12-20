@@ -19,6 +19,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import logging
 import os
 import re
 import secrets
@@ -37,6 +38,11 @@ from wyrm.config import Config
 from wyrm.util import write_private_atomic
 
 SOCKET_PATH = Path(os.environ.get("WYRM_ENFORCER_SOCKET", "/run/wyrm-enforcer/enforcer.sock"))
+# Supplementary group granted only to the control plane unit
+# (wyrm-control.service); the peer gate below refuses everyone else.
+CONTROL_GROUP = "wyrm-control"
+
+LOG = logging.getLogger("wyrm.enforcer")
 AUDIT_KEY_PATH = Path("/etc/wyrm/enforcer-audit.key")
 TABLE = "wyrm_enforcer"
 MAC_RE = re.compile(r"^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$")
@@ -503,6 +509,23 @@ def handle(enforcer: Enforcer, request: dict) -> dict:
         return {"ok": False, "error": str(exc)[:200]}
 
 
+def _peer_authorized(
+    peer_uid: int, peer_gid: int, wyrm_uid: int | None, control_gid: int | None
+) -> bool:
+    """Only the control plane may drive enforcement.
+
+    The packet-parsing children run as the same uid (wyrm), so uid alone is
+    not enough. wyrm-control.service runs with primary group wyrm-control
+    (Group=wyrm-control, SupplementaryGroups=wyrm); SO_PEERCRED reports the
+    peer's effective primary gid. Nothing else running as wyrm holds that gid,
+    and the /proc lookup is avoided so ProtectProc=invisible cannot break the
+    legitimate caller. Missing user/group -> fail closed.
+    """
+    if control_gid is None or wyrm_uid is None:
+        return False
+    return peer_uid == wyrm_uid and peer_gid == control_gid
+
+
 def serve(config: Config) -> None:
     if os.geteuid() != 0:
         raise SystemExit("wyrm-enforcer must run as root")
@@ -515,13 +538,26 @@ def serve(config: Config) -> None:
         pass
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     server.bind(str(path))
-    os.chmod(path, 0o660)
     try:
         import grp
+        import pwd
 
-        os.chown(path, 0, grp.getgrnam("wyrm").gr_gid)
+        control_gid = grp.getgrnam(CONTROL_GROUP).gr_gid
+        wyrm_uid = pwd.getpwnam("wyrm").pw_uid
     except (KeyError, PermissionError, OSError):
-        pass
+        # Fail closed: without the control group nobody may connect.
+        control_gid, wyrm_uid = None, None
+        LOG.error(
+            "enforcer: group %s (or user wyrm) is missing; "
+            "all peer requests will be refused",
+            CONTROL_GROUP,
+        )
+    os.chmod(path, 0o660)
+    if control_gid is not None:
+        try:
+            os.chown(path, 0, control_gid)
+        except (PermissionError, OSError):
+            pass
     server.listen(8)
     server.settimeout(1.0)
     stop = threading.Event()
@@ -529,6 +565,13 @@ def serve(config: Config) -> None:
     def client(conn) -> None:
         try:
             conn.settimeout(10)
+            peer = conn.getsockopt(
+                socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")
+            )
+            peer_pid, peer_uid, peer_gid = struct.unpack("3i", peer)
+        except (OSError, struct.error):
+            peer_pid, peer_uid, peer_gid = -1, -1, -1
+        try:
             raw = b""
             while b"\n" not in raw and len(raw) < 65536:
                 chunk = conn.recv(4096)
@@ -536,7 +579,15 @@ def serve(config: Config) -> None:
                     break
                 raw += chunk
             request = json.loads(raw.split(b"\n", 1)[0] or b"{}")
-            if not isinstance(request, dict):
+            if not _peer_authorized(peer_uid, peer_gid, wyrm_uid, control_gid):
+                LOG.warning(
+                    "enforcer: refusing unauthorized peer pid=%s uid=%s gid=%s",
+                    peer_pid,
+                    peer_uid,
+                    peer_gid,
+                )
+                response = {"ok": False, "error": "peer not authorized for enforcement"}
+            elif not isinstance(request, dict):
                 response = {"ok": False, "error": "request must be an object"}
             else:
                 response = handle(enforcer, request)

@@ -9,7 +9,10 @@ health:
 - **health** - heartbeats and subsystem state for the local control API.
 
 The package also owns the local control API (loopback by default, bearer
-token), the device-timeline store, retention, scan-only mode for
+token; runs in its own `wyrm-control.service` unit as the unprivileged `wyrm`
+user), the root `wyrm-enforcer.service` it calls over a peer-credential-gated
+Unix socket, opt-in host active response (`wyrm respond`, off and dry-run by
+default), the device-timeline store, retention, scan-only mode for
 macOS/Windows, the Markdown/CSV reports, and the `wyrm` IDS subcommands.
 
 ```bash

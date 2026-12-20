@@ -44,6 +44,38 @@ def test_config_set_command(tmp_path):
     assert Config.load(path).detection.emit_single is True
 
 
+def test_config_set_list_value_prints_json_hint(tmp_path, capsys):
+    path = tmp_path / "config.json"
+    Config().save(path)
+    rc = cmd_config(
+        SimpleNamespace(
+            action="set",
+            config=str(path),
+            key="detection.rogue_ap_allowlist",
+            value="aa:bb:cc:dd:ee:ff",
+        )
+    )
+    err = capsys.readouterr().err
+    assert rc == 2
+    assert "JSON" in err
+    assert '["aa:bb:cc:dd:ee:ff"]' in err
+
+
+def test_config_set_list_value_accepts_json(tmp_path):
+    path = tmp_path / "config.json"
+    Config().save(path)
+    rc = cmd_config(
+        SimpleNamespace(
+            action="set",
+            config=str(path),
+            key="detection.rogue_ap_allowlist",
+            value='["aa:bb:cc:dd:ee:ff"]',
+        )
+    )
+    assert rc == 0
+    assert Config.load(path).detection.rogue_ap_allowlist == ["aa:bb:cc:dd:ee:ff"]
+
+
 def test_replay_writes_alerts(tmp_path):
     path = tmp_path / "config.json"
     cfg = Config(alert_file=str(tmp_path / "alerts.jsonl"))

@@ -20,7 +20,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import __version__
+from . import PRODUCT_VERSION
 
 DEFAULT_PUBKEY = Path("/etc/wyrm/wyrm-release-ed25519.pub")
 DEFAULT_MLDSA_PUBKEY = Path("/etc/wyrm/wyrm-release-mldsa.pub")
@@ -243,7 +243,11 @@ def verify(release: Release, pubkey: Path) -> None:
 
 
 def installed_mismatches() -> list[str]:
-    """Component distributions that are missing or off the product version."""
+    """Component distributions that are missing from the install.
+
+    Components patch independently of the product train, so versions are
+    reported, not compared against a single constant.
+    """
     from importlib.metadata import PackageNotFoundError, version
 
     problems: list[str] = []
@@ -255,25 +259,19 @@ def installed_mismatches() -> list[str]:
         "wyrm-canary",
         "wyrm-uplink",
         "wyrmwood",
+        "wyrmtap",
     ):
         try:
-            found = version(name)
+            version(name)
         except PackageNotFoundError:
             problems.append(f"{name} missing")
-            continue
-        if found != __version__:
-            problems.append(f"{name}={found}")
-    try:
-        version("wyrmtap")
-    except PackageNotFoundError:
-        problems.append("wyrmtap missing")
     return problems
 
 
 def check(explicit: Path | None = None, pubkey: Path | None = None) -> Release | None:
     """Return the newest release newer than the install, or a same-version repair."""
     candidates = discover(explicit)
-    current = _version_tuple(__version__)
+    current = _version_tuple(PRODUCT_VERSION)
     problems = installed_mismatches()
     for release in candidates:
         candidate = _version_tuple(release.version)
@@ -349,10 +347,10 @@ def run_update(
 ) -> int:
     release = check(explicit, pubkey)
     if release is None:
-        print(f"wyrm: up to date ({__version__})")
+        print(f"wyrm: up to date ({PRODUCT_VERSION})")
         return 0
     if check_only:
-        print(f"update available: {release.version} (installed {__version__})")
+        print(f"update available: {release.version} (installed {PRODUCT_VERSION})")
         return 0
     if dry_run:
         print(f"verified {release.version}; would install {release.tarball}")
@@ -364,7 +362,7 @@ def run_update(
     script = _deploy_script(staged)
     problems = installed_mismatches()
     repair = f" (repair: {', '.join(problems)})" if problems else ""
-    print(f"installing {release.version} (installed {__version__}){repair}")
+    print(f"installing {release.version} (installed {PRODUCT_VERSION}){repair}")
     try:
         verify(staged, trusted)
         proc = subprocess.run(

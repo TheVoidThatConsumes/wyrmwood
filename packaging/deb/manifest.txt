@@ -40,8 +40,11 @@ packaging/suricata-xfrmi.service
 packaging/suricata-xfrmi.yaml
 packaging/uninstall.sh
 packaging/windows/wyrm-scan-service.xml
+packaging/wyrm-canary.service
 packaging/wyrm-capture.service
+packaging/wyrm-control.service
 packaging/wyrm-detector.service
+packaging/wyrm-enforcer.service
 packaging/wyrm-health.service
 packaging/wyrm-health.timer
 packaging/wyrm-honeypot.service

@@ -55,9 +55,9 @@ configuration schema:
 
 | Version | Support | Security fixes until |
 |---|---|---|
-| 0.3.x (current minor) | Full: security, critical and regression fixes | Superseded minor + 6 months |
-| 0.2.x (previous minor) | Security fixes only | 2027-06-07 |
-| ≤ 0.1.x | End of life | None guaranteed; advisories and mitigations only |
+| 0.4.x (current minor) | Full: security, critical and regression fixes | Superseded minor + 6 months |
+| 0.3.x (previous minor) | Security fixes only | 2027-06-07 |
+| ≤ 0.2.x | End of life | None guaranteed; advisories and mitigations only |
 
 The latest minor receives full support. When a new minor ships, the previous
 minor moves to security-only support for six months, then to end of life.

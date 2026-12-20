@@ -94,6 +94,54 @@ def test_verify_round_trip_and_tamper(tmp_path):
         update.verify(release, pub)
 
 
+def test_installed_mismatches_does_not_flag_component_patch_skew(monkeypatch):
+    import importlib.metadata
+
+    versions = {
+        "wyrm-common": "0.4.1",
+        "wyrm-ids": "0.4.1",
+        "wyrm-vpn": "0.4.2",
+        "wyrm-pot": "0.4.1",
+        "wyrm-canary": "0.4.1",
+        "wyrm-uplink": "0.1.1",
+        "wyrmwood": "0.4.0",
+        "wyrmtap": "0.1.1",
+    }
+
+    def fake_version(name):
+        if name in versions:
+            return versions[name]
+        raise importlib.metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(importlib.metadata, "version", fake_version)
+    assert update.installed_mismatches() == []
+
+
+def test_installed_mismatches_reports_missing_components(monkeypatch):
+    import importlib.metadata
+
+    def fake_version(name):
+        if name == "wyrmtap":
+            raise importlib.metadata.PackageNotFoundError(name)
+        return "0.4.1"
+
+    monkeypatch.setattr(importlib.metadata, "version", fake_version)
+    assert update.installed_mismatches() == ["wyrmtap missing"]
+
+
+def test_check_does_not_offer_same_release_repair_for_patch_skew(tmp_path, monkeypatch):
+    _release(tmp_path, "0.4.0")
+    monkeypatch.setattr(update, "PRODUCT_VERSION", "0.4.0")
+    monkeypatch.setattr(update, "DEFAULT_UPDATE_DIRS", (tmp_path,))
+    monkeypatch.setattr(update, "MEDIA_ROOTS", ())
+    monkeypatch.setattr(update, "installed_mismatches", lambda: [])
+    monkeypatch.setattr(update, "find_pubkey", lambda explicit: tmp_path / "release.pub")
+    monkeypatch.setattr(update, "verify", lambda *a, **k: None)
+    assert update.check() is None
+    monkeypatch.setattr(update, "installed_mismatches", lambda: ["wyrmtap missing"])
+    assert update.check() is not None
+
+
 def test_run_update_check_only_does_not_need_root(tmp_path, monkeypatch, capsys):
     if not subprocess.run(["sh", "-c", "command -v openssl"], capture_output=True).returncode == 0:
         pytest.skip("openssl not available")

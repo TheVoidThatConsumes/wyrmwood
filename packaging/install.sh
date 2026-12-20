@@ -15,9 +15,10 @@ WITH_IKEV2="${WYRM_IKEV2:-0}"
 # The .deb postinst already holds the dpkg lock; never run apt/dnf/pacman from
 # there. The deb's Depends field supplies the required system packages.
 SKIP_PACKAGES="${WYRM_SKIP_PACKAGES:-0}"
-# The supervisor (wyrmd) is the default service model; --legacy-units opts
-# into the old split capture/detector/outbox model instead.
-LEGACY_UNITS=0
+# The supervisor (wyrmd) is the default service model; --component-units
+# opts into the split capture/detector/outbox/health model for debugging.
+# Component units refuse to start without /etc/wyrm/component-mode.
+COMPONENT_UNITS=0
 # Optional one-shot wiring: Oculi sink and sensor identity can be provided
 # here so a fresh install needs no post-install config commands.
 OCULI_URL="${WYRM_OCULI_URL:-}"
@@ -35,14 +36,14 @@ while [ "$#" -gt 0 ]; do
     --with-live-test) WITH_LIVE_TEST=1; shift ;;
     --with-ikev2) WITH_IKEV2=1; shift ;;
     --skip-packages) SKIP_PACKAGES=1; shift ;;
-    --legacy-units) LEGACY_UNITS=1; shift ;;
+    --component-units) COMPONENT_UNITS=1; shift ;;
     --oculi-url) OCULI_URL="${2:?missing value}"; shift 2 ;;
     --oculi-token-stdin) OCULI_TOKEN_STDIN=1; shift ;;
     --oculi-host) OCULI_HOST="${2:?missing value}"; shift 2 ;;
     --oculi-ca) OCULI_CA="${2:?missing value}"; shift 2 ;;
     --sensor-id) SENSOR_ID="${2:?missing value}"; shift 2 ;;
     -h|--help)
-      echo "usage: sudo $0 [--interface wlan1] [--channel 6] [--allow-default-interface] [--with-live-test] [--with-ikev2] [--skip-packages] [--legacy-units] [--oculi-url URL] [--oculi-token-stdin] [--oculi-host HOST] [--oculi-ca CA] [--sensor-id NAME]"
+      echo "usage: sudo $0 [--interface wlan1] [--channel 6] [--allow-default-interface] [--with-live-test] [--with-ikev2] [--skip-packages] [--component-units] [--oculi-url URL] [--oculi-token-stdin] [--oculi-host HOST] [--oculi-ca CA] [--sensor-id NAME]"
       exit 0
       ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -291,10 +292,11 @@ if [ -n "$SENSOR_ID" ]; then
 fi
 
 echo "[5/7] installing systemd units"
-# The supervisor (wyrmd) is the default service model; the legacy
-# capture/detector/outbox units are installed but only enabled with
-# --legacy-units.
+# The supervisor (wyrmd) is the default service model; the component
+# capture/detector/outbox/health units are installed but only enabled
+# with --component-units (and they stay inert without the marker).
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrmd.service /etc/systemd/system/
+install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-control.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-capture.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-detector.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-outbox.service /etc/systemd/system/
@@ -323,13 +325,17 @@ sysctl -p /etc/sysctl.d/99-wyrm-capture.conf >/dev/null 2>&1 || true
 systemctl daemon-reload
 
 echo "[6/7] starting services"
+# The enforcer socket gate and wyrm-control.service need this group.
+getent group wyrm-control >/dev/null 2>&1 || groupadd -r wyrm-control || true
 systemctl enable --now wyrm-monitor.timer
 systemctl start wyrm-monitor.service || true
 systemctl enable --now wyrm-retention.timer
 systemctl enable --now wyrm-vpn-verify.timer
 systemctl enable --now wyrm-vpn-secrets.timer
-if [ "$LEGACY_UNITS" = "1" ]; then
-  echo "  starting legacy unit model (capture/detector/outbox/health)"
+if [ "$COMPONENT_UNITS" = "1" ]; then
+  echo "  starting component mode (capture/detector/outbox/health run separately)"
+  touch /etc/wyrm/component-mode
+  systemctl disable --now wyrmd.service 2>/dev/null || true
   systemctl enable wyrm-detector.service
   systemctl start wyrm-detector.service || true
   systemctl enable wyrm-outbox.service
@@ -341,8 +347,18 @@ if [ "$LEGACY_UNITS" = "1" ]; then
     echo "  warning: capture did not start; check: sudo wyrm doctor"
 else
   echo "  starting supervisor model (wyrmd supervises capture/detector/outbox/health)"
+  rm -f /etc/wyrm/component-mode
+  systemctl disable --now wyrm-capture.service wyrm-detector.service \
+    wyrm-outbox.service wyrm-health.service wyrm-health.timer 2>/dev/null || true
   systemctl enable --now wyrmd.service || \
     echo "  warning: wyrmd did not start; check: sudo wyrm doctor"
+fi
+# The control plane is independent of the capture split: Oculi keeps working
+# in component/debug mode too. The enforcer is root and gates its socket on
+# the wyrm-control group, so enable both together.
+if "$VENV/bin/python" -c 'import json,sys; cfg=json.load(open(sys.argv[1])); sys.exit(0 if cfg.get("control", {}).get("enabled") else 1)' "$CONFIG" 2>/dev/null; then
+  systemctl enable --now wyrm-enforcer.service || true
+  systemctl enable --now wyrm-control.service || true
 fi
 
 echo "[7/7] checking the sensor"

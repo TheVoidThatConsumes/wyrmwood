@@ -8,7 +8,7 @@ from collections import Counter, defaultdict, deque
 from dataclasses import asdict, dataclass
 from typing import Iterable, Iterator
 
-from wyrmtap import Frame, WirelessError, fingerprint as _wireless_fingerprint, has_wps as _wireless_has_wps, iter_frames, parse_frame, rsn_digest as _wireless_rsn_digest, rsn_mfpc as _wireless_rsn_mfpc, ssid as _wireless_ssid, ssid_len as _wireless_ssid_len, ssids as _wireless_ssids, weird_reasons as _wireless_weird_reasons
+from wyrmtap import Frame, WirelessError, fingerprint as _wireless_fingerprint, has_wps as _wireless_has_wps, iter_frames, parse_frame, parse_rsn as _wireless_parse_rsn, rsn_digest as _wireless_rsn_digest, rsn_mfpc as _wireless_rsn_mfpc, ssid as _wireless_ssid, ssid_len as _wireless_ssid_len, ssids as _wireless_ssids, weird_reasons as _wireless_weird_reasons
 
 from wyrm.alerts import Alert
 from wyrm.config import Config, DetectionConfig
@@ -119,6 +119,29 @@ def _rsn_digest(packet) -> str | None:
     return _wireless_rsn_digest(frame) if frame is not None else None
 
 
+def _rsn_summary(packet) -> dict | None:
+    """Decoded RSN element for alert evidence; None when absent/malformed."""
+    frame = _as_frame(packet)
+    if frame is None:
+        return None
+    values = frame.ie_values(48)
+    if not values:
+        return None
+    try:
+        info = _wireless_parse_rsn(values[0])
+    except (WirelessError, TypeError, ValueError):
+        return None
+    return {
+        "version": info["version"],
+        "group_cipher": info["group_cipher"],
+        "pairwise_ciphers": list(info["pairwise_ciphers"]),
+        "akm_suites": list(info["akm_suites"]),
+        "capabilities": info["capabilities"],
+        "mfpc": info["mfpc"],
+        "mfpr": info["mfpr"],
+    }
+
+
 def _signal_dbm(packet) -> int | None:
     frame = _as_frame(packet)
     return frame.signal if frame is not None else None
@@ -146,6 +169,11 @@ class Detector:
         self.state_path = Path(state_path) if state_path is not None else None
         self._windows: dict[tuple, deque] = defaultdict(deque)
         self._last_alert: dict[tuple, float] = {}
+        # Burst/window alerts are finalized when their window closes (or in
+        # finish()) so count/first_seen/last_seen cover the whole burst, not
+        # just the frame that crossed the threshold.
+        self._pending: dict[tuple, dict] = {}
+        self._ready: list[Alert] = []
         self._beacons: dict[str, dict[str, float]] = defaultdict(dict)
         self._last_prune = 0.0
         self._allowlist = {mac_norm(m) for m in config.rogue_ap_allowlist if m}
@@ -170,6 +198,7 @@ class Detector:
         # detections work across pcaps and restarts.
         self._fingerprints: dict[str, set[str]] = {}
         self._rsn_digests: dict[str, str | None] = {}
+        self._rsn_summaries: dict[str, dict | None] = {}
         self._signals: dict[str, deque] = defaultdict(
             lambda: deque(maxlen=20)
         )
@@ -342,6 +371,7 @@ class Detector:
             (self._bssid_windows, MAX_BSSID_TABLES),
             (self._bssid_activity, MAX_BSSID_TABLES),
             (self._windows, MAX_WINDOWS),
+            (self._pending, MAX_WINDOWS),
             (self._last_alert, MAX_WINDOWS),
             (self._pmf_state, MAX_BSSID_TABLES),
             (self._kick_events, MAX_BSSID_TABLES),
@@ -521,6 +551,173 @@ class Detector:
             vendor=vendor,
         )
 
+    def _flush_expired(self, ts: float) -> None:
+        """Finalize bursts whose fixed window ended before this frame."""
+        for pkey, pending in list(self._pending.items()):
+            if ts > pending["deadline"]:
+                self._finalize_pending(pkey)
+
+    def _finalize_pending(self, pkey: tuple) -> None:
+        pending = self._pending.pop(pkey, None)
+        if pending is None:
+            return
+        kind = pending["kind"]
+        key = pending["key"]
+        if kind == "window":
+            self._windows.pop(key, None)
+            alert = self._make_alert(
+                type_=pending["type_"],
+                severity=pending["severity"],
+                src=pending["src"],
+                dst=pending["dst"],
+                bssid=pending["bssid"],
+                ssid=pending["ssid"],
+                channel=pending["channel"],
+                count=pending["count"],
+                first_ts=pending["first_ts"],
+                last_ts=pending["last_ts"],
+                frame_start=pending["first_frame"],
+                frame_end=pending["last_frame"],
+                protected=pending["protected"],
+            )
+        elif kind == "bssid":
+            self._bssid_windows.pop(key, None)
+            self._bssid_sources.pop(key, None)
+            alert = self._make_alert(
+                type_=pending["type_"],
+                severity=pending["severity"],
+                src=None,
+                dst=None,
+                bssid=pending["bssid"],
+                ssid=None,
+                channel=pending["channel"],
+                count=pending["count"],
+                first_ts=pending["first_ts"],
+                last_ts=pending["last_ts"],
+                frame_start=pending["first_frame"],
+                frame_end=pending["last_frame"],
+            )
+        elif kind == "rogue":
+            alert = self._finalize_rogue(pending)
+        else:
+            return
+        self._last_alert[key] = pending["last_ts"]
+        self._ready.append(alert)
+
+    def _finalize_rogue(self, pending: dict) -> Alert:
+        items = pending["items"]
+        ordered = sorted(items.items())
+        channel = pending["channel"]
+        if len(ordered) == 1:
+            bssid, item = ordered[0]
+            return self._make_alert(
+                type_="ROGUE_AP",
+                severity="medium",
+                src=item["src"] or bssid,
+                dst=item["dst"],
+                bssid=bssid,
+                ssid=item["ssid"],
+                channel=channel,
+                count=item["count"],
+                first_ts=item["first_ts"],
+                last_ts=item["last_ts"],
+                frame_start=item["first_frame"],
+                frame_end=item["last_frame"],
+                protected=item["protected"],
+            )
+        # Several rogue BSSIDs in one window collapse into one summary alert
+        # instead of one alert per neighbour AP per window.
+        payload: dict = {
+            "distinct_bssids": len(ordered),
+            "rogue_bssids": [
+                {"bssid": bssid, "count": item["count"], "ssid": item["ssid"]}
+                for bssid, item in ordered[:20]
+            ],
+        }
+        if self.evidence:
+            payload["pcap"] = self.evidence
+        return self._make_alert(
+            type_="ROGUE_AP",
+            severity="medium",
+            src=None,
+            dst=None,
+            bssid=None,
+            ssid=None,
+            channel=channel,
+            count=sum(item["count"] for _, item in ordered),
+            first_ts=pending["first_ts"],
+            last_ts=pending["last_ts"],
+            frame_start=pending["first_frame"],
+            frame_end=pending["last_frame"],
+            protected=pending["protected"],
+            evidence=json.dumps(payload, sort_keys=True),
+        )
+
+    def _rogue_ap_alert(
+        self,
+        *,
+        bssid: str | None,
+        src: str | None,
+        dst: str | None,
+        ssid: str | None,
+        ts: float,
+        frame_no: int,
+        channel: int | None,
+        protected: bool | None = None,
+    ) -> Alert | None:
+        """Accumulate rogue beacons into one per-window, per-channel alert."""
+        if (
+            not self.config.detect_rogue_ap
+            or not self._allowlist
+            or bssid is None
+            or bssid in self._allowlist
+        ):
+            return None
+        pkey = ("rogue", channel)
+        pending = self._pending.get(pkey)
+        if pending is not None and ts > pending["deadline"]:
+            self._finalize_pending(pkey)
+            pending = None
+        if pending is None:
+            pending = {
+                "kind": "rogue",
+                "key": ("ROGUE", channel),
+                "deadline": ts + self.config.window_seconds,
+                "channel": channel,
+                "items": {},
+                "first_ts": ts,
+                "first_frame": frame_no,
+                "last_ts": ts,
+                "last_frame": frame_no,
+                "protected": protected,
+            }
+            self._pending[pkey] = pending
+        item = pending["items"].get(bssid)
+        if item is None:
+            pending["items"][bssid] = {
+                "ssid": ssid,
+                "src": src,
+                "dst": dst,
+                "first_ts": ts,
+                "last_ts": ts,
+                "first_frame": frame_no,
+                "last_frame": frame_no,
+                "count": 1,
+                "protected": protected,
+            }
+        else:
+            item["last_ts"] = ts
+            item["last_frame"] = frame_no
+            item["count"] += 1
+            if ssid is not None:
+                item["ssid"] = ssid
+        pending["last_ts"] = ts
+        pending["last_frame"] = frame_no
+        if protected:
+            pending["protected"] = True
+        self._last_alert[("ROGUE", channel)] = ts
+        return None
+
     def _window_alert(
         self,
         *,
@@ -538,6 +735,19 @@ class Detector:
         protected: bool | None = None,
         single_type: str | None = None,
     ) -> Alert | None:
+        pkey = ("window",) + key
+        pending = self._pending.get(pkey)
+        if pending is not None:
+            if ts <= pending["deadline"]:
+                pending["count"] += 1
+                pending["last_ts"] = ts
+                pending["last_frame"] = frame_no
+                if protected:
+                    pending["protected"] = True
+                return None
+            self._finalize_pending(pkey)
+            self._windows.pop(key, None)
+
         dq = self._windows[key]
         dq.append((ts, frame_no))
         cutoff = ts - self.config.window_seconds
@@ -571,27 +781,29 @@ class Detector:
                 )
             return None
 
-        last = self._last_alert.get(key)
-        if last is not None and ts - last < self.config.window_seconds:
-            return None
-        self._last_alert[key] = ts
-
         first_ts, first_frame = dq[0]
-        return self._make_alert(
-            type_=type_,
-            severity=severity,
-            src=src,
-            dst=dst,
-            bssid=bssid,
-            ssid=ssid,
-            channel=channel,
-            count=len(dq),
-            first_ts=first_ts,
-            last_ts=ts,
-            frame_start=first_frame,
-            frame_end=frame_no,
-            protected=protected,
-        )
+        self._pending[pkey] = {
+            "kind": "window",
+            "key": key,
+            "deadline": first_ts + self.config.window_seconds,
+            "type_": type_,
+            "severity": severity,
+            "src": src,
+            "dst": dst,
+            "bssid": bssid,
+            "ssid": ssid,
+            "channel": channel,
+            "protected": protected,
+            "first_ts": first_ts,
+            "first_frame": first_frame,
+            "last_ts": ts,
+            "last_frame": frame_no,
+            "count": len(dq),
+        }
+        # Mark the throttle now so slow-deauth/other checks can see that a
+        # flood is already being reported for this key.
+        self._last_alert[key] = ts
+        return None
 
     def _pmf_alert(
         self,
@@ -650,6 +862,18 @@ class Detector:
         spoofed source MACs, which per-source windows cannot see (CRIT-1).
         """
         key = (type_, bssid)
+        pkey = ("bssid",) + key
+        pending = self._pending.get(pkey)
+        if pending is not None:
+            if ts <= pending["deadline"]:
+                pending["count"] += 1
+                pending["last_ts"] = ts
+                pending["last_frame"] = frame_no
+                return None
+            self._finalize_pending(pkey)
+            self._bssid_windows.pop(key, None)
+            self._bssid_sources.pop(key, None)
+
         dq = self._bssid_windows[key]
         counts = self._bssid_sources[key]
         src_key = src or "unknown"
@@ -665,26 +889,23 @@ class Detector:
         if len(dq) < threshold or len(counts) < 2:
             return None
 
-        last = self._last_alert.get(key)
-        if last is not None and ts - last < self.config.window_seconds:
-            return None
-        self._last_alert[key] = ts
-
         first_ts, first_frame, _ = dq[0]
-        return self._make_alert(
-            type_=type_,
-            severity=severity,
-            src=None,
-            dst=None,
-            bssid=None if bssid == "*" else bssid,
-            ssid=None,
-            channel=channel,
-            count=len(dq),
-            first_ts=first_ts,
-            last_ts=ts,
-            frame_start=first_frame,
-            frame_end=frame_no,
-        )
+        self._pending[pkey] = {
+            "kind": "bssid",
+            "key": key,
+            "deadline": first_ts + self.config.window_seconds,
+            "type_": type_,
+            "severity": severity,
+            "bssid": None if bssid == "*" else bssid,
+            "channel": channel,
+            "first_ts": first_ts,
+            "first_frame": first_frame,
+            "last_ts": ts,
+            "last_frame": frame_no,
+            "count": len(dq),
+        }
+        self._last_alert[key] = ts
+        return None
 
     def _slow_deauth_alert(
         self, *, bssid: str, src: str | None, ts: float, frame_no: int,
@@ -704,7 +925,11 @@ class Detector:
         if len(events) < threshold:
             return None
         # A burst already covered by the flood detector is not "low and slow".
-        for flood_key in (("DEAUTH", src, bssid), ("DEAUTH_BSSID", bssid)):
+        for flood_key in (
+            ("DEAUTH", src, bssid),
+            ("DEAUTH_BSSID", bssid),
+            ("DEAUTH_FLOOD", bssid),
+        ):
             flood_last = self._last_alert.get(flood_key)
             if flood_last is not None and ts - flood_last < 60:
                 return None
@@ -1122,8 +1347,15 @@ class Detector:
         )
 
     def _security_change_alert(
-        self, *, bssid: str, digest: str | None, ts: float, frame_no: int,
+        self,
+        *,
+        bssid: str,
+        digest: str | None,
+        ts: float,
+        frame_no: int,
         channel: int | None,
+        ssid: str | None = None,
+        summary: dict | None = None,
     ) -> Alert | None:
         """Always-on narrow check: RSN parameters changed for a known BSSID.
 
@@ -1135,35 +1367,61 @@ class Detector:
             return None
         if bssid not in self._rsn_digests:
             self._rsn_digests[bssid] = digest
+            self._rsn_summaries[bssid] = summary
             return None
         previous = self._rsn_digests[bssid]
         if previous is None:
             self._rsn_digests[bssid] = digest
+            self._rsn_summaries[bssid] = summary
             return None
         if previous == digest:
+            # Populate the decoded baseline if it came from unsummarised
+            # persistent state (known_devices carries only the digest).
+            self._rsn_summaries.setdefault(bssid, summary)
             return None
         key = ("SECURITY_CHANGE", bssid)
         last = self._last_alert.get(key)
         if last is not None and ts - last < self.config.window_seconds:
             return None
         self._last_alert[key] = ts
+        previous_summary = self._rsn_summaries.get(bssid)
+        changed: list[str] = []
+        if isinstance(previous_summary, dict) and isinstance(summary, dict):
+            for field in (
+                "version",
+                "group_cipher",
+                "pairwise_ciphers",
+                "akm_suites",
+                "mfpc",
+                "mfpr",
+            ):
+                if previous_summary.get(field) != summary.get(field):
+                    changed.append(field)
+        if not changed:
+            changed = ["rsn_element"]
+        evidence = {
+            "changed": changed,
+            "observed": summary,
+            "observed_rsn": digest,
+            "previous": previous_summary,
+            "previous_rsn": previous,
+        }
+        if ssid is not None:
+            evidence["ssid"] = ssid
         return self._make_alert(
             type_="SECURITY_CHANGE",
             severity="high",
             src=bssid,
             dst=None,
             bssid=bssid,
-            ssid=None,
+            ssid=ssid,
             channel=channel,
             count=1,
             first_ts=ts,
             last_ts=ts,
             frame_start=frame_no,
             frame_end=frame_no,
-            evidence=json.dumps(
-                {"previous_rsn": previous[:16], "observed_rsn": digest[:16]},
-                sort_keys=True,
-            ),
+            evidence=json.dumps(evidence, sort_keys=True),
         )
 
     def _security_alert(
@@ -1347,6 +1605,13 @@ class Detector:
         return summary
 
     def feed(self, packet, frame_no: int) -> list[Alert]:
+        alerts = self._feed_frame(packet, frame_no)
+        if self._ready:
+            alerts = list(alerts) + self._ready
+            self._ready = []
+        return alerts
+
+    def _feed_frame(self, packet, frame_no: int) -> list[Alert]:
         self._bound_tables()
         frame = _as_frame(packet)
         if frame is None or frame.type != 0:
@@ -1354,6 +1619,7 @@ class Detector:
 
         subtype = frame.subtype
         ts = frame.timestamp
+        self._flush_expired(ts)
         self._prune_state(ts)
         channel = frame.channel or self.default_channel
         protected = frame.protected
@@ -1555,6 +1821,23 @@ class Detector:
                 protected=protected,
             )
             result = [alert] if alert else []
+            if self.config.detect_wps and _has_wps_ie(frame):
+                wps = self._window_alert(
+                    key=("WPS", src, bssid),
+                    ts=ts,
+                    frame_no=frame_no,
+                    threshold=self.config.wps_threshold,
+                    type_="WPS_BRUTE",
+                    severity="medium",
+                    src=src,
+                    dst=dst,
+                    bssid=bssid,
+                    ssid=None,
+                    channel=channel,
+                    protected=protected,
+                )
+                if wps:
+                    result.append(wps)
             if bssid is not None:
                 aggregate = self._bssid_window_alert(
                     subtype=subtype,
@@ -1749,7 +2032,7 @@ class Detector:
                 digest = _rsn_digest(frame)
                 alert = self._security_change_alert(
                     bssid=bssid, digest=digest, ts=ts, frame_no=frame_no,
-                    channel=channel,
+                    channel=channel, ssid=ssid, summary=_rsn_summary(frame),
                 )
                 if alert:
                     alerts.append(alert)
@@ -1799,38 +2082,26 @@ class Detector:
                         )
                     )
 
-            if (
-                self.config.detect_rogue_ap
-                and self._allowlist
-                and bssid not in self._allowlist
-            ):
-                key = ("ROGUE", bssid)
-                last = self._last_alert.get(key)
-                if last is None or ts - last >= self.config.window_seconds:
-                    self._last_alert[key] = ts
-                    alerts.append(
-                        self._make_alert(
-                            type_="ROGUE_AP",
-                            severity="medium",
-                            src=src,
-                            dst=dst,
-                            bssid=bssid,
-                            ssid=ssid,
-                            channel=channel,
-                            count=1,
-                            first_ts=ts,
-                            last_ts=ts,
-                            frame_start=frame_no,
-                            frame_end=frame_no,
-                            protected=protected,
-                        )
-                    )
+            self._rogue_ap_alert(
+                bssid=bssid,
+                src=src,
+                dst=dst,
+                ssid=ssid,
+                ts=ts,
+                frame_no=frame_no,
+                channel=channel,
+                protected=protected,
+            )
             return alerts
 
         return []
 
     def finish(self) -> list[Alert]:
-        return []
+        for pkey in list(self._pending):
+            self._finalize_pending(pkey)
+        ready = self._ready
+        self._ready = []
+        return ready
 
 
 def detect_packets(

@@ -42,7 +42,8 @@ a pile of hand-edited systemd units.
 | `MULTICHANNEL_BSSID` | Same BSSID on multiple channels in one window | optional (`detect_multichannel`) |
 | `MALFORMED_IE` | SSID element longer than 32 octets | optional (`detect_malformed_ie`) |
 | `WEIRD` | Structured IE anomalies: truncated/oversized elements, malformed RSN/WPS | optional (`detect_weird`) |
-| `WPS_BRUTE` | WPS-IE association/probe storm from one source | optional (`detect_wps`, `wps_threshold`) |
+| `WPS_BRUTE` | WPS-IE authentication/association/probe storm from one source | optional (`detect_wps`, `wps_threshold`) |
+| `SECURITY_CHANGE` | A known BSSID's RSN element changed (cipher/AKM/PMF/version); evidence lists the changed fields | always on |
 | `CHANNEL_SWITCH_ANNOUNCEMENT` | Beacon carries a CSA element | optional (`detect_csa`) |
 | `MAC_ROTATION` | Many MACs share one multi-SSID probe fingerprint | optional (`detect_mac_rotation`, `mac_rotation_threshold`) |
 | `FINGERPRINT_CHANGE` | BSSID's beacon IE fingerprint changed | optional (`detect_fingerprint_change`) |
@@ -61,9 +62,13 @@ Deauth and disassoc management frames are unencrypted by design, so the sensor
 does **not** need your Wi-Fi password.
 
 `ROGUE_AP` and `EVIL_TWIN` are enabled by default but stay inert until the
-BSSID/SSID allowlists are populated — an empty allowlist never fires. The
-four opt-in detections (`detect_karma`, `detect_multichannel`,
-`detect_pmf_downgrade`, `detect_malformed_ie`) are off by default. Caveats: KARMA can false-positive on
+BSSID/SSID allowlists are populated — an empty allowlist never fires. Rogue
+beacons are aggregated into one alert per channel per window, with a summary
+of distinct BSSIDs in the evidence. `SECURITY_CHANGE` is always on and lists
+the changed RSN fields (`group_cipher`, `pairwise_ciphers`, `akm_suites`,
+`mfpc`, `mfpr`, `version`). The opt-in detections (`detect_karma`,
+`detect_multichannel`, `detect_pmf_downgrade`, `detect_malformed_ie`,
+`detect_weird`) are off by default. Caveats: KARMA can false-positive on
 hidden-SSID networks (they answer directed probes without beaconing);
 multichannel detection can false-positive on hopping captures when frames
 arrive mid-retune; PMF downgrade only compares RSN-present beacons (MFPC=1 →
@@ -192,9 +197,15 @@ monitor mode will disconnect it. Use a second adapter, or pass
 The installer creates a `wyrm` service user, installs dependencies into
 `/opt/wyrm/venv`, writes `/etc/wyrm/config.json`, installs systemd units, and
 starts the **wyrmd supervisor** (capture, detector, outbox and health as one
-supervised service). Pass `--legacy-units` to get the old split
-capture/detector/outbox model instead. Pass `--with-live-test` to also
-install aircrack-ng for the own-AP live test.
+supervised service). Pass `--component-units` to opt into the split
+capture/detector/outbox/health component mode for debugging: the installer
+creates `/etc/wyrm/component-mode`, disables `wyrmd`, and enables the
+individual units. Those units carry `ConditionPathExists=/etc/wyrm/component-mode`
+and `Conflicts=wyrmd.service`, so without the marker they stay inert and they
+can never run beside the supervisor. The Oculi control plane
+(`wyrm-control.service` plus the root `wyrm-enforcer.service`) is independent
+of the split and keeps running in either mode once `control.enabled` is set.
+Pass `--with-live-test` to also install aircrack-ng for the own-AP live test.
 
 Check it:
 
@@ -347,16 +358,20 @@ sudo wyrm control
 
 This generates a random bearer token without printing it, uses the loopback
 control port `6666` by default (falling back to a free port if `6666` is
-taken), writes Oculi's `wyrm` block and a `0600` token file, and restarts
-`wyrmd`. Oculi keeps its own listen ports; Wyrmwood only adds the loopback
+taken), writes Oculi's `wyrm` block and a `0600` token file, and enables/starts
+`wyrm-enforcer.service` and `wyrm-control.service` (it does not restart
+`wyrmd`). Oculi keeps its own listen ports; Wyrmwood only adds the loopback
 control endpoint. Restart Oculi once to load the token; the command reports
 that as the remaining action.
 
-For a non-Oculi integration, `control.enabled=true` starts the authenticated
-HTTP API inside `wyrmd`. It binds loopback by default; a private LAN address is
-allowed only with a bearer token. There is no public ingress, relay or cloud
-dependency. The token is write-only and redacted from `wyrm config show`; every
-request needs `Authorization: Bearer <token>`.
+For a non-Oculi integration, `control.enabled=true` runs the authenticated
+HTTP API in `wyrm-control.service` (unprivileged `wyrm` user, primary group
+`wyrm-control`, supplementary group `wyrm`). The root `wyrm-enforcer.service`
+accepts actions only from a peer with that uid and gid (`SO_PEERCRED` check,
+fail closed), so the UI holds no root. It binds loopback by default; a private
+LAN address is allowed only with a bearer token. There is no public ingress,
+relay or cloud dependency. The token is write-only and redacted from
+`wyrm config show`; every request needs `Authorization: Bearer <token>`.
 
 Each IKEv2 PSK profile gets its own identity and secret. A root timer syncs
 the identities into strongSwan; revoking or rotating a profile removes/rotates
@@ -688,6 +703,32 @@ sudo systemctl restart wyrmd.service   # supervisor model (default)
 sudo wyrm doctor
 ```
 
+### Component/debug mode
+
+The split units are a gated debug mode, not a second service model. Each one
+has `ConditionPathExists=/etc/wyrm/component-mode` and
+`Conflicts=wyrmd.service`, so they stay inert without the marker and cannot
+run beside the supervisor. To switch:
+
+```bash
+sudo systemctl disable --now wyrmd.service
+sudo touch /etc/wyrm/component-mode
+sudo systemctl enable --now wyrm-capture.service wyrm-detector.service wyrm-outbox.service
+sudo systemctl enable wyrm-health.timer   # timer-driven; starts on the next tick
+```
+
+To return to the supervisor:
+
+```bash
+sudo systemctl disable --now wyrm-capture.service wyrm-detector.service \
+  wyrm-outbox.service wyrm-health.service wyrm-health.timer
+sudo rm -f /etc/wyrm/component-mode
+sudo systemctl enable --now wyrmd.service
+```
+
+The Oculi control plane (`wyrm-enforcer.service` + `wyrm-control.service`) is
+independent of this split and keeps running in either mode.
+
 ## Retention and rotation
 
 `wyrm-retention.timer` runs daily and applies these limits:
@@ -728,7 +769,15 @@ manually.
 `wyrm respond` turns qualifying alerts into host blocks. It is **off and
 dry-run by default**, and it is not a wireless jammer: an nftables block only
 works where the traffic actually crosses this host (gateway, bridge or VPN
-concentrator). There is no over-the-air containment.
+concentrator). `wyrm respond` itself has no over-the-air containment.
+
+Separately, Oculi can drive enforcement endpoints over a typed action
+contract: the local root `wyrm-enforcer.service` (called only by the
+unprivileged `wyrm-control.service` over a peer-credential-gated Unix socket)
+and the optional OpenWrt router agent (`wyrm-router`, see
+`packaging/openwrt/wyrm-router/`), which performs nftables block/unblock and
+router-side hostapd deauth with a lockout guard. Oculi owns the approval UI;
+the enforcers never run in the UI.
 
 ```bash
 sudo wyrm respond --since 1h            # dry-run: decide and audit only
@@ -1369,10 +1418,10 @@ control.
 - `FINGERPRINT_CHANGE` uses a bounded set of stable IE fingerprints; volatile
   vendor/HT elements are excluded by default.
 - The live test requires `aireplay-ng` and root.
-- **Not live-validated in 0.3.0:** dual-band/5 GHz capture, cross-radio dedupe
+- **Not live-validated in 0.4.x:** dual-band/5 GHz capture, cross-radio dedupe
   on real radios, split-LAN/roaming, and the macOS backend. The reference
   sensor has a single 2.4 GHz adapter, one LAN and no Mac; these paths are
-  covered by unit tests, emulation or macOS CI only. 0.3.0 is claimed for
+  covered by unit tests, emulation or macOS CI only. 0.4.x is claimed for
   Linux same-LAN operation with a validated 2.4 GHz adapter.
 - No built-in web UI; use EveBox, Oculi/Gossamer Web, or the Markdown/CSV report.
   The container image is for the parser/capture, not a browser dashboard.

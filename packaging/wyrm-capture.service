@@ -2,6 +2,11 @@
 Description=wyrm: 802.11 monitor-mode capture
 After=network.target wyrm-monitor.service
 Wants=wyrm-monitor.service
+# Component mode only: the supervisor (wyrmd) owns capture by default.
+# /etc/wyrm/component-mode is written by the installer or the documented
+# switch procedure; without it the unit stays inert even if enabled.
+ConditionPathExists=/etc/wyrm/component-mode
+Conflicts=wyrmd.service
 
 [Service]
 Type=simple

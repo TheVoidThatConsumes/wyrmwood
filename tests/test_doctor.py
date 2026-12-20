@@ -338,6 +338,7 @@ def _supervisor_patch(monkeypatch, capture_state=("FAIL", "inactive")):
             "outbox": "active",
         },
     )
+    monkeypatch.setattr(doctor_module, "component_mode", lambda: False)
     return doctor_module
 
 
@@ -424,6 +425,97 @@ def test_health_timer_active_under_wyrmd_warns(tmp_path, monkeypatch):
     check = doctor_module._check_health_timer(Config())
     assert check.status == "WARN"
     assert "duplicate heartbeats" in check.detail
+
+
+def test_services_component_mode_requires_marker(monkeypatch):
+    from wyrm_ids import doctor as doctor_module
+
+    monkeypatch.setattr(
+        doctor_module,
+        "_service_state",
+        lambda unit: (
+            ("PASS", "active")
+            if unit in (
+                "wyrm-capture.service",
+                "wyrm-detector.service",
+                "wyrm-outbox.service",
+                "wyrm-monitor.timer",
+                "wyrm-retention.timer",
+            )
+            else ("FAIL", "inactive")
+        ),
+    )
+    monkeypatch.setattr(doctor_module, "_unit_enabled", lambda unit: "disabled")
+    monkeypatch.setattr(doctor_module, "component_mode", lambda: False)
+    checks = {c.name: c.status for c in doctor_module._check_services(Config())}
+    assert checks["component mode"] == "FAIL"
+
+    monkeypatch.setattr(doctor_module, "component_mode", lambda: True)
+    checks = {c.name: c.status for c in doctor_module._check_services(Config())}
+    assert checks["component mode"] == "PASS"
+    assert checks["wyrm-capture.service"] == "PASS"
+    assert checks["wyrm-detector.service"] == "PASS"
+    assert checks["wyrm-outbox.service"] == "PASS"
+
+
+def test_supervisor_warns_when_component_marker_left_behind(monkeypatch):
+    doctor_module = _supervisor_patch(monkeypatch)
+    monkeypatch.setattr(doctor_module, "component_mode", lambda: True)
+    checks = {c.name: c.status for c in doctor_module._check_services(Config())}
+    assert checks["component mode"] == "WARN"
+
+
+def test_control_units_checked_when_enabled(monkeypatch):
+    doctor_module = _supervisor_patch(monkeypatch)
+    cfg = Config()
+    cfg.control.enabled = True
+
+    def states(unit):
+        if unit in ("wyrmd.service", "wyrm-control.service"):
+            return ("PASS", "active")
+        if unit == "wyrm-enforcer.service":
+            return ("FAIL", "inactive")
+        return ("FAIL", "inactive")
+
+    monkeypatch.setattr(doctor_module, "_service_state", states)
+    monkeypatch.setattr(
+        doctor_module,
+        "_unit_enabled",
+        lambda unit: "enabled" if unit in ("wyrmd.service", "wyrm-control.service") else "disabled",
+    )
+    checks = {c.name: c.status for c in doctor_module._check_services(cfg)}
+    assert checks["wyrm-control.service"] == "PASS"
+    assert checks["wyrm-enforcer.service"] == "WARN"
+
+    monkeypatch.setattr(
+        doctor_module,
+        "_service_state",
+        lambda unit: ("PASS", "active") if unit == "wyrmd.service" else ("FAIL", "inactive"),
+    )
+    monkeypatch.setattr(
+        doctor_module,
+        "_unit_enabled",
+        lambda unit: "enabled" if unit in ("wyrmd.service", "wyrm-control.service") else "disabled",
+    )
+    checks = {c.name: c.status for c in doctor_module._check_services(cfg)}
+    assert checks["wyrm-control.service"] == "FAIL"
+
+    checks = {c.name: c.status for c in doctor_module._check_services(Config())}
+    assert "wyrm-control.service" not in checks
+
+
+def test_health_timer_without_supervisor_needs_component_marker(monkeypatch):
+    from wyrm_ids import doctor as doctor_module
+
+    monkeypatch.setattr(doctor_module, "_service_state", lambda unit: ("FAIL", "inactive"))
+    monkeypatch.setattr(doctor_module, "_unit_enabled", lambda unit: "disabled")
+    monkeypatch.setattr(doctor_module, "component_mode", lambda: False)
+    check = doctor_module._check_health_timer(Config())
+    assert check.status == "WARN"
+    assert "component-mode" in check.detail
+    monkeypatch.setattr(doctor_module, "component_mode", lambda: True)
+    check = doctor_module._check_health_timer(Config())
+    assert "start after Oculi" in check.detail
 
 
 def test_vpn_suricata_check_unconfigured():

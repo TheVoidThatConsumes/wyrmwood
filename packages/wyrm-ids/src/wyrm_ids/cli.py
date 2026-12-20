@@ -6,6 +6,7 @@ import json
 import os
 import socket
 import subprocess
+import threading
 import sys
 import tempfile
 import time
@@ -333,6 +334,11 @@ def register(sub) -> None:
     cenable.add_argument("--oculi-config", default=None, metavar="PATH")
     cenable.add_argument("--oculi-token-file", default=None, metavar="PATH")
     cenable.add_argument("--json", action="store_true")
+    cserve = csub.add_parser(
+        "serve",
+        help="run the control API in the foreground (wyrm-control.service)",
+    )
+    _add_config(cserve)
 
     p = sub.add_parser("update", help="install the newest signed release")
     p.add_argument("--check", action="store_true", help="check for an update and exit")
@@ -945,6 +951,7 @@ def _redacted_config(data: dict, show_secrets: bool = False) -> dict:
 def cmd_config(args) -> int:
     config = _load(args)
     data = config.to_dict()
+    needs_json = None
 
     if args.action == "show":
         print(
@@ -972,6 +979,8 @@ def cmd_config(args) -> int:
             value = json.loads(args.value)
         except json.JSONDecodeError:
             value = args.value
+            if isinstance(node[leaf], (list, dict)):
+                needs_json = args.key
         node[leaf] = value
         shown = (
             "***"
@@ -1034,8 +1043,18 @@ def cmd_config(args) -> int:
         print(f"wyrm: unknown config action: {args.action}", file=sys.stderr)
         return 2
 
-    new_config = Config.from_dict(data)
-    path = new_config.save(args.config)
+    try:
+        new_config = Config.from_dict(data)
+        path = new_config.save(args.config)
+    except ValueError as exc:
+        hint = (
+            f" (hint: {needs_json} takes a JSON value, e.g. "
+            f"wyrm config set {needs_json} '[\"aa:bb:cc:dd:ee:ff\"]')"
+            if needs_json
+            else ""
+        )
+        print(f"wyrm: {exc}{hint}", file=sys.stderr)
+        return 2
     print(f"wyrm: updated {path} ({changed})")
     return 0
 
@@ -1244,6 +1263,23 @@ def cmd_mirror(args) -> int:
 
 
 def cmd_control(args) -> int:
+    if getattr(args, "action", "enable") == "serve":
+        from .control import ControlServer
+
+        config = _load(args)
+        server = ControlServer(config)
+        server.start()
+        print(f"wyrm: control API listening on {server.url}", flush=True)
+        stop = threading.Event()
+        try:
+            while True:
+                stop.wait(3600)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            server.stop()
+        return 0
+
     from wyrm.pairing import PairingError, oculi_running, pair_oculi
 
     if not is_root():
@@ -1265,19 +1301,31 @@ def cmd_control(args) -> int:
         return 2
     try:
         subprocess.run(
-            ["systemctl", "restart", "wyrmd.service"],
+            ["systemctl", "enable", "--now", "wyrm-enforcer.service"],
             check=True,
             capture_output=True,
             text=True,
         )
-        result["wyrmd_restarted"] = True
+        subprocess.run(
+            ["systemctl", "enable", "wyrm-control.service"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        subprocess.run(
+            ["systemctl", "restart", "wyrm-control.service"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        result["control_started"] = True
     except (OSError, subprocess.CalledProcessError) as exc:
-        result["wyrmd_restarted"] = False
-        result["error"] = f"wyrmd restart failed: {exc}"
+        result["control_started"] = False
+        result["error"] = f"control service start failed: {exc}"
         if getattr(args, "json", False):
             print(json.dumps(result, indent=2, sort_keys=True))
         else:
-            print("wyrm: control API configured, but wyrmd did not restart", file=sys.stderr)
+            print("wyrm: control API configured, but wyrm-control did not start", file=sys.stderr)
         return 1
     result["oculi_restart_required"] = oculi_running(
         result.get("oculi_user_uid")
@@ -1288,7 +1336,7 @@ def cmd_control(args) -> int:
         print(f"control API: enabled on 127.0.0.1:{result['port']}")
         print(f"Oculi config: {result['oculi_config']}")
         print(f"Oculi token file: {result['oculi_token_file']} (0600)")
-        print("wyrmd: restarted")
+        print("wyrm-enforcer + wyrm-control (wyrm-control.service): started")
         if result["oculi_restart_required"]:
             print("Oculi: restart required to load the new token")
     return 0

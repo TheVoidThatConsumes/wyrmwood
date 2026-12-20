@@ -197,7 +197,6 @@ class Supervisor:
         self._next_network_mono = 0.0
         self._network_first = True
         self._network_reconciler = None
-        self._control_server = None
         self._fleet_agent = None
 
     @staticmethod
@@ -302,15 +301,9 @@ class Supervisor:
         for runtime in self._runtimes:
             self._start_runtime(runtime)
         self._next_health_mono = self._clock() + self.health_interval
-        if self.config.control.enabled:
-            try:
-                from .control import ControlServer
-
-                self._control_server = ControlServer(self.config)
-                self._control_server.start()
-            except Exception:
-                LOG.exception("control API failed to start; continuing")
-                self._control_server = None
+        # The control API runs as its own unit (wyrm-control.service) so the
+        # enforcer can gate its socket on a supplementary group the packet
+        # parser never holds.
         if self.config.fleet.enabled:
             try:
                 from .fleet import FleetAgent
@@ -446,12 +439,6 @@ class Supervisor:
             mdns_stop(self.config)
         except Exception:
             LOG.exception("mDNS responder failed to stop cleanly")
-        if self._control_server is not None:
-            try:
-                self._control_server.stop()
-            except Exception:
-                LOG.exception("control API failed to stop cleanly")
-            self._control_server = None
         deadline = time.monotonic() + self.stop_timeout
         if self._health_proc is not None:
             self._stop_process(

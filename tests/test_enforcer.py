@@ -120,6 +120,23 @@ def test_nft_failure_is_a_failed_step_not_an_exception(tmp_path, monkeypatch):
     assert "permission denied" in action.steps[0]["detail"]
 
 
+def test_peer_gate_accepts_only_control_group():
+    # wyrm uid=999, control gid=998, ordinary wyrm gid=999
+    assert mod._peer_authorized(999, 998, wyrm_uid=999, control_gid=998) is True
+    # packet parser / any other process running as wyrm (primary gid wyrm)
+    assert mod._peer_authorized(999, 999, wyrm_uid=999, control_gid=998) is False
+    # another uid holding the group gid is still refused
+    assert mod._peer_authorized(1000, 998, wyrm_uid=999, control_gid=998) is False
+    # root (the enforcer itself) is not the control plane
+    assert mod._peer_authorized(0, 0, wyrm_uid=999, control_gid=998) is False
+
+
+def test_peer_gate_fails_closed_without_user_or_group():
+    assert mod._peer_authorized(999, 998, wyrm_uid=None, control_gid=998) is False
+    assert mod._peer_authorized(999, 998, wyrm_uid=999, control_gid=None) is False
+    assert mod._peer_authorized(-1, -1, wyrm_uid=None, control_gid=None) is False
+
+
 def test_handle_capabilities_and_unknown_verbs(tmp_path, monkeypatch):
     enforcer = _enforcer(tmp_path, monkeypatch)
     assert handle(enforcer, {"verb": "capabilities"})["ok"] is True

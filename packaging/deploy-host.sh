@@ -4,8 +4,8 @@
 # Reinstalls the code into /opt/wyrm/venv, refreshes systemd units, migrates
 # the config schema, restarts wyrmd, and verifies. It does NOT:
 #   - install apt packages (use packaging/install.sh for first-time installs)
-#   - change the service model (wyrmd stays the supervisor; legacy units
-#     remain installed but disabled, matching WYRMD-HOST-ACTIVATION.md)
+#   - change the service model (wyrmd stays the supervisor; component units
+#     remain installed but gated behind /etc/wyrm/component-mode)
 #   - touch Suricata, Oculi, wlan0, NetworkManager, routes, NAT, firewall,
 #     or the honeypot configuration values
 #
@@ -77,8 +77,20 @@ _is_product_bundle() {
   return 1
 }
 _installed_version() {
-  if [ -x "$VENV/bin/wyrm" ]; then
-    "$VENV/bin/wyrm" --version 2>/dev/null | awk '{print $2}'
+  # Compare product-bundle versions with the installed meta-package, never
+  # the wyrm-common component version (components patch independently).
+  if [ -x "$VENV/bin/python" ]; then
+    "$VENV/bin/python" -c '
+import importlib.metadata as m
+try:
+    print(m.version("wyrmwood"))
+except Exception:
+    try:
+        from wyrm import PRODUCT_VERSION
+        print(PRODUCT_VERSION)
+    except Exception:
+        print("0.0.0")
+' 2>/dev/null || echo "0.0.0"
   else
     echo "0.0.0"
   fi
@@ -330,6 +342,8 @@ fi
 
 echo "[4/6] installing systemd units and reloading"
 install -m 0644 "$STAGE"/packaging/*.service "$STAGE"/packaging/*.timer /etc/systemd/system/
+# The enforcer socket gate and wyrm-control.service need this group.
+getent group wyrm-control >/dev/null 2>&1 || groupadd -r wyrm-control || true
 install -m 0644 "$STAGE"/packaging/99-wyrm-capture.conf /etc/sysctl.d/99-wyrm-capture.conf
 sysctl -p /etc/sysctl.d/99-wyrm-capture.conf >/dev/null 2>&1 || true
 # Pin public release keys for future `wyrm update`; never overwrite a
@@ -390,8 +404,22 @@ if ! "$VENV/bin/wyrm" config-migrate --config "$CONFIG"; then
   exit 2
 fi
 
-echo "[6/6] restarting wyrmd and verifying"
-systemctl restart wyrmd.service
+echo "[6/6] restarting services and verifying"
+if [ -f /etc/wyrm/component-mode ]; then
+  echo "  component mode marker present; restarting separate capture/detector/outbox units"
+  systemctl disable --now wyrmd.service >/dev/null 2>&1 || true
+  for unit in wyrm-detector.service wyrm-outbox.service wyrm-capture.service; do
+    systemctl enable "$unit" >/dev/null 2>&1 || true
+    systemctl restart "$unit" || echo "  warning: $unit did not restart"
+  done
+  systemctl try-restart wyrm-health.timer >/dev/null 2>&1 || true
+else
+  # Supervisor mode: component units must stay inert even if a previous
+  # debug session left them enabled.
+  systemctl disable --now wyrm-capture.service wyrm-detector.service \
+    wyrm-outbox.service wyrm-health.service wyrm-health.timer >/dev/null 2>&1 || true
+  systemctl restart wyrmd.service
+fi
 # strongSwan has no WireGuard handshake state to watch; leaving the
 # WireGuard-only watcher enabled makes it restart-loop. Disable it for this
 # provider (the unit stays installed for WireGuard installs).
@@ -414,8 +442,9 @@ if "$VENV/bin/python" -c 'import json,sys; cfg=json.load(open(sys.argv[1])); sys
 fi
 if "$VENV/bin/python" -c 'import json,sys; cfg=json.load(open(sys.argv[1])); sys.exit(0 if cfg.get("control", {}).get("enabled") else 1)' "$CONFIG" 2>/dev/null; then
   systemctl enable --now wyrm-enforcer.service || true
+  systemctl enable --now wyrm-control.service || true
 fi
-for unit in wyrm-vpn-watch.service wyrm-vpn.service wyrm-honeypot.service wyrm-canary.service wyrm-enforcer.service; do
+for unit in wyrm-vpn-watch.service wyrm-vpn.service wyrm-honeypot.service wyrm-canary.service wyrm-enforcer.service wyrm-control.service; do
   if systemctl is-active "$unit" >/dev/null 2>&1 || systemctl is-enabled "$unit" >/dev/null 2>&1; then
     systemctl restart "$unit" || true
   fi
@@ -434,9 +463,16 @@ if [ "$WITH_VPN_SURICATA" = "1" ]; then
   fi
 fi
 sleep 5
-echo "---- wyrmd ----"
-systemctl is-active wyrmd.service
-"$VENV/bin/wyrmd" --config "$CONFIG" status
+echo "---- sensor units ----"
+if [ -f /etc/wyrm/component-mode ]; then
+  for unit in wyrm-capture.service wyrm-detector.service wyrm-outbox.service; do
+    printf '%s: ' "$unit"
+    systemctl is-active "$unit" || true
+  done
+else
+  systemctl is-active wyrmd.service
+  "$VENV/bin/wyrmd" --config "$CONFIG" status
+fi
 echo "---- doctor ----"
 "$VENV/bin/wyrm" doctor --config "$CONFIG" || true
 echo "---- health ----"

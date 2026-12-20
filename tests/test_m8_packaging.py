@@ -27,9 +27,17 @@ def test_packaging_version_is_consistent():
     project = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     match = re.search(r'(?m)^version\s*=\s*"([^"]+)"', project)
     assert match, "pyproject version missing"
-    version = match.group(1)
+    product_version = match.group(1)
+    common = tomllib.loads(
+        (ROOT / "packages" / "wyrm-common" / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    common_version = common["project"]["version"]
     init = (ROOT / "packages" / "wyrm-common" / "src" / "wyrm" / "__init__.py").read_text(encoding="utf-8")
-    assert f'__version__ = "{version}"' in init
+    # The product train version is separate from the installed wyrm-common
+    # distribution version; both must match their own metadata.
+    assert f'PRODUCT_VERSION = "{product_version}"' in init
+    assert f'_FALLBACK_VERSION = "{common_version}"' in init
+    assert "__version__ = _dist_version()" in init
 
 
 def test_component_versions_match_the_product():

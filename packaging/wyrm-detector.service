@@ -1,6 +1,9 @@
 [Unit]
 Description=wyrm: pcap parser and alert writer
 After=network.target
+# Component mode only (see wyrm-capture.service).
+ConditionPathExists=/etc/wyrm/component-mode
+Conflicts=wyrmd.service
 
 [Service]
 Type=simple

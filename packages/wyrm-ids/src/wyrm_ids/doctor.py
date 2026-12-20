@@ -43,6 +43,20 @@ except ImportError:  # pragma: no cover - exercised by the package matrix
     STATE_STALE_SECONDS = 0
 
 
+# Component/debug mode runs capture, detector, outbox and health as separate
+# units. The marker keeps those units inert unless an operator opts in.
+COMPONENT_MODE_MARKER = Path("/etc/wyrm/component-mode")
+
+
+def component_mode() -> bool:
+    """True when the split component/debug units are enabled."""
+    try:
+        return COMPONENT_MODE_MARKER.exists()
+    except OSError:
+        # /etc/wyrm may be root-only; an unreadable marker is not opt-in.
+        return False
+
+
 @dataclass
 class Check:
     name: str
@@ -307,6 +321,44 @@ def _service_state(unit: str) -> tuple[str, str]:
         return "WARN", str(exc)
 
 
+def _check_control_units(config: Config) -> list[Check]:
+    """Control API and enforcer are separate units, not wyrmd children."""
+    if not config.control.enabled:
+        return []
+    checks: list[Check] = []
+    for unit, missing_fix, severity in (
+        (
+            "wyrm-enforcer.service",
+            "sudo systemctl enable --now wyrm-enforcer.service",
+            "WARN",
+        ),
+        (
+            "wyrm-control.service",
+            "sudo systemctl enable --now wyrm-control.service",
+            "FAIL",
+        ),
+    ):
+        status, detail = _service_state(unit)
+        if status == "PASS":
+            checks.append(Check(unit, "PASS", detail))
+            continue
+        enabled = _unit_enabled(unit)
+        checks.append(
+            Check(
+                unit,
+                "FAIL" if enabled == "enabled" else severity,
+                detail
+                + (
+                    " (enabled but not running)"
+                    if enabled == "enabled"
+                    else f" ({enabled}); control.enabled=true"
+                ),
+                missing_fix,
+            )
+        )
+    return checks
+
+
 def _check_services(config: Config) -> list[Check]:
     from .wyrmd import component_states
 
@@ -314,6 +366,7 @@ def _check_services(config: Config) -> list[Check]:
     wyrmd_status, wyrmd_detail = _service_state("wyrmd.service")
     wyrmd_enabled = _unit_enabled("wyrmd.service")
     supervisor_model = wyrmd_status == "PASS" or wyrmd_enabled == "enabled"
+    marker = component_mode()
 
     if supervisor_model:
         checks.append(
@@ -350,9 +403,8 @@ def _check_services(config: Config) -> list[Check]:
                     "journalctl -u wyrmd.service",
                 )
             )
-        # The legacy units must not run alongside the supervisor (double
-        # capture / double alerts). Double heartbeats dedupe, so the health
-        # timer is only a warning.
+        # The component units must not run alongside the supervisor (double
+        # capture / double alerts). Their marker also keeps them inert.
         for unit in (
             "wyrm-capture.service",
             "wyrm-detector.service",
@@ -382,13 +434,42 @@ def _check_services(config: Config) -> list[Check]:
                 "sudo systemctl disable --now wyrm-health.timer",
             )
         )
+        if marker:
+            checks.append(
+                Check(
+                    "component mode",
+                    "WARN",
+                    "/etc/wyrm/component-mode exists while wyrmd supervises",
+                    "sudo rm /etc/wyrm/component-mode",
+                )
+            )
         for unit in ("wyrm-monitor.timer", "wyrm-retention.timer"):
             status, detail = _service_state(unit)
             checks.append(
                 Check(unit, status, detail, "sudo systemctl start " + unit)
             )
+        checks.extend(_check_control_units(config))
         return checks
 
+    if marker:
+        checks.append(
+            Check(
+                "component mode",
+                "PASS",
+                "marker present; capture/detector/outbox run separately",
+            )
+        )
+    else:
+        checks.append(
+            Check(
+                "component mode",
+                "FAIL",
+                "wyrmd is disabled and /etc/wyrm/component-mode is missing; "
+                "the component units stay inert",
+                "sudo systemctl enable --now wyrmd.service "
+                "(or re-run the installer with --component-units)",
+            )
+        )
     for unit in (
         "wyrm-capture.service",
         "wyrm-detector.service",
@@ -405,6 +486,7 @@ def _check_services(config: Config) -> list[Check]:
                 "sudo systemctl start " + unit,
             )
         )
+    checks.extend(_check_control_units(config))
     return checks
 
 
@@ -439,6 +521,14 @@ def _check_health_timer(config: Config) -> Check:
             "health timer",
             "PASS",
             "inactive; heartbeat supervised by wyrmd",
+        )
+    if not component_mode():
+        return Check(
+            "health timer",
+            "WARN",
+            "no supervisor and no /etc/wyrm/component-mode; timer is inert",
+            "sudo systemctl enable --now wyrmd.service "
+            "(or re-run the installer with --component-units)",
         )
     if status == "PASS":
         return Check("health timer", "PASS", detail)

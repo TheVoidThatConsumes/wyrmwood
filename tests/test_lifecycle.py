@@ -68,7 +68,7 @@ def test_compatibility_identity_and_support_matrix():
     data = load(COMPATIBILITY)
     assert data["schema_version"] == 1
     assert data["product"] == "wyrmwood"
-    assert data["version"] == "0.4.0"
+    assert data["version"] == "0.4.2"
     assert data["event_schema"] == 1
     assert data["sigma"] == "2.1"
     assert data["python"]["minimum"] == "3.11"

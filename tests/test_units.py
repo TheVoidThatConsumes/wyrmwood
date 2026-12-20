@@ -8,6 +8,7 @@ PACKAGING = Path(__file__).resolve().parents[1] / "packaging"
 
 SERVICES = [
     "wyrmd.service",
+    "wyrm-control.service",
     "wyrm-capture.service",
     "wyrm-detector.service",
     "wyrm-outbox.service",
@@ -17,6 +18,14 @@ SERVICES = [
     "wyrm-vpn.service",
     "wyrm-vpn-watch.service",
     "wyrm-honeypot.service",
+]
+
+COMPONENT_UNITS = [
+    "wyrm-capture.service",
+    "wyrm-detector.service",
+    "wyrm-outbox.service",
+    "wyrm-health.service",
+    "wyrm-health.timer",
 ]
 
 
@@ -92,11 +101,45 @@ def test_installer_enables_supervisor_model_by_default():
 
     installer = (PACKAGING / "install.sh").read_text(encoding="utf-8")
     assert "packaging/wyrmd.service /etc/systemd/system/" in installer
-    # Supervisor model is the default; legacy units only with --legacy-units.
+    # Supervisor model is the default; component mode is opt-in and gated.
     assert "systemctl enable --now wyrmd.service" in installer
-    assert '"$LEGACY_UNITS" = "1"' in installer
+    assert '"$COMPONENT_UNITS" = "1"' in installer
+    assert "--component-units" in installer
     assert "supervisor model" in installer
-    assert "legacy unit model" in installer
+    assert "component mode" in installer
+    assert "legacy-units" not in installer
+    assert "LEGACY_UNITS" not in installer
+
+
+def test_component_units_are_gated_and_conflict_with_supervisor():
+    for name in COMPONENT_UNITS:
+        text = unit_text(name)
+        assert "ConditionPathExists=/etc/wyrm/component-mode" in text, name
+        assert "Conflicts=wyrmd.service" in text, name
+    supervisor = unit_text("wyrmd.service")
+    conflicts = next(
+        line for line in supervisor.splitlines() if line.startswith("Conflicts=")
+    )
+    for name in (*COMPONENT_UNITS, "wyrm-health.timer"):
+        assert name in conflicts
+    # Marker is created on opt-in and removed when returning to the supervisor.
+    installer = (PACKAGING / "install.sh").read_text(encoding="utf-8")
+    assert "touch /etc/wyrm/component-mode" in installer
+    assert "rm -f /etc/wyrm/component-mode" in installer
+
+
+def test_control_unit_uses_dedicated_group_and_not_wyrmd():
+    text = unit_text("wyrm-control.service")
+    assert "Group=wyrm-control" in text
+    assert "SupplementaryGroups=wyrm" in text
+    assert "Wants=wyrmd.service" not in text
+    assert "ExecStart=/opt/wyrm/venv/bin/wyrm control serve" in text
+    enforcer = unit_text("wyrm-enforcer.service")
+    assert "wyrm-control" in enforcer
+    installer = (PACKAGING / "install.sh").read_text(encoding="utf-8")
+    assert "groupadd -r wyrm-control" in installer
+    assert "systemctl enable --now wyrm-control.service" in installer
+    assert "systemctl enable --now wyrm-enforcer.service" in installer
 
 
 def test_logrotate_policy_is_bounded():
@@ -377,6 +420,18 @@ def test_deploy_discovers_only_newer_product_bundles():
     assert "_is_product_bundle" in deploy
     assert "_is_not_older" in deploy
     assert "sort -k1,1V" in deploy
+    # Compare bundle versions with the product meta-package, not the
+    # independently patched wyrm-common CLI version.
+    assert 'm.version("wyrmwood")' in deploy
+    assert '"$VENV/bin/wyrm" --version' not in deploy
+
+
+def test_deploy_handles_control_plane_and_component_mode():
+    deploy = (PACKAGING / "deploy-host.sh").read_text(encoding="utf-8")
+    assert "getent group wyrm-control" in deploy
+    assert "wyrm-control.service" in deploy
+    assert "/etc/wyrm/component-mode" in deploy
+    assert "systemctl try-restart wyrm-health.timer" in deploy
 
 
 def test_deploy_installs_and_verifies_every_distribution():

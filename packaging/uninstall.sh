@@ -14,6 +14,7 @@ fi
 
 UNITS=(
   wyrmd.service
+  wyrm-control.service
   wyrm-capture.service
   wyrm-detector.service
   wyrm-outbox.service
