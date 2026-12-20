@@ -520,3 +520,11 @@ def test_router_package_is_architecture_independent():
     # Script-only package: one artifact for every OpenWrt target, not one
     # per router architecture.
     assert "PKGARCH:=all" in makefile
+
+
+def test_control_unit_writes_vpn_profiles_below_state():
+    text = unit_text("wyrm-control.service")
+    # ProfileStore is state/vpn-profiles; a separate ReadWritePaths entry
+    # for a missing directory is a 226/NAMESPACE start failure.
+    assert "ReadWritePaths=/var/lib/wyrm/state" in text
+    assert "/var/lib/wyrm/vpn-profiles" not in text

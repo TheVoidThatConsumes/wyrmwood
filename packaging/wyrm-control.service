@@ -30,7 +30,8 @@ ProtectClock=yes
 ProtectKernelLogs=yes
 ProtectProc=invisible
 SystemCallFilter=@system-service
-ReadWritePaths=/var/lib/wyrm/state /var/lib/wyrm/vpn-profiles
+# The VPN profile store lives at state/vpn-profiles, so this covers it.
+ReadWritePaths=/var/lib/wyrm/state
 Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStart=/opt/wyrm/venv/bin/wyrm control serve --config /etc/wyrm/config.json
 Restart=always
