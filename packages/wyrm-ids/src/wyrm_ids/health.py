@@ -6,6 +6,7 @@ owned by the outbox worker, same as alerts.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 import shutil
@@ -35,6 +36,7 @@ except ImportError:  # pragma: no cover - exercised by the package matrix
 try:  # wyrm-vpn is an optional add-on
     from wyrm_vpn.mdns import status as mdns_status
     from wyrm_vpn.vpn import (
+        LAN_CLIENT_RANGES,
         VPN_CONNECTED_WITHIN_SECONDS,
         collect_vpn_health,
         lan_cidr,
@@ -44,6 +46,7 @@ try:  # wyrm-vpn is an optional add-on
         profile_state,
     )
 except ImportError:  # pragma: no cover - exercised by the package matrix
+    LAN_CLIENT_RANGES = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
     VPN_CONNECTED_WITHIN_SECONDS = 60
 
     def mdns_status(config: Config) -> dict:
@@ -128,6 +131,44 @@ def _stat_int(entry: dict, key: str) -> int:
         return int(entry.get(key, 0) or 0)
     except (TypeError, ValueError):
         return 0
+
+
+def _network(cidr: str | None):
+    try:
+        return ipaddress.ip_network(str(cidr or ""), strict=False)
+    except ValueError:
+        return None
+
+
+def _firewall_covers_lan(
+    net_state: dict | None, current_cidr: str | None
+) -> bool | None:
+    """Whether the reconciled IKE firewall still covers the current uplink.
+
+    The nft rule accepts every RFC1918 source, so another *private* CIDR
+    (DHCP change, second LAN interface) is still covered. Comparing the
+    single recorded CIDR would flag those as a mismatch.
+    """
+    if not net_state:
+        return None
+    if str(net_state.get("firewall") or "").startswith("open"):
+        return True
+    current = _network(current_cidr)
+    if current is None:
+        return None
+    recorded = _network(net_state.get("lan_cidr"))
+    if recorded is None:
+        return False
+    ranges = [ipaddress.ip_network(c) for c in LAN_CLIENT_RANGES]
+
+    def private(network) -> bool:
+        return any(
+            r.version == network.version and network.subnet_of(r) for r in ranges
+        )
+
+    if private(current):
+        return private(recorded)
+    return recorded == current
 
 
 def _capture_stats(config: Config) -> dict:
@@ -675,9 +716,7 @@ def collect_health(config: Config) -> dict:
         "public_endpoint": config.vpn.public_endpoint,
         "firewall": net_state.get("firewall"),
         "reconciled_at": net_state.get("reconciled_at"),
-        "firewall_matches_lan": (
-            net_state.get("lan_cidr") == current_cidr if net_state else None
-        ),
+        "firewall_matches_lan": _firewall_covers_lan(net_state, current_cidr),
         "profile": profile_state(config),
         "mdns": mdns,
         "endpoint_ready": endpoint_ready,

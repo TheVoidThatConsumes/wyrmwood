@@ -621,3 +621,42 @@ def test_explicit_unresolvable_name_is_still_flagged():
         }
     )
     assert "network.mdns_unresolved" in codes
+
+
+def test_firewall_matches_lan_accepts_any_private_uplink():
+    from wyrm_ids import health
+
+    state = {
+        "lan_cidr": "192.168.1.0/24",
+        "firewall": "inet filter input: udp 500/4500 from RFC1918 LANs (IPv6 closed)",
+    }
+    # A DHCP change or a second LAN interface is still covered by the rule.
+    assert health._firewall_covers_lan(state, "192.168.50.0/24") is True
+    assert health._firewall_covers_lan(state, "10.0.0.5/8") is True
+
+
+def test_firewall_matches_lan_flags_a_public_uplink():
+    from wyrm_ids import health
+
+    state = {
+        "lan_cidr": "192.168.1.0/24",
+        "firewall": "inet filter input: udp 500/4500 from RFC1918 LANs (IPv6 closed)",
+    }
+    assert health._firewall_covers_lan(state, "203.0.113.10/24") is False
+
+
+def test_firewall_matches_lan_honours_an_open_endpoint():
+    from wyrm_ids import health
+
+    state = {
+        "lan_cidr": "192.168.1.0/24",
+        "firewall": "open (vpn.public_endpoint configured)",
+    }
+    assert health._firewall_covers_lan(state, "203.0.113.10/24") is True
+
+
+def test_firewall_matches_lan_without_state_is_unknown():
+    from wyrm_ids import health
+
+    assert health._firewall_covers_lan(None, "192.168.1.0/24") is None
+    assert health._firewall_covers_lan({"lan_cidr": None}, "192.168.1.0/24") is False
