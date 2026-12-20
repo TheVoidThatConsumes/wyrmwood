@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# One-time bootstrap/upgrade entry point: sudo ./upgrade
+# Upgrade entry point for an existing install: sudo ./upgrade
 # Delegates to the packaged deploy helper so operators do not type a path.
+# A fresh host installs with packaging/install.sh or the .deb first.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 exec bash "$here/packaging/deploy-host.sh" "$@"

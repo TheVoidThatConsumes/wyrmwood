@@ -114,11 +114,12 @@ If `wyrm` is not installed yet, install the signed `.deb`, or from a release
 checkout run the installer once:
 
 ```bash
-sudo ./upgrade        # or: sudo bash packaging/install.sh
+sudo bash packaging/install.sh   # add --interface wlan1 --channel 6 if needed
 ```
 
-`deploy-host.sh` upgrades an existing install (it refuses when `/opt/wyrm` is
-absent). Once `wyrm` exists, `wyrm update` is the path.
+`deploy-host.sh` (and `sudo ./upgrade`, which execs it) upgrades an existing
+install; it refuses when `/opt/wyrm` is absent. Once `wyrm` exists,
+`wyrm update` is the path.
 
 `wyrm install` discovers the adapter and config, starts the `wyrmd`
 supervisor, and can wire a local or remote SIEM in one step. The control API
