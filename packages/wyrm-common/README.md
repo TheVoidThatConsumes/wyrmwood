@@ -14,8 +14,7 @@ It provides:
   components through the `wyrm.commands` entry-point group.
 
 It is deliberately not an end-user tool and contains no detection, capture,
-VPN or honeypot logic. Installing it alone gives you `wyrm --help` and the
-shared library; install `wyrmwood` for the product or a component such as
-`wyrm-ids` for the sensor.
+VPN or honeypot logic. Installing it alone **ONLY** gives you `wyrm --help` and the
+shared library; you will need to install `wyrmwood` for the product, or a component such as `wyrm-ids` for the sensor.
 
 Requires Python 3.11 or newer. Apache-2.0.
