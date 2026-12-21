@@ -1643,6 +1643,20 @@ def _check_fleet(config: Config) -> list[Check]:
     return checks
 
 
+def _service_checks(config: Config) -> list[Check]:
+    """All systemd checks, or one honest warning when systemd can't exist."""
+    if not which("systemctl"):
+        return [
+            Check(
+                "systemd",
+                "WARN",
+                "systemctl not available; service checks skipped "
+                "(container, WSL1, Alpine or Void?)",
+            )
+        ]
+    return _check_services(config) + [_check_health_timer(config)]
+
+
 def run_doctor(config: Config, config_path: str) -> list[Check]:
     checks: list[Check] = [
         _check_config(config, config_path),
@@ -1654,8 +1668,7 @@ def run_doctor(config: Config, config_path: str) -> list[Check]:
     ]
     checks.extend(_check_tools())
     checks.extend(_check_dirs(config))
-    checks.extend(_check_services(config))
-    checks.append(_check_health_timer(config))
+    checks.extend(_service_checks(config))
     checks.append(_check_oculi_ca(config))
     checks.append(_check_oculi_transport(config))
     checks.extend(_check_vpn(config))

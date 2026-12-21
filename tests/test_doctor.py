@@ -742,3 +742,15 @@ def test_vpn_exposure_strongswan_parses_no_netid(monkeypatch):
     check = doctor_module._check_vpn_exposure(cfg)
     assert check.status == "PASS"
     assert "500" in check.detail and "4500" in check.detail
+
+
+def test_no_systemd_reports_one_honest_warning(monkeypatch):
+    from wyrm_ids import doctor
+
+    monkeypatch.setattr(
+        doctor, "which", lambda name: None if name == "systemctl" else "/bin/true"
+    )
+    checks = doctor._service_checks(doctor.Config())
+    assert len(checks) == 1
+    assert checks[0].status == "WARN"
+    assert "systemctl not available" in checks[0].detail

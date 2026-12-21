@@ -450,7 +450,12 @@ def cmd_init(args) -> int:
         config.spool_dir = args.spool_dir
     if args.alert_file:
         config.alert_file = args.alert_file
-    path = config.save(output)
+    try:
+        path = config.save(output)
+    except OSError as exc:
+        print(f"wyrm: cannot write {output}: {exc.strerror or exc}", file=sys.stderr)
+        print(f"      run: sudo wyrm init --output {output}", file=sys.stderr)
+        return 2
     print(f"wyrm: wrote {path}")
     return 0
 
@@ -829,16 +834,21 @@ def cmd_replay(args) -> int:
         default_channel=config.channel,
         state_dir=config.state_dir,
     )
-    if alerts and not args.no_local:
-        append_alerts(alerts, config.alert_file)
-    sink_results = emit(alerts, config)
-    queued = 0
-    if config.outputs.oculi_url:
-        outbox = Outbox.from_config(config)
-        try:
-            queued = outbox.enqueue(alerts, config, replay=True)
-        finally:
-            outbox.close()
+    try:
+        if alerts and not args.no_local:
+            append_alerts(alerts, config.alert_file)
+        sink_results = emit(alerts, config)
+        queued = 0
+        if config.outputs.oculi_url:
+            outbox = Outbox.from_config(config)
+            try:
+                queued = outbox.enqueue(alerts, config, replay=True)
+            finally:
+                outbox.close()
+    except OSError as exc:
+        print(f"wyrm: cannot write replay output: {exc.strerror or exc}", file=sys.stderr)
+        print("      run: sudo wyrm replay ...", file=sys.stderr)
+        return 2
     _print_alerts(alerts, as_json=args.json)
     if sink_results:
         print(f"sinks: {sink_results}")
@@ -1041,12 +1051,15 @@ def cmd_config(args) -> int:
         if leaf not in node:
             print(f"wyrm: unknown config key: {args.key}", file=sys.stderr)
             return 2
+        old_value = node.get(leaf)
         try:
             value = json.loads(args.value)
         except json.JSONDecodeError:
             value = args.value
-            if isinstance(node[leaf], (list, dict)):
-                needs_json = args.key
+        # A plain string for a list/dict field is the common mistake; say how
+        # to pass it even when the value happens to be valid JSON elsewhere.
+        if isinstance(old_value, (list, dict)) and not isinstance(value, (list, dict)):
+            needs_json = args.key
         node[leaf] = value
         shown = (
             "***"

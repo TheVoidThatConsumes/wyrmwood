@@ -572,3 +572,43 @@ def test_detect_warns_about_a_partial_capture(monkeypatch, capsys):
     args = SimpleNamespace(config=None, pcap="cut.pcap", json=False)
     assert cli.cmd_detect(args) == 1
     assert "partial capture" in capsys.readouterr().err
+
+
+def test_init_reports_a_permission_error(monkeypatch, capsys, tmp_path):
+    from types import SimpleNamespace
+    from wyrm_ids import cli
+
+    def denied(self, path):
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(cli.Config, "save", denied)
+    args = SimpleNamespace(
+        output=str(tmp_path / "config.json"),
+        config=None,
+        force=True,
+        interface="wlan1",
+        channel=6,
+        spool_dir=None,
+        alert_file=None,
+    )
+    assert cli.cmd_init(args) == 2
+    assert "sudo wyrm init" in capsys.readouterr().err
+
+
+def test_replay_reports_a_permission_error(monkeypatch, capsys):
+    from types import SimpleNamespace
+    from wyrm_ids import cli
+
+    monkeypatch.setattr(cli, "_load_or_default", lambda args: cli.Config())
+    monkeypatch.setattr(cli, "process_pcap", lambda *a, **k: ["alert"])
+    monkeypatch.setattr(
+        cli,
+        "append_alerts",
+        lambda *a, **k: (_ for _ in ()).throw(
+            PermissionError(13, "Permission denied", "/var/lib/wyrm/alerts")
+        ),
+    )
+    monkeypatch.setattr(cli, "emit", lambda *a, **k: {})
+    args = SimpleNamespace(config=None, pcap="capture.pcap", no_local=False, json=False)
+    assert cli.cmd_replay(args) == 2
+    assert "sudo wyrm replay" in capsys.readouterr().err
