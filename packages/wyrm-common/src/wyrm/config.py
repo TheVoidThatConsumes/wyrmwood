@@ -510,8 +510,8 @@ class Config:
         if raw_version < CONFIG_SCHEMA_VERSION:
             raise ValueError(
                 f"config schema {raw_version} is no longer supported; back it "
-                f"up and run `wyrm install` (this build needs schema "
-                f"{CONFIG_SCHEMA_VERSION})"
+                f"up and run `sudo wyrm config-migrate` (this build needs "
+                f"schema {CONFIG_SCHEMA_VERSION})"
             )
         # Reject unknown keys loudly: a misspelled section or key would
         # otherwise silently fall back to defaults (audit W-4).

@@ -95,3 +95,46 @@ def test_cli_upgrade_check(tmp_path, capsys):
     result = json.loads(capsys.readouterr().out)
     assert result["changed"] is True
     assert path.read_text(encoding="utf-8").startswith("{")
+
+
+def test_schema_one_ocelli_keys_migrate(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "interface": "wlan9",
+                "channel": 11,
+                "outputs": {
+                    "ocelli_url": "https://oculi.example:8443",
+                    "ocelli_token": "secret-token",
+                    "ocelli_verify_tls": False,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    inspected = inspect_config(path)
+    assert inspected["schema_version"] == 1
+    assert inspected["compatible"] is True
+    assert inspected["needs_upgrade"] is True
+
+    result = upgrade_config(path)
+    assert result["changed"] is True
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["schema_version"] == CONFIG_SCHEMA_VERSION
+    assert data["outputs"]["oculi_url"] == "https://oculi.example:8443"
+    assert data["outputs"]["oculi_token"] == "secret-token"
+    assert "ocelli_url" not in data["outputs"]
+
+
+def test_cli_upgrade_dry_run_does_not_write(tmp_path, capsys):
+    path = tmp_path / "config.json"
+    write_legacy(path)
+    before = path.read_text(encoding="utf-8")
+
+    assert main(["--config", str(path), "config-migrate", "--dry-run"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["changed"] is True
+    assert path.read_text(encoding="utf-8") == before

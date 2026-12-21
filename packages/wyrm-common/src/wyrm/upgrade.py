@@ -19,10 +19,38 @@ def _read(path: Path) -> dict:
     return data
 
 
+def _rename_prefix(value, old: str, new: str):
+    if isinstance(value, dict):
+        renamed = {}
+        for key, item in value.items():
+            if isinstance(key, str) and key.startswith(old):
+                key = new + key[len(old):]
+            renamed[key] = _rename_prefix(item, old, new)
+        return renamed
+    if isinstance(value, list):
+        return [_rename_prefix(item, old, new) for item in value]
+    return value
+
+
+def migrate_config_data(data: dict) -> dict:
+    """Bring an older config dict up to the current schema.
+
+    Schema 1 -> 2 was the 0.4.0 Ocelli -> Oculi rename (``ocelli_*`` keys).
+    Unknown keys are left for Config.from_dict to reject with its own message.
+    """
+    raw_version = data.get("schema_version", CONFIG_SCHEMA_VERSION)
+    if not isinstance(raw_version, int) or raw_version >= CONFIG_SCHEMA_VERSION:
+        return data
+    migrated = _rename_prefix(data, "ocelli_", "oculi_")
+    migrated["schema_version"] = CONFIG_SCHEMA_VERSION
+    return migrated
+
+
 def inspect_config(path: str | Path) -> dict:
     p = Path(path)
-    data = _read(p)
-    raw_version = data.get("schema_version", CONFIG_SCHEMA_VERSION)
+    original = _read(p)
+    raw_version = original.get("schema_version", CONFIG_SCHEMA_VERSION)
+    data = migrate_config_data(original)
     result = {
         "path": str(p),
         "schema_version": raw_version,
@@ -33,7 +61,7 @@ def inspect_config(path: str | Path) -> dict:
     except ValueError as exc:
         result.update({"compatible": False, "needs_upgrade": True, "error": str(exc)})
     else:
-        result.update({"compatible": True, "needs_upgrade": data != normalized})
+        result.update({"compatible": True, "needs_upgrade": original != normalized})
     return result
 
 
@@ -73,7 +101,7 @@ def upgrade_config(path: str | Path, *, check: bool = False) -> dict:
     """Normalize a config to the current schema, preserving mode/owner."""
     p = Path(path)
     raw = _read(p)
-    config = Config.from_dict(raw)
+    config = Config.from_dict(migrate_config_data(raw))
     normalized = config.to_dict()
     changed = raw != normalized
     if check or not changed:
@@ -101,7 +129,7 @@ def rollback_config(path: str | Path, backup: str | Path) -> dict:
     p = Path(path)
     b = Path(backup)
     data = _read(b)
-    config = Config.from_dict(data)
+    config = Config.from_dict(migrate_config_data(data))
     config.validate()
     current_backup = None
     if p.exists():

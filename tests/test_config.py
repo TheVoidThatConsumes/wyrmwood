@@ -334,7 +334,7 @@ def test_old_schema_is_rejected_with_an_action():
 
     from wyrm.config import Config
 
-    with pytest.raises(ValueError, match="no longer supported.*wyrm install"):
+    with pytest.raises(ValueError, match="no longer supported.*config-migrate"):
         Config.from_dict({"schema_version": 1})
 
 

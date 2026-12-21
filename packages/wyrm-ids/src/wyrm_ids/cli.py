@@ -390,7 +390,13 @@ def register(sub) -> None:
         help="migrate the config schema (not a software update)",
     )
     _add_config(p)
-    p.add_argument("--check", action="store_true")
+    p.add_argument(
+        "--check",
+        "--dry-run",
+        action="store_true",
+        dest="check",
+        help="show what would change without writing",
+    )
     p.add_argument("--rollback", default=None, metavar="BACKUP")
 
     p = sub.add_parser("test", help="verify the detector on a pcap or a live own-AP deauth")
