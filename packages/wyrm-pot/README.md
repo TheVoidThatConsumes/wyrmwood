@@ -12,4 +12,4 @@ wyrm honeypot enable
 wyrm honeypot status
 ```
 
-This is a deception and early-warning surface, not an exploit sandbox. IT NEVER EXECUTES ATTACKER INPUT. Depends only on `wyrm-common`. Requires Python 3.11 or newer. Apache-2.0.
+This is a deception and early-warning surface, not an exploit sandbox. **IT NEVER EXECUTES ATTACKER INPUT.** Depends only on `wyrm-common`. Requires Python 3.11 or newer. Apache-2.0.
