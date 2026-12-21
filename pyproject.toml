@@ -27,13 +27,17 @@ classifiers = [
 authors = [{ name = "Wyrm contributors" }]
 keywords = ["wifi", "ids", "802.11", "deauth", "security", "monitor-mode"]
 dependencies = [
-    "wyrm-common~=0.4.0",
-    "wyrmtap~=0.1.0",
-    "wyrm-ids~=0.4.0",
-    "wyrm-vpn~=0.4.0",
-    "wyrm-pot~=0.4.0",
-    "wyrm-canary~=0.4.0",
-    "wyrm-uplink~=0.1.0",
+    # Floors advance with every release so `pip install --upgrade wyrmwood`
+    # upgrades components instead of leaving older ones installed; the upper
+    # bound keeps 0.x minor releases (breaking) out. Components still patch
+    # independently: a newer installed version satisfies the floor.
+    "wyrm-common>=0.4.3,<0.5",
+    "wyrmtap>=0.1.2,<0.2",
+    "wyrm-ids>=0.4.3,<0.5",
+    "wyrm-vpn>=0.4.2,<0.5",
+    "wyrm-pot>=0.4.1,<0.5",
+    "wyrm-canary>=0.4.1,<0.5",
+    "wyrm-uplink>=0.1.1,<0.2",
 ]
 
 [project.optional-dependencies]

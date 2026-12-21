@@ -376,8 +376,23 @@ def test_workspace_dependencies_are_bounded():
     ids = (ROOT / "packages" / "wyrm-ids" / "pyproject.toml").read_text(
         encoding="utf-8"
     )
-    for name in ("wyrm-common", "wyrm-ids", "wyrm-vpn", "wyrm-pot", "wyrm-canary"):
-        assert f'"{name}~=0.4.0"' in root
-    assert '"wyrmtap~=0.1.0"' in root
+    # The meta-package floor must match the version shipped in the bundle, or
+    # `pip install --upgrade wyrmwood` leaves older components installed.
+    for name, upper in (
+        ("wyrm-common", "0.5"),
+        ("wyrmtap", "0.2"),
+        ("wyrm-ids", "0.5"),
+        ("wyrm-vpn", "0.5"),
+        ("wyrm-pot", "0.5"),
+        ("wyrm-canary", "0.5"),
+        ("wyrm-uplink", "0.2"),
+    ):
+        project = (ROOT / "packages" / name / "pyproject.toml").read_text(
+            encoding="utf-8"
+        )
+        version = re.search(r'^version = "([^"]+)"', project, re.MULTILINE)
+        assert version, name
+        assert f'"{name}>={version.group(1)},<{upper}"' in root, name
+    # Components keep compatible ranges for their own dependencies.
     assert '"wyrm-common~=0.4.0"' in ids
     assert '"wyrmtap~=0.1.0"' in ids
