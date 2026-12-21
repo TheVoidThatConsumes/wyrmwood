@@ -44,4 +44,4 @@ package-dir = { "" = "src" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-wyrm = ["py.typed"]
+wyrm = ["py.typed", "assets/units/*"]

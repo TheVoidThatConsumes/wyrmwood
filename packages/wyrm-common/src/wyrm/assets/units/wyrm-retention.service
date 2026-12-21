@@ -1,0 +1,23 @@
+[Unit]
+Description=wyrm: delete expired pcaps, alerts, outbox history, and watcher state
+
+[Service]
+Type=oneshot
+User=wyrm
+Group=wyrm
+UMask=0077
+NoNewPrivileges=yes
+Environment=PYTHONDONTWRITEBYTECODE=1
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+SystemCallFilter=@system-service
+ReadWritePaths=/var/lib/wyrm/spool /var/lib/wyrm/alerts /var/lib/wyrm/state /var/lib/wyrm/mirror
+ExecStart=/opt/wyrm/venv/bin/wyrm retention --config /etc/wyrm/config.json

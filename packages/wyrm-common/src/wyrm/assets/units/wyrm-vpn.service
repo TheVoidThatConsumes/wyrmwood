@@ -1,0 +1,46 @@
+[Unit]
+Description=wyrm: opt-in VPN apply (WireGuard or strongSwan)
+Documentation=man:wg(8) man:swanctl(8)
+After=NetworkManager-wait-online.service network-online.target docker.service nftables.service ufw.service firewalld.service
+Wants=NetworkManager-wait-online.service network-online.target
+ConditionPathExists=/etc/wyrm/config.json
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=root
+Group=root
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+# This unit configures kernel networking (vpn apply + vpn.nat forwarding), so
+# ProtectKernelTunables would make /proc/sys read-only and break ip_forward.
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallFilter=@system-service
+# /run/wyrm holds the rendered swanctl secrets conf (tmpfs, RAM only).
+# The sealed PSK credential (LoadCredentialEncrypted=wyrm-psk:...) is added
+# through a drop-in by `wyrm vpn enable-ikev2 --psk` so that WireGuard and
+# pubkey deployments never fail on a missing .cred file.
+MemoryHigh=768M
+MemoryMax=1G
+TasksMax=256
+RestrictNamespaces=yes
+ProtectClock=yes
+ProtectKernelLogs=yes
+ProtectProc=invisible
+RuntimeDirectory=wyrm
+RuntimeDirectoryMode=0700
+ReadWritePaths=/etc/wireguard /etc/swanctl /var/lib/wyrm/state /run/wyrm
+Environment=PYTHONDONTWRITEBYTECODE=1
+TimeoutStartSec=30
+TimeoutStopSec=20
+ExecStart=/opt/wyrm/venv/bin/wyrm --config /etc/wyrm/config.json vpn apply
+ExecStop=/opt/wyrm/venv/bin/wyrm --config /etc/wyrm/config.json vpn down
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,38 @@
+[Unit]
+Description=wyrm: pcap parser and alert writer
+After=network.target
+# Component mode only (see wyrm-capture.service).
+ConditionPathExists=/etc/wyrm/component-mode
+Conflicts=wyrmd.service
+
+[Service]
+Type=simple
+User=wyrm
+Group=wyrm
+UMask=0077
+NoNewPrivileges=yes
+Environment=PYTHONDONTWRITEBYTECODE=1
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+MemoryHigh=768M
+MemoryMax=1G
+TasksMax=256
+RestrictNamespaces=yes
+ProtectClock=yes
+ProtectKernelLogs=yes
+ProtectProc=invisible
+SystemCallFilter=@system-service
+ReadWritePaths=/var/lib/wyrm/spool /var/lib/wyrm/alerts /var/lib/wyrm/state
+ExecStart=/opt/wyrm/venv/bin/wyrm watchdog --config /etc/wyrm/config.json
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

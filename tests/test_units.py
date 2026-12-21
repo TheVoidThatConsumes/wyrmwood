@@ -535,3 +535,27 @@ def test_unsigned_ref_skips_release_discovery():
     # --unsigned-ref must install the tree, not be overridden by a signed
     # bundle that happens to sit in dist/.
     assert '"$REF_EXPLICIT" = 0 ] && [ "$UNSIGNED_REF" = 0 ]' in deploy
+
+
+def test_wheel_units_match_packaging():
+    import wyrm.sysinstall as sysinstall
+
+    bundled = sysinstall.bundled_units()
+    packaging = {
+        path.name: path.read_bytes()
+        for pattern in ("wyrm-*.service", "wyrm-*.timer", "wyrmd.service")
+        for path in PACKAGING.glob(pattern)
+    }
+    # Duplicated for the wheel, but never allowed to drift from packaging/.
+    assert bundled == packaging
+    assert "wyrmd.service" in bundled
+
+
+def test_sysinstall_installs_bundled_units_idempotently(tmp_path, monkeypatch):
+    import wyrm.sysinstall as sysinstall
+
+    monkeypatch.setattr(sysinstall, "UNIT_DIR", tmp_path / "systemd")
+    actions = sysinstall.install_units()
+    assert len(actions) == len(sysinstall.bundled_units())
+    assert (tmp_path / "systemd" / "wyrmd.service").is_file()
+    assert sysinstall.install_units() == []

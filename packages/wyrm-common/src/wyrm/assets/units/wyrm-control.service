@@ -1,0 +1,41 @@
+[Unit]
+Description=wyrm: local control API (Oculi pairing, profiles, actions)
+After=network.target wyrmd.service
+# Deliberately does not pull in the supervisor: component/debug mode runs
+# without it, and starting wyrmd would trip the component units' Conflicts.
+ConditionPathExists=/etc/wyrm/config.json
+
+[Service]
+Type=simple
+User=wyrm
+# Primary group wyrm-control is what SO_PEERCRED reports to wyrm-enforcer;
+# nothing else running as wyrm holds it, so the packet-parsing children of
+# wyrmd can never drive enforcement. Supplementary wyrm keeps config/state
+# access working.
+Group=wyrm-control
+SupplementaryGroups=wyrm
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+ProtectClock=yes
+ProtectKernelLogs=yes
+ProtectProc=invisible
+SystemCallFilter=@system-service
+# The VPN profile store lives at state/vpn-profiles, so this covers it.
+ReadWritePaths=/var/lib/wyrm/state
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/wyrm/venv/bin/wyrm control serve --config /etc/wyrm/config.json
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

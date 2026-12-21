@@ -354,23 +354,25 @@ def test_env_installer_override_is_treated_as_explicit(tmp_path, monkeypatch):
     assert path.exists()
 
 
-def test_installed_host_fallback_enables_wyrmd(tmp_path, monkeypatch):
+def test_installed_host_fallback_uses_bundled_units(tmp_path, monkeypatch):
+    import wyrm.sysinstall as sysinstall
+
     path = tmp_path / "config.json"
     monkeypatch.setattr(wizard, "DEFAULT_CONFIG_PATH", str(path))
     monkeypatch.setattr(wizard, "_default_install_script", lambda: None)
     monkeypatch.setattr(wizard.shutil, "which", lambda _name: "/bin/systemctl")
-    commands: list[list[str]] = []
+    seen = {}
 
-    rc = run_install(
-        make_args(tmp_path),
-        interactive=False,
-        command_runner=lambda command: commands.append(list(command)) or 0,
-    )
+    def fake_install(config_path):
+        seen["config"] = config_path
+        return ["installed units", "started wyrmd"]
+
+    monkeypatch.setattr(sysinstall, "install_host", fake_install)
+    rc = run_install(make_args(tmp_path), interactive=False)
 
     assert rc == 0
     assert path.exists()
-    assert ["systemctl", "enable", "wyrmd.service"] in commands
-    assert ["systemctl", "restart", "wyrmd.service"] in commands
+    assert seen["config"] == path
 
 
 def test_cli_install_dry_run_dispatches(tmp_path, capsys):

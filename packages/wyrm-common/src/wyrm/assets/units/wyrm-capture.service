@@ -1,0 +1,43 @@
+[Unit]
+Description=wyrm: 802.11 monitor-mode capture
+After=network.target wyrm-monitor.service
+Wants=wyrm-monitor.service
+# Component mode only: the supervisor (wyrmd) owns capture by default.
+# /etc/wyrm/component-mode is written by the installer or the documented
+# switch procedure; without it the unit stays inert even if enabled.
+ConditionPathExists=/etc/wyrm/component-mode
+Conflicts=wyrmd.service
+
+[Service]
+Type=simple
+User=wyrm
+Group=wyrm
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
+UMask=0077
+NoNewPrivileges=yes
+Environment=PYTHONDONTWRITEBYTECODE=1
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_PACKET
+SystemCallFilter=@system-service
+MemoryHigh=768M
+MemoryMax=1G
+TasksMax=256
+RestrictNamespaces=yes
+ProtectClock=yes
+ProtectKernelLogs=yes
+ProtectProc=invisible
+ReadWritePaths=/var/lib/wyrm/spool
+ExecStart=/opt/wyrm/venv/bin/wyrm capture --config /etc/wyrm/config.json
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

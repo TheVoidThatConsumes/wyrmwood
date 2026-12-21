@@ -261,8 +261,8 @@ def _service_commands(
     vpn: str,
     install_script: Path | None,
     explicit_script: bool,
-) -> tuple[list[list[str]], str, bool]:
-    """Return (commands, note, service_install_expected).
+) -> tuple[list[list[str]], str, bool, bool]:
+    """Return (commands, note, service_install_expected, native_host_setup).
 
     A custom ``--config`` path cannot be handed to the packaged units (they
     are hard-wired to /etc/wyrm/config.json), so this is a config-only run in
@@ -277,10 +277,11 @@ def _service_commands(
             "custom --config path: packaged systemd units use "
             "/etc/wyrm/config.json; service install skipped",
             False,
+            False,
         )
     if script is not None:
         if not script.is_file():
-            return [], f"installer not found: {script}", True
+            return [], f"installer not found: {script}", True, False
         command = [
             "bash",
             str(script),
@@ -293,22 +294,17 @@ def _service_commands(
             command.append("--with-ikev2")
         # Never pass an Oculi token: install.sh accepts one inline, but the
         # token is already in the 0600 config and must not enter argv.
-        return [command], "", True
+        return [command], "", True, False
     if not shutil.which("systemctl"):
         return (
             [],
             "systemctl not found; config written but services not installed",
             True,
+            False,
         )
-    return (
-        [
-            ["systemctl", "daemon-reload"],
-            ["systemctl", "enable", "wyrmd.service"],
-            ["systemctl", "restart", "wyrmd.service"],
-        ],
-        "",
-        True,
-    )
+    # Wheel install: no packaging/ checkout, but the units are bundled and
+    # the host layout can be created directly (see wyrm.sysinstall).
+    return [], "", True, True
 
 
 def _vpn_summary(choice: str, config: Config) -> str:
@@ -348,6 +344,7 @@ def _print_plan(
     note: str,
     exists: bool,
     yes: bool,
+    native_setup: bool = False,
 ) -> None:
     print("wyrm install (dry run): no files written, no services changed")
     print(f"  config:    {config_path}")
@@ -373,6 +370,11 @@ def _print_plan(
             print(f"  - {note}")
     else:
         print(f"  - write {config_path} via Config.save (0600 for new files)")
+        if native_setup:
+            print(
+                "  - create the wyrm service user, install the bundled "
+                "systemd units and start wyrmd"
+            )
         if commands:
             for command in commands:
                 print("  - run " + " ".join(shlex.quote(part) for part in command))
@@ -496,7 +498,7 @@ def run_install(
     explicit_script = install_script is not None or bool(
         os.environ.get("WYRM_INSTALL_SCRIPT")
     )
-    commands, note, service_required = _service_commands(
+    commands, note, service_required, native_setup = _service_commands(
         config,
         config_path=config_path,
         vpn=vpn,
@@ -514,6 +516,7 @@ def run_install(
             note=note,
             exists=exists,
             yes=yes,
+            native_setup=native_setup,
         )
         return 0
 
@@ -546,6 +549,18 @@ def run_install(
 
     if note:
         print(f"wyrm: {note}")
+    if native_setup:
+        from .sysinstall import HostInstallError, install_host
+
+        try:
+            actions = install_host(config_path)
+        except HostInstallError as exc:
+            print(f"wyrm: {exc}", file=sys.stderr)
+            return 1
+        for action in actions:
+            print(f"  {action}")
+        _print_next_steps(config, vpn, siem)
+        return 0
     if service_required and not commands:
         print(
             "wyrm: config was written, but the service install step is "

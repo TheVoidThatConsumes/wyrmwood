@@ -1,0 +1,38 @@
+[Unit]
+Description=wyrm: WireGuard handshake watcher (opt-in)
+Documentation=man:wg(8)
+After=wyrm-vpn.service network-online.target
+PartOf=wyrm-vpn.service
+ConditionPathExists=/etc/wyrm/config.json
+
+[Service]
+Type=simple
+User=root
+Group=root
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+MemoryHigh=768M
+MemoryMax=1G
+TasksMax=256
+RestrictNamespaces=yes
+ProtectClock=yes
+ProtectKernelLogs=yes
+ProtectProc=invisible
+CapabilityBoundingSet=CAP_NET_ADMIN
+SystemCallFilter=@system-service
+ReadWritePaths=/var/lib/wyrm/state
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/wyrm/venv/bin/wyrm --config /etc/wyrm/config.json vpn watch --interval 15
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
