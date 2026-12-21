@@ -1379,11 +1379,6 @@ class Detector:
             # persistent state (known_devices carries only the digest).
             self._rsn_summaries.setdefault(bssid, summary)
             return None
-        key = ("SECURITY_CHANGE", bssid)
-        last = self._last_alert.get(key)
-        if last is not None and ts - last < self.config.window_seconds:
-            return None
-        self._last_alert[key] = ts
         previous_summary = self._rsn_summaries.get(bssid)
         changed: list[str] = []
         if isinstance(previous_summary, dict) and isinstance(summary, dict):
@@ -1392,13 +1387,24 @@ class Detector:
                 "group_cipher",
                 "pairwise_ciphers",
                 "akm_suites",
+                "capabilities",
                 "mfpc",
                 "mfpr",
             ):
                 if previous_summary.get(field) != summary.get(field):
                     changed.append(field)
-        if not changed:
+            if not changed:
+                # The raw element differs only in bytes the decoder ignores
+                # (padding or vendor data). Keep the first-seen baseline and
+                # do not raise a security alert for it.
+                return None
+        else:
             changed = ["rsn_element"]
+        key = ("SECURITY_CHANGE", bssid)
+        last = self._last_alert.get(key)
+        if last is not None and ts - last < self.config.window_seconds:
+            return None
+        self._last_alert[key] = ts
         evidence = {
             "changed": changed,
             "observed": summary,

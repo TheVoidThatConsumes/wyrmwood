@@ -1054,3 +1054,18 @@ def test_process_pcap_still_rejects_an_unsupported_capture(monkeypatch):
             detector=FakeDetector(),
             persist_state=False,
         )
+
+
+def test_security_change_ignores_raw_padding_only():
+    rsn_a = bytes.fromhex("0100000fac040100000fac040100000fac020000")
+    rsn_padded = rsn_a + b"\x00\x00"
+    packets = [
+        beacon_ext("Corp", bssid=AP, ts=1000, rsn=rsn_a),
+        beacon_ext("Corp", bssid=AP, ts=1001, rsn=rsn_padded),
+        beacon_ext("Corp", bssid=AP, ts=1002, rsn=rsn_padded),
+    ]
+    alerts = [
+        a for a in detect_packets(packets, DetectionConfig(window_seconds=10))
+        if a.type == "SECURITY_CHANGE"
+    ]
+    assert alerts == []
