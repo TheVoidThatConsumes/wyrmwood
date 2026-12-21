@@ -9,8 +9,14 @@ wyrm uplink list
 wyrm uplink status
 ```
 
-Import is strict: it accepts one `[Interface]` and one `[Peer]`, rejects
-`PreUp`/`PostUp`/`PreDown`/`PostDown`/`SaveConfig` and `PresharedKey`, 
+Import is strict. It accepts:
+
+ one `[Interface]` and one `[Peer]`, 
+
+           rejects
+
+`PreUp`/`PostUp`/`PreDown`/`PostDown`/`SaveConfig` and `PresharedKey`,
+
 validates keys, addresses, CIDRs and the endpoint, then stores the private key in a
 separate file.
 
