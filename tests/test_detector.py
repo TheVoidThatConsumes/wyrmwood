@@ -994,3 +994,63 @@ def test_security_change_is_always_on_and_throttled():
     assert "mfpc" in evidence["changed"]
     assert evidence["previous"]["mfpc"] is False
     assert evidence["observed"]["mfpc"] is True
+
+
+def test_process_pcap_keeps_alerts_before_a_truncated_record(monkeypatch):
+    from wyrmtap import WirelessError
+    from wyrm_ids import detector as detector_mod
+
+    def fake_frames(path):
+        yield object()
+        raise WirelessError("truncated pcap record")
+
+    class FakeDetector:
+        evidence = ""
+
+        def feed(self, frame, frame_no):
+            return ["first"]
+
+        def finish(self):
+            return ["final"]
+
+        def save_state(self):
+            pass
+
+        def device_summary(self):
+            return {}
+
+        def bssid_activity(self):
+            return {}
+
+    monkeypatch.setattr(detector_mod, "iter_frames", fake_frames)
+    result = detector_mod.process_pcap_full(
+        "capture.pcap",
+        detector_mod.DetectionConfig(),
+        detector=FakeDetector(),
+        persist_state=False,
+    )
+    assert result["alerts"] == ["first", "final"]
+    assert result["frames"] == 1
+    assert "truncated" in result["truncated"]
+
+
+def test_process_pcap_still_rejects_an_unsupported_capture(monkeypatch):
+    import pytest
+    from wyrmtap import WirelessError
+    from wyrm_ids import detector as detector_mod
+
+    def fake_frames(path):
+        raise WirelessError("unsupported capture format: x")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(detector_mod, "iter_frames", fake_frames)
+    class FakeDetector:
+        evidence = ""
+
+    with pytest.raises(WirelessError, match="unsupported"):
+        detector_mod.process_pcap_full(
+            "capture.pcap",
+            detector_mod.DetectionConfig(),
+            detector=FakeDetector(),
+            persist_state=False,
+        )

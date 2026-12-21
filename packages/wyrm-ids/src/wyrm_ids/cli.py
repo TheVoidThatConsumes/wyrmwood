@@ -21,7 +21,7 @@ from wyrm.cliutil import (
     load_config_or_default as _load_or_default,
 )
 from wyrm.config import DEFAULT_CONFIG_PATH, Config
-from .detector import Alert, process_pcap
+from .detector import Alert, process_pcap, process_pcap_full
 from .doctor import format_checks, run_doctor
 from .outbox import Outbox
 from .report import build_csv, build_markdown
@@ -111,7 +111,15 @@ def register(sub) -> None:
     p.add_argument("--once", action="store_true")
     p.add_argument("--interval", type=float, default=2.0)
 
-    p = sub.add_parser("detect", help="run the detector on an existing pcap")
+    p = sub.add_parser(
+        "detect",
+        help="run the detector on an existing pcap",
+        description=(
+            "Run the detector on an existing pcap. Exit codes: 0 when alerts "
+            "were found, 1 when none were found, 2 on error (including a "
+            "capture with no parsable frames)."
+        ),
+    )
     _add_config(p)
     p.add_argument("pcap")
     p.add_argument("--json", action="store_true")
@@ -572,13 +580,37 @@ def cmd_scan(args) -> int:
 
 def cmd_detect(args) -> int:
     config = _load_or_default(args)
-    alerts = process_pcap(
+    result = process_pcap_full(
         args.pcap,
         config.detection,
         default_channel=config.channel,
         state_dir=config.state_dir,
+        persist_state=False,
     )
+    alerts = result["alerts"]
     _print_alerts(alerts, as_json=args.json)
+    if not result["frames"]:
+        print(
+            "wyrm: 0 frames parsed; unsupported linktype or header-only capture",
+            file=sys.stderr,
+        )
+        return 2
+    if result.get("truncated"):
+        print(
+            f"wyrm: partial capture ({result['truncated']}); "
+            "alerts cover the readable frames",
+            file=sys.stderr,
+        )
+    if (
+        not config.detection.rogue_ap_allowlist
+        and not config.detection.rogue_ssid_allowlist
+    ):
+        print(
+            "wyrm: no rogue-AP/evil-twin allowlist configured; those checks "
+            "are skipped (set detection.rogue_ssid_allowlist or "
+            "detection.rogue_ap_allowlist)",
+            file=sys.stderr,
+        )
     return 0 if alerts else 1
 
 

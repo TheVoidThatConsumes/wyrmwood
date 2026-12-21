@@ -2230,6 +2230,7 @@ def process_pcap_full(
         else None
     )
     reader = iter_frames(path)
+    truncated: str | None = None
     try:
         alerts: list[Alert] = []
         if detector is None:
@@ -2243,14 +2244,22 @@ def process_pcap_full(
         else:
             detector.evidence = str(path)
         frames = 0
-        for frame_no, frame in enumerate(reader, 1):
-            alerts.extend(detector.feed(frame, frame_no))
-            frames = frame_no
+        try:
+            for frame_no, frame in enumerate(reader, 1):
+                alerts.extend(detector.feed(frame, frame_no))
+                frames = frame_no
+        except WirelessError as exc:
+            # A capture cut mid-record (power loss, Ctrl-C) still has
+            # readable frames before the cut; keep their alerts.
+            if "truncated" not in str(exc):
+                raise
+            truncated = str(exc)
         alerts.extend(detector.finish())
         detector.save_state()
         result = {
             "alerts": alerts,
             "frames": frames,
+            "truncated": truncated,
             "devices": detector.device_summary(),
             "detector": detector,
             "bssid_activity": detector.bssid_activity(),

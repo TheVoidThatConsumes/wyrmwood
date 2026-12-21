@@ -523,3 +523,52 @@ def test_wyrm_config_env_sets_the_default(monkeypatch):
     monkeypatch.setenv("WYRM_CONFIG", "/tmp/custom-wyrm.json")
     args = build_parser().parse_args(["canary", "run"])
     assert args.config == "/tmp/custom-wyrm.json"
+
+
+def test_detect_reports_an_unparsable_capture(monkeypatch, capsys):
+    from types import SimpleNamespace
+    from wyrm_ids import cli
+
+    monkeypatch.setattr(cli, "_load_or_default", lambda args: cli.Config())
+    monkeypatch.setattr(
+        cli,
+        "process_pcap_full",
+        lambda *a, **k: {"alerts": [], "frames": 0, "truncated": None},
+    )
+    args = SimpleNamespace(config=None, pcap="empty.pcap", json=False)
+    assert cli.cmd_detect(args) == 2
+    assert "0 frames parsed" in capsys.readouterr().err
+
+
+def test_detect_hints_when_rogue_detection_has_no_allowlist(monkeypatch, capsys):
+    from types import SimpleNamespace
+    from wyrm_ids import cli
+
+    monkeypatch.setattr(cli, "_load_or_default", lambda args: cli.Config())
+    monkeypatch.setattr(
+        cli,
+        "process_pcap_full",
+        lambda *a, **k: {"alerts": [], "frames": 10, "truncated": None},
+    )
+    args = SimpleNamespace(config=None, pcap="capture.pcap", json=False)
+    assert cli.cmd_detect(args) == 1
+    assert "allowlist" in capsys.readouterr().err
+
+
+def test_detect_warns_about_a_partial_capture(monkeypatch, capsys):
+    from types import SimpleNamespace
+    from wyrm_ids import cli
+
+    monkeypatch.setattr(cli, "_load_or_default", lambda args: cli.Config())
+    monkeypatch.setattr(
+        cli,
+        "process_pcap_full",
+        lambda *a, **k: {
+            "alerts": [],
+            "frames": 4,
+            "truncated": "truncated pcap record",
+        },
+    )
+    args = SimpleNamespace(config=None, pcap="cut.pcap", json=False)
+    assert cli.cmd_detect(args) == 1
+    assert "partial capture" in capsys.readouterr().err

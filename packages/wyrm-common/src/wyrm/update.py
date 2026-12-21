@@ -347,7 +347,10 @@ def run_update(
 ) -> int:
     release = check(explicit, pubkey)
     if release is None:
-        print(f"wyrm: up to date ({PRODUCT_VERSION})")
+        print(
+            f"wyrm: no newer signed release found (installed {PRODUCT_VERSION}); "
+            "checked local update locations only"
+        )
         return 0
     if check_only:
         print(f"update available: {release.version} (installed {PRODUCT_VERSION})")
