@@ -13,6 +13,7 @@ import json
 import os
 import plistlib
 import secrets
+import ssl
 import uuid
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
@@ -287,8 +288,17 @@ def build_configured_profile(
                 ),
                 endpoint,
             )
+        ca_pem = None
+        ca_path = config.vpn.strongswan.ca_file
+        if ca_path:
+            try:
+                ca_pem = Path(ca_path).read_bytes()
+            except OSError:
+                ca_pem = None
         return (
-            ikev2_psk_mobileconfig(endpoint=endpoint, psk=psk, name=name),
+            ikev2_psk_mobileconfig(
+                endpoint=endpoint, psk=psk, name=name, ca_pem=ca_pem
+            ),
             endpoint,
         )
     peer_store = WireGuardPeerStore(config.vpn.peer_dir, config.vpn.address)
@@ -337,15 +347,62 @@ def ikev2_psk_android_sheet(
 
 
 def ikev2_psk_mobileconfig(
-    *, endpoint: str, psk: str, name: str, display_name: str = "Wyrmwood VPN"
+    *,
+    endpoint: str,
+    psk: str,
+    name: str,
+    display_name: str = "Wyrmwood VPN",
+    ca_pem: bytes | str | None = None,
 ) -> bytes:
-    """Apple configuration profile for IKEv2/IPsec PSK (iOS/iPadOS/macOS)."""
+    """Apple configuration profile for IKEv2/IPsec PSK (iOS/iPadOS/macOS).
+
+    When ``ca_pem`` is supplied, the CA is embedded as a
+    ``com.apple.security.root`` payload so one install carries both the VPN and
+    the trust needed to validate it. iOS still asks the operator to enable full
+    trust for a root installed this way unless it is pushed by MDM; embedding
+    it saves a download, not the toggle.
+    """
     if not endpoint:
         raise ProfileError("endpoint is required")
     if not psk:
         raise ProfileError("PSK is required")
     payload_uuid = str(uuid.uuid4()).upper()
     content_uuid = str(uuid.uuid4()).upper()
+    contents = [
+        {
+            "PayloadType": "com.apple.vpn.managed",
+            "PayloadVersion": 1,
+            "PayloadIdentifier": f"local.wyrm.vpn.{content_uuid.lower()}",
+            "PayloadUUID": content_uuid,
+            "PayloadDisplayName": display_name,
+            "UserDefinedName": display_name,
+            "VPNType": "IKEv2",
+            "IKEv2": {
+                "RemoteAddress": endpoint,
+                "RemoteIdentifier": endpoint,
+                "LocalIdentifier": name,
+                "AuthenticationMethod": "SharedSecret",
+                "SharedSecret": psk.encode("utf-8"),
+            },
+        }
+    ]
+    if ca_pem is not None:
+        try:
+            pem = ca_pem.decode("ascii") if isinstance(ca_pem, bytes) else ca_pem
+            ca_der = ssl.PEM_cert_to_DER_cert(pem)
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise ProfileError(f"invalid CA certificate: {exc}") from exc
+        contents.append(
+            {
+                "PayloadType": "com.apple.security.root",
+                "PayloadVersion": 1,
+                "PayloadIdentifier": f"local.wyrm.ca.{uuid.uuid4().hex}",
+                "PayloadUUID": str(uuid.uuid4()).upper(),
+                "PayloadDisplayName": "Wyrmwood Local CA",
+                "PayloadCertificateFileName": "wyrmwood-ca.crt",
+                "PayloadContent": ca_der,
+            }
+        )
     profile = {
         "PayloadType": "Configuration",
         "PayloadVersion": 1,
@@ -356,23 +413,6 @@ def ikev2_psk_mobileconfig(
         "PayloadDescription": (
             "Wyrmwood IKEv2 VPN profile. Same-LAN only; offline-first."
         ),
-        "PayloadContent": [
-            {
-                "PayloadType": "com.apple.vpn.managed",
-                "PayloadVersion": 1,
-                "PayloadIdentifier": f"local.wyrm.vpn.{content_uuid.lower()}",
-                "PayloadUUID": content_uuid,
-                "PayloadDisplayName": display_name,
-                "UserDefinedName": display_name,
-                "VPNType": "IKEv2",
-                "IKEv2": {
-                    "RemoteAddress": endpoint,
-                    "RemoteIdentifier": endpoint,
-                    "LocalIdentifier": name,
-                    "AuthenticationMethod": "SharedSecret",
-                    "SharedSecret": psk.encode("utf-8"),
-                },
-            }
-        ],
+        "PayloadContent": contents,
     }
     return plistlib.dumps(profile, fmt=plistlib.FMT_XML)
