@@ -128,6 +128,7 @@ path needs the internet.
 
 Requirements:
 
+- Python 3.11 or newer (3.10 is end-of-life and not supported)
 - Linux with systemd
 - a wireless adapter that supports monitor mode (e.g. AR9271, Atheros,
   MediaTek; check with `iw phy`)

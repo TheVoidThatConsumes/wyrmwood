@@ -2,6 +2,8 @@
 
 Wyrmwood is an intrusion detection system that runs on a small Linux box or SBC and watches 802.11 management traffic for attacks that ordinary network monitoring may miss: deauthentication and disassociation floods, rogue access points, evil twins, beacon floods, PMF downgrades, WPS brute force, malformed frames and more. Alerts stay local and can be forwarded to Oculi/Gossamer Web or exported as JSONL, EVE, Markdown or CSV.
 
+**Requires Python 3.11 or newer.** Python 3.10 is end-of-life and is not supported (pip will report no matching distribution).
+
 Basic Features:
 
 - same-LAN and offline-first: no public relay, no cross-network forwarding
