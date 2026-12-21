@@ -40,6 +40,12 @@ dependencies = [
     "wyrm-uplink>=0.1.1,<0.2",
 ]
 
+[project.scripts]
+# Isolated installers (pipx/uv tool) expose entry points of the requested
+# distribution only, so the meta-package must declare the dispatcher that
+# wyrm-common provides. Both point at the same function.
+wyrm = "wyrm.cli:main"
+
 [project.optional-dependencies]
 test = ["pytest>=8", "PyYAML>=6.0", "scapy>=2.6.0", "hypothesis>=6"]
 

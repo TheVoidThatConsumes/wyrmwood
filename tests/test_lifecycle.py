@@ -396,3 +396,11 @@ def test_workspace_dependencies_are_bounded():
     # Components keep compatible ranges for their own dependencies.
     assert '"wyrm-common~=0.4.0"' in ids
     assert '"wyrmtap~=0.1.0"' in ids
+
+
+def test_meta_package_exposes_the_wyrm_dispatcher():
+    root = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    # pipx/uv tool install expose entry points of the requested package only;
+    # without this, `uv tool install wyrmwood` installs no executable.
+    assert "[project.scripts]" in root
+    assert 'wyrm = "wyrm.cli:main"' in root
