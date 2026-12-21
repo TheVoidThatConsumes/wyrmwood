@@ -101,7 +101,9 @@ _is_not_older() {
   [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]
 }
 
-if [ -z "$RELEASE" ] && [ "$REF_EXPLICIT" = 0 ]; then
+# --unsigned-ref means "install this tree", so never let release discovery
+# silently replace it with a signed bundle.
+if [ -z "$RELEASE" ] && [ "$REF_EXPLICIT" = 0 ] && [ "$UNSIGNED_REF" = 0 ]; then
   installed="$(_installed_version)"
   candidates=()
   for dir in /var/lib/wyrm/updates "$SRC_REPO/dist" "$PWD/dist" "$PWD"; do

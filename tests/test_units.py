@@ -528,3 +528,10 @@ def test_control_unit_writes_vpn_profiles_below_state():
     # for a missing directory is a 226/NAMESPACE start failure.
     assert "ReadWritePaths=/var/lib/wyrm/state" in text
     assert "/var/lib/wyrm/vpn-profiles" not in text
+
+
+def test_unsigned_ref_skips_release_discovery():
+    deploy = (PACKAGING / "deploy-host.sh").read_text(encoding="utf-8")
+    # --unsigned-ref must install the tree, not be overridden by a signed
+    # bundle that happens to sit in dist/.
+    assert '"$REF_EXPLICIT" = 0 ] && [ "$UNSIGNED_REF" = 0 ]' in deploy
