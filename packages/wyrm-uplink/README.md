@@ -13,7 +13,7 @@ Import is strict. It accepts:
 
  one `[Interface]` and one `[Peer]`, 
 
-           rejects
+rejects
 
 `PreUp`/`PostUp`/`PreDown`/`PostDown`/`SaveConfig` and `PresharedKey`,
 
