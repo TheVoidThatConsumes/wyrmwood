@@ -9,11 +9,11 @@ health:
 - **health** - heartbeats and subsystem state for the local control API.
 
 The package also owns: 
-- *the local control API* (loopback by default)
-- *the root `wyrm-enforcer.service`* 
-- *opt-in host active response (`wyrm respond`, off and dry-run by
-default)* 
-- *the device-timeline store, retention, scan-only mode for macOS/Windows, the Markdown/CSV reports, and the `wyrm` IDS subcommands.*
+- the local control API (loopback by default)
+- the root `wyrm-enforcer.service`
+- opt-in host active response (`wyrm respond`, off and dry-run by
+default) 
+- the device-timeline store, retention, scan-only mode for macOS/Windows, the Markdown/CSV reports, and the `wyrm` IDS subcommands.
 
 ```bash
 sudo wyrm install --interface wlan1 --channel 6
