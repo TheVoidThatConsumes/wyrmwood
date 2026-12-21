@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "wyrm-vpn"
 version = "0.4.2"
-description = "Same-LAN VPN endpoint with per-device profiles and live verification."
+description = "Same-LAN VPN Endpoint with per-Device Profiles and Live Verification."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
