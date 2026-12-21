@@ -174,7 +174,16 @@ def register(sub) -> None:
         "enable-l7", help="one-shot: enable the VPN-concentrator L7 path"
     )
     _add_config(vl7)
-    vl7.add_argument("--interface", default="wg0")
+    vl7.add_argument(
+        "--interface",
+        default=None,
+        help="decrypted interface (default: wg0, or xfrmi<N> for strongSwan)",
+    )
+    vl7.add_argument(
+        "--no-apply",
+        action="store_true",
+        help="only update the config; do not re-apply the tunnel",
+    )
     vd7 = vsub.add_parser("disable-l7", help="disable the VPN-concentrator L7 path")
     _add_config(vd7)
     vup = vsub.add_parser(
@@ -1182,13 +1191,32 @@ def cmd_vpn(args) -> int:
     if args.action == "enable-l7":
         config = _load(args)
         config.vpn.enabled = True
-        config.vpn.suricata_interface = args.interface
+        interface = args.interface
+        if config.vpn.provider == "strongswan":
+            if interface and interface.startswith("xfrmi") and interface[5:].isdigit():
+                config.vpn.strongswan.xfrm_if_id = int(interface[5:])
+            elif config.vpn.strongswan.xfrm_if_id is None:
+                config.vpn.strongswan.xfrm_if_id = 42
+            interface = interface or f"xfrmi{config.vpn.strongswan.xfrm_if_id}"
+        interface = interface or config.vpn.interface
+        config.vpn.suricata_interface = interface
         config.save(args.config)
+        if getattr(args, "no_apply", False):
+            print(
+                f"wyrm: L7 path configured on {interface}; "
+                "next: sudo wyrm vpn apply"
+            )
+            return 0
+        from wyrm_vpn.vpn import get_provider
+
+        result = get_provider(config).apply()
         print(
-            f"wyrm: VPN concentrator L7 path enabled (tunnel {args.interface}); next:\n"
-            "  sudo wyrm vpn add-peer --name <device>\n"
-            "  sudo wyrm vpn apply\n"
-            "  sudo systemctl enable --now wyrm-vpn.service wyrm-vpn-watch.service"
+            f"wyrm: L7 path enabled on {interface} "
+            f"(vpn {result.get('status', 'applied')})"
+        )
+        print(
+            "  next: sudo systemctl enable --now suricata-xfrmi.service "
+            "# when the xfrmi Suricata instance is installed"
         )
         return 0
     if args.action == "disable-l7":

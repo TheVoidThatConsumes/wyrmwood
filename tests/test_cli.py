@@ -147,7 +147,9 @@ def test_vpn_enable_l7_and_disable(tmp_path):
     Config().save(path)
 
     rc = cmd_vpn(
-        SimpleNamespace(action="enable-l7", config=str(path), interface="wg0")
+        SimpleNamespace(
+            action="enable-l7", config=str(path), interface="wg0", no_apply=True
+        )
     )
     assert rc == 0
     cfg = Config.load(path)
@@ -159,6 +161,70 @@ def test_vpn_enable_l7_and_disable(tmp_path):
     cfg = Config.load(path)
     assert cfg.vpn.suricata_interface is None
     assert cfg.vpn.enabled is True  # disable-l7 leaves the VPN itself alone
+
+
+def test_vpn_enable_l7_defaults_to_strongswan_xfrmi(tmp_path):
+    from types import SimpleNamespace
+
+    from wyrm_vpn.cli import cmd_vpn
+
+    path = tmp_path / "config.json"
+    cfg = Config()
+    cfg.vpn.provider = "strongswan"
+    cfg.vpn.enabled = True
+    cfg.vpn.strongswan.remote_gateway = "192.168.1.240"
+    cfg.vpn.strongswan.local_ts = ["0.0.0.0/0"]
+    cfg.vpn.strongswan.remote_ts = ["10.10.0.0/24"]
+    psk = tmp_path / "wyrm.psk"
+    psk.write_text("secret")
+    psk.chmod(0o600)
+    cfg.vpn.strongswan.psk_file = str(psk)
+    cfg.save(path)
+
+    rc = cmd_vpn(
+        SimpleNamespace(
+            action="enable-l7", config=str(path), interface=None, no_apply=True
+        )
+    )
+    assert rc == 0
+    cfg = Config.load(path)
+    assert cfg.vpn.strongswan.xfrm_if_id == 42
+    assert cfg.vpn.suricata_interface == "xfrmi42"
+    rc = cmd_vpn(
+        SimpleNamespace(
+            action="enable-l7", config=str(path), interface="xfrmi99", no_apply=True
+        )
+    )
+    assert rc == 0
+    cfg = Config.load(path)
+    assert cfg.vpn.strongswan.xfrm_if_id == 99
+    assert cfg.vpn.suricata_interface == "xfrmi99"
+
+
+def test_vpn_enable_l7_applies_by_default(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from wyrm_vpn import cli
+
+    path = tmp_path / "config.json"
+    Config().save(path)
+    applied = {}
+
+    class FakeProvider:
+        def apply(self):
+            applied["ran"] = True
+            return {"status": "applied"}
+
+    from wyrm_vpn import vpn as vpn_mod
+
+    monkeypatch.setattr(vpn_mod, "get_provider", lambda config: FakeProvider())
+    rc = cli.cmd_vpn(
+        SimpleNamespace(
+            action="enable-l7", config=str(path), interface="wg0", no_apply=False
+        )
+    )
+    assert rc == 0
+    assert applied.get("ran") is True
 
 
 def test_vpn_up_is_one_command(tmp_path, monkeypatch):
