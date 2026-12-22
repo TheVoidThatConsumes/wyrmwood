@@ -123,6 +123,17 @@ def register(sub) -> None:
     _add_config(p)
     p.add_argument("pcap")
     p.add_argument("--json", action="store_true")
+    p.add_argument(
+        "--learn-aps",
+        action="store_true",
+        help="learn the authorized AP/SSID allowlists from beacons in the "
+        "capture instead of detecting",
+    )
+    p.add_argument(
+        "--write",
+        action="store_true",
+        help="with --learn-aps, merge the learned allowlists into the config",
+    )
 
     p = sub.add_parser(
         "respond",
@@ -597,6 +608,28 @@ def cmd_scan(args) -> int:
 
 
 def cmd_detect(args) -> int:
+    if getattr(args, "learn_aps", False):
+        from .detector import learn_authorized_aps
+
+        learned = learn_authorized_aps(args.pcap)
+        print(json.dumps(learned, indent=2, sort_keys=True))
+        if args.write:
+            from wyrm.config import default_config_path
+
+            path = getattr(args, "config", None) or default_config_path()
+            config = _load_or_default(args)
+            detection = config.detection
+            detection.rogue_ssid_allowlist = sorted(
+                set(detection.rogue_ssid_allowlist)
+                | set(learned["rogue_ssid_allowlist"])
+            )
+            detection.rogue_ap_allowlist = sorted(
+                set(detection.rogue_ap_allowlist)
+                | set(learned["rogue_ap_allowlist"])
+            )
+            saved = config.save(path)
+            print(f"wyrm: merged allowlists into {saved}", file=sys.stderr)
+        return 0
     config = _load_or_default(args)
     result = process_pcap_full(
         args.pcap,

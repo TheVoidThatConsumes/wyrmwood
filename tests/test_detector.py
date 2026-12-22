@@ -112,6 +112,56 @@ def test_forged_deauth_is_opt_in():
     assert forged_deauths(packets, DetectionConfig()) == []
 
 
+def test_evil_twin_adjacent_allowlisted_bssid_is_suppressed():
+    # A dual-band router: allowlist holds one band, the other band is the
+    # adjacent BSSID (same NIC, last octet off by one).
+    cfg = DetectionConfig(
+        rogue_ssid_allowlist=["home"],
+        rogue_ap_allowlist=["bb:bb:bb:bb:bb:b0"],
+    )
+    alerts = detect_packets([beacon(ssid="home", src="bb:bb:bb:bb:bb:b1")], cfg)
+    assert not [a for a in alerts if a.type == "EVIL_TWIN"]
+
+
+def test_evil_twin_non_adjacent_bssid_still_alerts():
+    cfg = DetectionConfig(
+        rogue_ssid_allowlist=["home"],
+        rogue_ap_allowlist=["bb:bb:bb:bb:bb:b0"],
+    )
+    alerts = detect_packets([beacon(ssid="home", src=EVIL)], cfg)
+    assert [a for a in alerts if a.type == "EVIL_TWIN"]
+
+
+def test_evil_twin_adjacency_span_zero_disables_suppression():
+    cfg = DetectionConfig(
+        rogue_ssid_allowlist=["home"],
+        rogue_ap_allowlist=["bb:bb:bb:bb:bb:b0"],
+        evil_twin_adjacent_octet_span=0,
+    )
+    alerts = detect_packets([beacon(ssid="home", src="bb:bb:bb:bb:bb:b1")], cfg)
+    assert [a for a in alerts if a.type == "EVIL_TWIN"]
+
+
+def test_learn_authorized_aps_collects_beaconed_pairs(tmp_path):
+    from scapy.all import wrpcap
+
+    from wyrm_ids.detector import learn_authorized_aps
+
+    path = tmp_path / "train.pcap"
+    wrpcap(
+        str(path),
+        [
+            beacon(ssid="home", src=AP, ts=1.0),
+            beacon(ssid="guest", src=EVIL, ts=2.0),
+            beacon(ssid="", src=AP, ts=3.0),  # hidden SSID: no allowlist value
+            deauth(ts=4.0),  # not a beacon
+        ],
+    )
+    learned = learn_authorized_aps(str(path))
+    assert learned["rogue_ssid_allowlist"] == ["guest", "home"]
+    assert learned["rogue_ap_allowlist"] == sorted([AP, EVIL])
+
+
 def test_client_deauth_does_not_update_the_ap_sequence():
     cfg = DetectionConfig(detect_forged_deauth=True)
     packets = [

@@ -25,7 +25,7 @@ a pile of hand-edited systemd units.
 | `PROBE_FLOOD` | Many probe requests | 50 in 10s |
 | `BEACON_FLOOD` | Many unique SSIDs from one source | 50 in 10s |
 | `ROGUE_AP` | Beacon from a BSSID outside the allowlist | on when `rogue_ap_allowlist` is populated |
-| `EVIL_TWIN` | Your SSID from a BSSID outside the allowlist | on when `rogue_ssid_allowlist` is populated; lookalike SSIDs matched within `evil_twin_lookalike_distance` (default 1) |
+| `EVIL_TWIN` | Your SSID from a BSSID outside the allowlist | on when `rogue_ssid_allowlist` is populated; lookalike SSIDs matched within `evil_twin_lookalike_distance` (default 1); a BSSID within `evil_twin_adjacent_octet_span` (default 4) of an allowlisted one on the same NIC is treated as the router's other band |
 | `KARMA_ACTIVITY` | Probe response for an SSID the BSSID never beaconed | optional (`detect_karma`) |
 | `PMF_DOWNGRADE` | BSSID beaconed MFPC and later dropped it | optional (`detect_pmf_downgrade`) |
 | `MULTICHANNEL_BSSID` | Same BSSID on multiple channels in one window | optional (`detect_multichannel`) |
@@ -305,6 +305,7 @@ wyrm ensure-monitor  put the interface into monitor mode
 wyrm capture         supervise tcpdump on one or more interfaces
 wyrm watchdog        process new pcaps and write alerts
 wyrm detect PCAP     run the detector on an existing pcap
+                     (--learn-aps [--write] trains the allowlists from it)
 wyrm audit           Gossamer finding envelope (--json, --pcap, --since)
 wyrm alerts          query the alert log (--since 24h --type DEAUTH_FLOOD)
 wyrm report          Markdown/CSV report (--since 24h --redact-macs)
@@ -520,6 +521,7 @@ radiotap/802.11 parser  →  sliding-window detector  →  alerts.jsonl
     "rogue_ssid_allowlist": [],
     "detect_evil_twin": true,
     "evil_twin_lookalike_distance": 1,
+    "evil_twin_adjacent_octet_span": 4,
     "detect_karma": false,
     "detect_multichannel": false,
     "detect_pmf_downgrade": false,

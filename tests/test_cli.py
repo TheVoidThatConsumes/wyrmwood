@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from wyrm_ids.cli import build_parser, cmd_config, cmd_replay
+from wyrm_ids.cli import build_parser, cmd_config, cmd_detect, cmd_replay
 from wyrm.config import Config
 
 
@@ -74,6 +74,35 @@ def test_config_set_list_value_accepts_json(tmp_path):
     )
     assert rc == 0
     assert Config.load(path).detection.rogue_ap_allowlist == ["aa:bb:cc:dd:ee:ff"]
+
+
+def test_detect_learn_aps_writes_allowlists(tmp_path, capsys):
+    from scapy.all import Dot11, Dot11Beacon, Dot11Elt, RadioTap, wrpcap
+
+    ap = "bb:bb:bb:bb:bb:bb"
+    pcap = tmp_path / "train.pcap"
+    wrpcap(
+        str(pcap),
+        [
+            RadioTap()
+            / Dot11(type=0, subtype=8, addr1="ff:ff:ff:ff:ff:ff", addr2=ap, addr3=ap)
+            / Dot11Beacon()
+            / Dot11Elt(ID=0, info=b"home")
+        ],
+    )
+    path = tmp_path / "config.json"
+    Config().save(path)
+    rc = cmd_detect(
+        SimpleNamespace(
+            pcap=str(pcap), json=False, learn_aps=True, write=True, config=str(path)
+        )
+    )
+    assert rc == 0
+    cfg = Config.load(path)
+    assert cfg.detection.rogue_ssid_allowlist == ["home"]
+    assert cfg.detection.rogue_ap_allowlist == [ap]
+    printed = capsys.readouterr().out
+    assert '"rogue_ap_allowlist"' in printed
 
 
 def test_replay_writes_alerts(tmp_path):

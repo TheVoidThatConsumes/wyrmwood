@@ -8,7 +8,7 @@ from collections import Counter, defaultdict, deque
 from dataclasses import asdict, dataclass
 from typing import Iterable, Iterator
 
-from wyrmtap import Frame, WirelessError, fingerprint as _wireless_fingerprint, has_wps as _wireless_has_wps, iter_frames, parse_frame, parse_rsn as _wireless_parse_rsn, rsn_digest as _wireless_rsn_digest, rsn_mfpc as _wireless_rsn_mfpc, ssid as _wireless_ssid, ssid_len as _wireless_ssid_len, ssids as _wireless_ssids, weird_reasons as _wireless_weird_reasons
+from wyrmtap import Frame, WirelessError, fingerprint as _wireless_fingerprint, has_wps as _wireless_has_wps, iter_capture, iter_frames, parse_frame, parse_rsn as _wireless_parse_rsn, rsn_digest as _wireless_rsn_digest, rsn_mfpc as _wireless_rsn_mfpc, ssid as _wireless_ssid, ssid_len as _wireless_ssid_len, ssids as _wireless_ssids, weird_reasons as _wireless_weird_reasons
 
 from wyrm.alerts import Alert
 from wyrm.config import Config, DetectionConfig
@@ -1064,6 +1064,11 @@ class Detector:
             return None
         if bssid in self._allowlist:
             return None
+        # Dual-band routers advertise one SSID from two adjacent BSSIDs (same
+        # NIC, last octet off by one or two). That is the most-reported OSS
+        # WIDS false positive, so an allowlisted neighbour suppresses it.
+        if self._adjacent_allowlisted(bssid) is not None:
+            return None
         key = ("EVIL_TWIN", ssid, bssid)
         last = self._last_alert.get(key)
         if last is not None and ts - last < self.config.window_seconds:
@@ -1086,6 +1091,28 @@ class Detector:
             frame_start=frame_no,
             frame_end=frame_no,
         )
+
+    def _adjacent_allowlisted(self, bssid: str) -> str | None:
+        """An allowlisted BSSID on the same NIC within the configured span."""
+        span = self.config.evil_twin_adjacent_octet_span
+        if span <= 0:
+            return None
+        prefix, _, last = bssid.rpartition(":")
+        try:
+            value = int(last, 16)
+        except ValueError:
+            return None
+        for known in self._allowlist:
+            known_prefix, _, known_last = known.rpartition(":")
+            if known_prefix != prefix:
+                continue
+            try:
+                known_value = int(known_last, 16)
+            except ValueError:
+                continue
+            if abs(known_value - value) <= span:
+                return known
+        return None
 
     def _karma_alert(
         self, *, src: str, ssid: str, ts: float, frame_no: int, channel: int | None
@@ -2190,6 +2217,35 @@ class Detector:
         ready = self._ready
         self._ready = []
         return ready
+
+
+def learn_authorized_aps(path: str) -> dict[str, list[str]]:
+    """Collect beaconed (SSID, BSSID) pairs from a capture for training mode.
+
+    Returns ``{"rogue_ssid_allowlist": [...], "rogue_ap_allowlist": [...]}``,
+    ready to merge into the detection config. Only beacon frames with a
+    non-empty SSID count; hidden-SSID beacons and probe responses would teach
+    the allowlist nothing useful. Unparsable records are skipped.
+    """
+    names: set[str] = set()
+    bssids: set[str] = set()
+    for _timestamp, _linktype, record in iter_capture(path):
+        try:
+            frame = parse_frame(record)
+        except WirelessError:
+            continue
+        if frame.type != 0 or frame.subtype != 8:
+            continue
+        name = _wireless_ssid(frame)
+        bssid = mac_norm(frame.addr3) or mac_norm(frame.addr2)
+        if not name or not bssid:
+            continue
+        names.add(name)
+        bssids.add(bssid)
+    return {
+        "rogue_ssid_allowlist": sorted(names),
+        "rogue_ap_allowlist": sorted(bssids),
+    }
 
 
 def detect_packets(

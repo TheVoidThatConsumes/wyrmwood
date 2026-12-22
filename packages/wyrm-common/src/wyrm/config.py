@@ -161,6 +161,10 @@ class DetectionConfig:
     detect_evil_twin: bool = True
     # Maximum Levenshtein distance for lookalike-SSID matching (0 = exact only).
     evil_twin_lookalike_distance: int = 1
+    # Adjacent-BSSID suppression for EVIL_TWIN: a candidate BSSID whose last
+    # octet is within this distance of an allowlisted BSSID on the same NIC
+    # (same first five octets) is treated as the router's other band. 0 = off.
+    evil_twin_adjacent_octet_span: int = 4
     detect_karma: bool = False
     detect_multichannel: bool = False
     detect_pmf_downgrade: bool = False

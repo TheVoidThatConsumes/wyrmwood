@@ -30,6 +30,7 @@
     "deauth_threshold": 10,
     "detect_csa": false,
     "detect_evil_twin": true,
+  "evil_twin_adjacent_octet_span": 4,
     "detect_fingerprint_change": false,
   "detect_forged_deauth": false,
     "detect_karma": false,
