@@ -1,18 +1,24 @@
-<p align="center"><img src="docs/assets/wyrmwood-logo.png" alt="Wyrmwood" width="434"></p>
+```text                                                          
+                                                                          ▄▄    
+                                                                          ██    
+                      ██   ██ ██ ██ ████▄ ███▄███▄ ██   ██ ▄███▄ ▄███▄ ▄████    
+                      ██ █ ██ ██▄██ ██ ▀▀ ██ ██ ██ ██ █ ██ ██ ██ ██ ██ ██ ██    
+                       ██▀██   ▀██▀ ██    ██ ██ ██  ██▀██  ▀███▀ ▀███▀ ▀████ ██ 
+                                ██                                              
+                              ▀▀▀                                               
+```
 
-# Wyrmwood™
 
 [![CI](https://github.com/TheVoidThatConsumes/wyrmwood/actions/workflows/ci.yml/badge.svg)](https://github.com/TheVoidThatConsumes/wyrmwood/actions)
 
 **A small, installable 802.11 intrusion detection sensor.** The full sensor
-runs on Linux: it puts one or more wireless adapters into monitor mode,
-captures raw radiotap/802.11 frames, and detects deauthentication,
+runs on Linux by putting one or more wireless adapters into monitor mode to
+capture raw radiotap/802.11 frames and detects deauthentication,
 disassociation, association, authentication, probe and beacon-flood activity
 with a sliding-window detector. macOS and Windows get the scan-only base mode.
 
 It can hop channels, supervise multiple adapters, and forward alerts to JSONL,
-EVE, webhook, syslog, Elastic, or **Oculi** (and therefore into Gossamer Web's
-SIEM tab). Designed for people who want a working wireless IDS in minutes, not
+EVE, webhook, syslog, Elastic, or the **Oculi** SIEM. Designed for people who want a working wireless IDS in minutes, not
 a pile of hand-edited systemd units.
 
 ## What it detects

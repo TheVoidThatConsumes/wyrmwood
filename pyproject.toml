@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "wyrmwood"
 version = "0.4.4"
-description = "An offline-first 802.11 IDS for Linux with optional VPN, Honeypot and opt-in active response."
+description = "Offline-first 802.11 IDS for Linux with optional VPN, Honeypot and opt-in active response."
 readme = "README-pypi.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
