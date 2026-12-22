@@ -1,12 +1,4 @@
-```text                                                          
-                                                                          ▄▄    
-                                                                          ██    
-                      ██   ██ ██ ██ ████▄ ███▄███▄ ██   ██ ▄███▄ ▄███▄ ▄████    
-                      ██ █ ██ ██▄██ ██ ▀▀ ██ ██ ██ ██ █ ██ ██ ██ ██ ██ ██ ██    
-                       ██▀██   ▀██▀ ██    ██ ██ ██  ██▀██  ▀███▀ ▀███▀ ▀████ ██ 
-                                ██                                              
-                              ▀▀▀                                               
-```
+<p align="center"><img src="docs/assets/wyrmwood-logo.png" alt="Wyrmwood" width="434"></p>
 
 
 [![CI](https://github.com/TheVoidThatConsumes/wyrmwood/actions/workflows/ci.yml/badge.svg)](https://github.com/TheVoidThatConsumes/wyrmwood/actions)
