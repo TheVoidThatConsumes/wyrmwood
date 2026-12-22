@@ -153,6 +153,9 @@ class Frame:
     # frames whose header has no Sequence Control field (short control
     # frames). Retransmissions repeat it; it wraps at 4096.
     seq: int | None = None
+    # Duration/ID field (offset 2, microseconds). Nonzero values set the NAV
+    # for other stations; forged large values are a classic RF-layer DoS.
+    duration: int | None = None
 
     def ie_values(self, ie_id: int) -> list[memoryview]:
         return [value for item_id, value in self.ies if item_id == ie_id]
@@ -357,6 +360,7 @@ def parse_frame(
     fc = struct.unpack_from("<H", view, 0)[0]
     if fc & 0x3:
         raise WirelessError("unsupported 802.11 version")
+    duration = struct.unpack_from("<H", view, 2)[0]
     frame_type = (fc >> 2) & 0x3
     subtype = (fc >> 4) & 0xF
     protected = bool((fc >> 14) & 1)
@@ -377,7 +381,7 @@ def parse_frame(
         return Frame(
             timestamp, frame_type, subtype, protected, addr1, addr2, addr3,
             channel, signal, noise, (), False, header_len, bool(fcs),
-            sequence_number,
+            sequence_number, duration,
         )
     end = len(view)
     ies: list[tuple[int, memoryview]] = []
@@ -403,7 +407,7 @@ def parse_frame(
     return Frame(
         timestamp, frame_type, subtype, protected, addr1, addr2, addr3,
         channel, signal, noise, tuple(ies), truncated, header_len, bool(fcs),
-        sequence_number,
+        sequence_number, duration,
     )
 
 

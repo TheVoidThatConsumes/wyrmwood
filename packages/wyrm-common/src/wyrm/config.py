@@ -197,6 +197,13 @@ class DetectionConfig:
     # deauthenticated/disassociated within the window (classic deauth-kick).
     detect_kick_loop: bool = False
     kick_loop_threshold: int = 3
+    # RF-layer DoS: RTS/CTS floods and forged long NAV durations in control
+    # frames. Opt-in: needs control frames in the capture and is noisy on
+    # busy channels.
+    detect_rf_dos: bool = False
+    rf_dos_threshold: int = 50
+    nav_duration_threshold: int = 10_000
+    nav_abuse_threshold: int = 5
     # Forged-deauth heuristic: a deauth sent by the BSSID whose 802.11
     # sequence number is behind the AP's own recent counter suggests a
     # spoofed source. Off by default: heuristic and capture-order sensitive.

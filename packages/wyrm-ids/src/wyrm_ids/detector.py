@@ -225,6 +225,10 @@ class Detector:
         )
         self._kick_events: dict[str, deque] = defaultdict(deque)
         self._slow_deauth: dict[str, deque] = defaultdict(deque)
+        # RF-layer DoS: control-frame flood windows per (subtype, channel) and
+        # long-duration (NAV) frames per source.
+        self._ctrl_windows: dict[tuple[int, int | None], deque] = defaultdict(deque)
+        self._nav_windows: dict[str, deque] = defaultdict(deque)
         # Last 802.11 sequence number seen from each BSSID itself (bssid ->
         # (seq, ts)); a deauth that jumps backwards is likely spoofed.
         self._ap_seq: dict[str, tuple[int, float]] = {}
@@ -408,6 +412,16 @@ class Detector:
         for bssid, (_seq, seen_ts) in list(self._ap_seq.items()):
             if seen_ts < cutoff:
                 del self._ap_seq[bssid]
+        for key, dq in list(self._ctrl_windows.items()):
+            while dq and dq[0][0] < cutoff:
+                dq.popleft()
+            if not dq:
+                del self._ctrl_windows[key]
+        for key, dq in list(self._nav_windows.items()):
+            while dq and dq[0] < cutoff:
+                dq.popleft()
+            if not dq:
+                del self._nav_windows[key]
         for src, seen in list(self._beacons.items()):
             for ssid, seen_ts in list(seen.items()):
                 if seen_ts < cutoff:
@@ -917,6 +931,97 @@ class Detector:
         }
         self._last_alert[key] = ts
         return None
+
+    _CONTROL_NAMES = {11: "RTS", 12: "CTS"}
+
+    def _rf_control_alerts(self, frame: Frame, frame_no: int) -> list[Alert]:
+        """Control-frame floods and forged NAV durations (RF-layer DoS).
+
+        Every station must honour the Duration/ID value and a long CTS: a
+        storm of RTS/CTS frames with jumbo durations silences the channel
+        without breaking any management-frame check. Opt-in: control frames
+        are only kept by some capture setups and busy channels carry them
+        legitimately.
+        """
+        if not self.config.detect_rf_dos:
+            return []
+        subtype = frame.subtype
+        if subtype not in (11, 12):  # RTS / CTS (ACKs set no NAV)
+            return []
+        ts = frame.timestamp
+        channel = frame.channel or self.default_channel
+        duration = frame.duration or 0
+        cutoff = ts - self.config.window_seconds
+        alerts: list[Alert] = []
+
+        window = self._ctrl_windows[(subtype, channel)]
+        window.append((ts, frame.addr2 or frame.addr1 or "unknown", duration))
+        while window and window[0][0] < cutoff:
+            window.popleft()
+        threshold = max(1, int(self.config.rf_dos_threshold))
+        if len(window) >= threshold:
+            key = ("RF_DOS", "flood", subtype, channel)
+            last = self._last_alert.get(key)
+            if last is None or ts - last >= self.config.window_seconds:
+                self._last_alert[key] = ts
+                top_src = Counter(src for _t, src, _d in window).most_common(1)[0][0]
+                longest = max(d for _t, _s, d in window)
+                alerts.append(
+                    self._make_alert(
+                        type_="RF_DOS",
+                        severity="medium",
+                        src=top_src,
+                        dst=None,
+                        bssid=None,
+                        ssid=None,
+                        channel=channel,
+                        count=len(window),
+                        first_ts=window[0][0],
+                        last_ts=ts,
+                        frame_start=frame_no,
+                        frame_end=frame_no,
+                        evidence=(
+                            f"{self._CONTROL_NAMES[subtype]} flood: "
+                            f"{len(window)} frames in {self.config.window_seconds}s, "
+                            f"max duration {longest} us"
+                        ),
+                    )
+                )
+
+        nav_threshold = int(self.config.nav_duration_threshold)
+        if nav_threshold > 0 and duration >= nav_threshold:
+            src = frame.addr2 or frame.addr1 or "unknown"
+            navs = self._nav_windows[src]
+            navs.append(ts)
+            while navs and navs[0] < cutoff:
+                navs.popleft()
+            min_count = max(2, int(self.config.nav_abuse_threshold))
+            if len(navs) >= min_count:
+                key = ("RF_DOS", "nav", src)
+                last = self._last_alert.get(key)
+                if last is None or ts - last >= self.config.window_seconds:
+                    self._last_alert[key] = ts
+                    alerts.append(
+                        self._make_alert(
+                            type_="RF_DOS",
+                            severity="medium",
+                            src=src,
+                            dst=None,
+                            bssid=None,
+                            ssid=None,
+                            channel=channel,
+                            count=len(navs),
+                            first_ts=navs[0],
+                            last_ts=ts,
+                            frame_start=frame_no,
+                            frame_end=frame_no,
+                            evidence=(
+                                f"NAV abuse: {len(navs)} frames with duration >= "
+                                f"{nav_threshold} us in {self.config.window_seconds}s"
+                            ),
+                        )
+                    )
+        return alerts
 
     def _forged_deauth_alert(
         self, *, bssid: str | None, src: str | None, dst: str | None,
@@ -1699,13 +1804,18 @@ class Detector:
     def _feed_frame(self, packet, frame_no: int) -> list[Alert]:
         self._bound_tables()
         frame = _as_frame(packet)
-        if frame is None or frame.type != 0:
+        if frame is None:
             return []
 
-        subtype = frame.subtype
         ts = frame.timestamp
         self._flush_expired(ts)
         self._prune_state(ts)
+        if frame.type == 1:  # control frames: RF-layer DoS only
+            return self._rf_control_alerts(frame, frame_no)
+        if frame.type != 0:
+            return []
+
+        subtype = frame.subtype
         channel = frame.channel or self.default_channel
         protected = frame.protected
 

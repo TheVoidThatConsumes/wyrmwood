@@ -45,6 +45,7 @@ a pile of hand-edited systemd units.
 | `VENDOR_MISMATCH` | Allowlisted SSID from a BSSID whose OUI vendor is not allowlisted | optional (`detect_vendor_mismatch`, `allowed_vendors`) |
 | `CLIENT_KICK_LOOP` | Client repeatedly associates and is deauthed/disassociated | optional (`detect_kick_loop`, `kick_loop_threshold`) |
 | `FORGED_DEAUTH` | Deauth sent by the BSSID whose 802.11 sequence number is behind the AP's own recent counter | optional (`detect_forged_deauth`) |
+| `RF_DOS` | RTS/CTS flood or forged long NAV duration in control frames | optional (`detect_rf_dos`, `rf_dos_threshold`, `nav_duration_threshold`, `nav_abuse_threshold`) |
 | `DEAUTH_UNPROTECTED` / `DISASSOC_UNPROTECTED` | Unprotected management frame when PMF is required | optional (`require_pmf`) |
 | `DEAUTH` / `DISASSOC` | Single-frame visibility | optional (`emit_single`) |
 
@@ -533,6 +534,10 @@ radiotap/802.11 parser  →  sliding-window detector  →  alerts.jsonl
     "mac_rotation_threshold": 8,
     "detect_fingerprint_change": false,
     "detect_forged_deauth": false,
+    "detect_rf_dos": false,
+    "rf_dos_threshold": 50,
+    "nav_duration_threshold": 10000,
+    "nav_abuse_threshold": 5,
     "detect_signal_deviation": false,
     "signal_deviation_db": 20,
     "detect_security_downgrade": false,

@@ -112,6 +112,43 @@ def test_forged_deauth_is_opt_in():
     assert forged_deauths(packets, DetectionConfig()) == []
 
 
+def cts(dst: str = DST, ts: float = 1000.0, duration: int = 1000):
+    pkt = RadioTap() / Dot11(type=1, subtype=12, addr1=dst, ID=duration)
+    pkt.time = ts
+    return pkt
+
+
+def rts(src: str = AP, dst: str = DST, ts: float = 1000.0, duration: int = 32767):
+    pkt = RadioTap() / Dot11(type=1, subtype=11, addr1=dst, addr2=src, ID=duration)
+    pkt.time = ts
+    return pkt
+
+
+def rf_dos_alerts(packets, cfg) -> list:
+    return [a for a in detect_packets(packets, cfg) if a.type == "RF_DOS"]
+
+
+def test_rf_dos_cts_flood_fires():
+    cfg = DetectionConfig(detect_rf_dos=True, rf_dos_threshold=5)
+    alerts = rf_dos_alerts([cts(ts=1000 + i * 0.1) for i in range(5)], cfg)
+    assert len(alerts) == 1
+    assert "CTS flood" in alerts[0].evidence
+
+
+def test_rf_dos_is_opt_in():
+    packets = [cts(ts=1000 + i * 0.1) for i in range(50)]
+    assert rf_dos_alerts(packets, DetectionConfig()) == []
+
+
+def test_rf_dos_nav_abuse_fires():
+    cfg = DetectionConfig(
+        detect_rf_dos=True, rf_dos_threshold=10_000, nav_abuse_threshold=3
+    )
+    alerts = rf_dos_alerts([rts(ts=1000 + i * 0.1) for i in range(3)], cfg)
+    assert len(alerts) == 1
+    assert "NAV abuse" in alerts[0].evidence
+
+
 def test_evil_twin_adjacent_allowlisted_bssid_is_suppressed():
     # A dual-band router: allowlist holds one band, the other band is the
     # adjacent BSSID (same NIC, last octet off by one).
