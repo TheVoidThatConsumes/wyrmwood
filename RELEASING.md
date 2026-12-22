@@ -130,10 +130,10 @@ released what.
 
 ### Backfilling tags for already-published releases
 
-Product tags stop at `v0.2.0`, but later product tarballs exist in `dist/`:
-`v0.3.0`, `v0.3.1`, `v0.4.0`, `v0.4.2`, `v0.4.3`, `v0.4.4`. There is no
-`v0.4.1` product release - components patch independently (for example
-`wyrm-common 0.4.1`) - so only tag versions that have a
+Product tags jumped from `v0.2.0` to `v0.5.0`; the intervening product
+tarballs exist in `dist/`: `v0.3.0`, `v0.3.1`, `v0.4.0`, `v0.4.2`, `v0.4.3`,
+`v0.4.4`. There is no `v0.4.1` product release - components patch independently
+(for example `wyrm-common 0.4.1`) - so only tag versions that have a
 `dist/wyrm-<version>.tar.gz`.
 
 Tagging is a maintainer action: it needs commit rights to push tags and the
@@ -143,21 +143,28 @@ The tag must point at the commit the artifact was actually built from, not
 blindly at the version-bump commit. Candidate commits (confirm against the
 release's signed manifest/SBOM/attestation before pushing):
 
-| Release | Candidate commit | Why |
+These commits were confirmed on 2026-12-22: each attestation signature
+verifies against `packaging/wyrm-release-ed25519.pub` and every file in
+`dist/wyrm-<version>.tar.gz` matches that commit's tree byte-for-byte. Earlier
+guesses in this table pointed at the initial release commits, but the shipped
+artifacts were rebuilt later, so the attested commit is the only correct
+target.
+
+| Release | Confirmed commit | Why |
 |---|---|---|
-| `v0.3.0` | `dc1e29e` | `release: 0.3.0 version, SBOMs and container attestation` |
-| `v0.3.1` | `9d5085c` | version bumped with the canary component |
-| `v0.4.0` | `4b9d0fa` | `release: 0.4.0 - Oculi rename and adversarial hardening` |
-| `v0.4.2` | `5d01156` | 0.4.x review fixes bumped 0.4.0 straight to 0.4.2 |
-| `v0.4.3` | `6ba0317` | `release: 0.4.3` |
-| `v0.4.4` | `5590001` | attested source commit in `dist/wyrmwood-0.4.4-image-attestation.json` (`b1e7579` is only the version bump) |
+| `v0.3.0` | `9b32afa` | attested in `dist/wyrmwood-0.3.0-image-attestation.json`; tarball matches |
+| `v0.3.1` | `1e48429` | attested in `dist/wyrmwood-0.3.1-image-attestation.json`; tarball matches |
+| `v0.4.0` | `6661c88` | attested in `dist/wyrmwood-0.4.0-image-attestation.json`; tarball matches |
+| `v0.4.2` | `437dfc8` | attested in `dist/wyrmwood-0.4.2-image-attestation.json`; tarball matches |
+| `v0.4.3` | `6ba0317` | attested in `dist/wyrmwood-0.4.3-image-attestation.json`; tarball matches |
+| `v0.4.4` | `5590001` | attested in `dist/wyrmwood-0.4.4-image-attestation.json` (`b1e7579` is only the version bump); tarball matches |
 
 ```bash
 # Verify the commit against the release artifact first, then:
-git tag -s v0.3.0 dc1e29e -m "Wyrmwood 0.3.0"
-git tag -s v0.3.1 9d5085c -m "Wyrmwood 0.3.1"
-git tag -s v0.4.0 4b9d0fa -m "Wyrmwood 0.4.0"
-git tag -s v0.4.2 5d01156 -m "Wyrmwood 0.4.2"
+git tag -s v0.3.0 9b32afa -m "Wyrmwood 0.3.0"
+git tag -s v0.3.1 1e48429 -m "Wyrmwood 0.3.1"
+git tag -s v0.4.0 6661c88 -m "Wyrmwood 0.4.0"
+git tag -s v0.4.2 437dfc8 -m "Wyrmwood 0.4.2"
 git tag -s v0.4.3 6ba0317 -m "Wyrmwood 0.4.3"
 git tag -s v0.4.4 5590001 -m "Wyrmwood 0.4.4"
 
