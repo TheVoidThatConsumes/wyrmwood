@@ -55,8 +55,9 @@ configuration schema:
 
 | Version | Support | Security fixes until |
 |---|---|---|
-| 0.4.x (current minor) | Full: security, critical and regression fixes | Superseded minor + 6 months |
-| 0.3.x (previous minor) | Security fixes only | 2027-06-07 |
+| 0.5.x (current minor) | Full: security, critical and regression fixes | Superseded minor + 6 months |
+| 0.4.x (previous minor) | Security fixes only | 2027-06-22 |
+| 0.3.x | Security fixes only | 2027-06-07 |
 | ≤ 0.2.x | End of life | None guaranteed; advisories and mitigations only |
 
 The latest minor receives full support. When a new minor ships, the previous
@@ -66,7 +67,7 @@ surface (event schema, Sigma/content-pack contract, configuration schema or
 public control API) is deprecated with at least **90 days** notice and one
 minor release, whichever is longer; security removals follow the advisory
 exception. No LTS program or LTS dates are offered. This policy is reviewed
-at 0.4.0 and is not an LTS commitment.
+at each minor release (last: 0.5.0) and is not an LTS commitment.
 
 ### LAN name discovery is unauthenticated
 

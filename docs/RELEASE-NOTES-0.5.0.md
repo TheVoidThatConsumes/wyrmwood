@@ -1,4 +1,4 @@
-# Wyrmwood 0.5.0 release notes (draft)
+# Wyrmwood 0.5.0 release notes
 
 Status: content summary for the 0.5.0 train, collected from the commit range
 `0.4.4..0.5.0`. Verification status lives in `docs/VERIFICATION.md`; the 0.3.0
