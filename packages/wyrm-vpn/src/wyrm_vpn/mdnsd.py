@@ -89,17 +89,18 @@ class Responder:
         return header + question + answer
 
     def _join(self, sock: socket.socket, address: str | None) -> None:
-        address = address or "0.0.0.0"
+        # These are mDNS multicast address comparisons, not listener binds.
+        address = address or "0.0.0.0"  # nosec B104
         if address == self._joined:
             return
         try:
-            if self._joined and self._joined != "0.0.0.0":
+            if self._joined and self._joined != "0.0.0.0":  # nosec B104
                 sock.setsockopt(
                     socket.IPPROTO_IP,
                     socket.IP_DROP_MEMBERSHIP,
                     socket.inet_aton(MDNS_GROUP) + socket.inet_aton(self._joined),
                 )
-            if address != "0.0.0.0":
+            if address != "0.0.0.0":  # nosec B104
                 sock.setsockopt(
                     socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(address)
                 )

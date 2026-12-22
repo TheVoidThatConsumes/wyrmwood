@@ -304,6 +304,7 @@ wyrm ensure-monitor  put the interface into monitor mode
 wyrm capture         supervise tcpdump on one or more interfaces
 wyrm watchdog        process new pcaps and write alerts
 wyrm detect PCAP     run the detector on an existing pcap
+wyrm audit           Gossamer finding envelope (--json, --pcap, --since)
 wyrm alerts          query the alert log (--since 24h --type DEAUTH_FLOOD)
 wyrm report          Markdown/CSV report (--since 24h --redact-macs)
 wyrm status          interface, services, spool, alerts
@@ -864,9 +865,14 @@ Wyrm ──POST /ingest──▶ Oculi ──/api/search + /stream──▶ Goss
   `wyrm-vpn`, `wyrm-honeypot`, `wyrm-rf` alerts, `wyrm-health` source
   status, and `wyrm-devices` inventory. Legacy `source: wyrm` remains
   accepted during the migration window.
-- **Gossamer Supply Chain tab:** wrong layer. It reads gossamer-suite findings;
-  Wyrm belongs in the SIEM tab as `event_type: alert`, `source: wyrm-ids`.
-  Legacy `source: wyrm` remains accepted during the migration window.
+- **Gossamer Supply Chain tab:** wrong layer. It reads gossamer-suite
+  findings from repository scanners; Wyrm is a host sensor, not a repo
+  scanner. The suite registry marks Wyrm `repo_audit=False`, so
+  `gossamer audit` does not aggregate it, while `gossamer wyrm ...`
+  passthrough remains. Wyrm's own `wyrm audit` emits the same finding
+  envelope for sensor output (see below); alerts belong in the SIEM tab as
+  `event_type: alert`, `source: wyrm-ids`. Legacy `source: wyrm` remains
+  accepted during the migration window.
 
 Setup, token creation, and mTLS are driven by `wyrm config oculi`; pass the
 bearer token with `--token-file` or `--token-stdin` so it never appears in
@@ -875,6 +881,40 @@ X25519MLKEM768 and warns when the link negotiates classical key exchange.
 
 Other sinks: EVE/EveBox (`eve_file`), webhook, syslog, and Elastic. All are
 optional and isolated from the local JSONL write.
+
+### Suite audit adapter (`wyrm audit`)
+
+`wyrm audit` adapts sensor output to the Gossamer Suite finding envelope
+(`schema/finding-envelope.schema.json` in the suite checkout). It is a
+host-sensor adapter, not a repository scanner: it never reads source code, and
+the suite excludes it from `gossamer audit` (`repo_audit=False`);
+`gossamer wyrm ...` passthrough remains.
+
+```bash
+wyrm audit --json                     # live scan, envelope on stdout
+wyrm audit --json --pcap capture.pcap  # audit one capture
+wyrm audit --json --since 24h          # audit recent alerts
+```
+
+Every mode emits one envelope with `tool: "wyrm"`, findings, a summary and
+warnings. A pcap that yields no parsable frames (unsupported linktype,
+header-only capture, truncated record) or an unreadable config produces a
+`coverage-gap` finding with `non_scored: true` - never a clean report.
+
+Exit codes:
+
+| Command | 0 | 1 | 2 |
+|---|---|---|---|
+| `wyrm audit` | gate clean: no HIGH+ findings and no non-scored coverage gap | a HIGH+ finding or a coverage gap | usage error; a config error without `--json` (with `--json` a config error emits a coverage-gap envelope and exits 1) |
+| `wyrm detect PCAP` | at least one alert | no alerts | error, including zero parsable frames |
+
+The conventions differ on purpose: `detect` answers the forensic question
+"did anything fire?", while `audit` is a gate. Both print the reason on
+stderr.
+
+Throughput is roughly 1.5 MB/s per core on the reference host, so the suite's
+300 s per-tool cap covers about 450 MB of capture. Split or trim larger pcaps,
+or run `wyrm detect` on them without the suite timeout.
 
 ## Network IDS producers (opt-in)
 
@@ -1389,6 +1429,12 @@ unit/integration tests, and live validation on the sensor host. Findings and
 their disposition are recorded in `docs/SECURITY-REVIEW.md`; not every
 architectural limitation is closed before a release, and the release notes
 must not claim otherwise.
+
+Runtime dependencies are pinned to exact versions in `requirements.lock`.
+That file is a version lock, not a hash lock: the installer consumes it as pip
+`--constraint`, release artifacts are verified against the signed
+`SHA256SUMS`, and PyPI dependencies rely on HTTPS index transport. `uv.lock`
+carries hashes for development installs.
 
 ## Support
 

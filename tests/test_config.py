@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
@@ -18,6 +19,46 @@ def test_save_and_load(tmp_path):
     assert loaded.interface == "wlan9"
     assert loaded.channel == 11
     assert loaded.detection.deauth_threshold == 4
+
+
+def test_load_missing_config_raises_file_not_found(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        Config.load(tmp_path / "missing.json")
+
+
+@pytest.mark.skipif(
+    os.geteuid() == 0, reason="root ignores directory permissions"
+)
+def test_load_unreadable_config_never_falls_back_to_defaults(tmp_path):
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    path = locked / "config.json"
+    path.write_text("{}", encoding="utf-8")
+    locked.chmod(0o000)
+    try:
+        with pytest.raises(PermissionError):
+            Config.load(path)
+    finally:
+        locked.chmod(0o700)
+
+
+def test_interface_name_validation_matches_ifnamsiz():
+    from wyrm.iface import IFACE_PATTERN, valid_interface_name
+
+    assert IFACE_PATTERN == r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,14}$"
+    assert valid_interface_name("wlan0")
+    assert valid_interface_name("wlan0.mon-1")
+    assert valid_interface_name("a" * 15)  # IFNAMSIZ 16 includes the NUL
+    assert not valid_interface_name("a" * 16)
+    assert not valid_interface_name("-wlan0")
+    assert not valid_interface_name(".wlan0")
+    assert not valid_interface_name("wlan0/../x")
+    assert not valid_interface_name("wlan 0")
+    assert not valid_interface_name("")
+    assert not valid_interface_name(None)
+    with pytest.raises(ValueError, match="interface must match"):
+        cfg = Config(interface="a" * 16)
+        cfg.validate()
 
 
 def test_from_dict_rejects_unknown_keys():

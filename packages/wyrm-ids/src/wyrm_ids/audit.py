@@ -16,7 +16,7 @@ from typing import Any, Iterable
 from wyrm import __version__
 from .classification import label as attack_label
 
-TOOL_NAME = "wyrmwood"
+TOOL_NAME = "wyrm"
 ENVELOPE_SCHEMA_VERSION = "1.0"
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO")
 GATE_THRESHOLD = "HIGH"
@@ -180,21 +180,56 @@ def collect(config, *, pcap: str | None = None, since: str | None = None,
     findings: list[dict] = []
 
     if pcap:
-        from .detector import process_pcap
+        from wyrmtap import WirelessError
 
-        alerts = process_pcap(
-            pcap,
-            config.detection,
-            default_channel=config.channel,
-            state_dir=config.state_dir,
-        )
-        findings = [finding(alert, interface=interface) for alert in alerts]
+        from .detector import process_pcap_full
+
+        try:
+            result = process_pcap_full(
+                pcap,
+                config.detection,
+                default_channel=config.channel,
+                state_dir=config.state_dir,
+                persist_state=False,
+            )
+        except (WirelessError, OSError) as exc:
+            reason = f"cannot read capture {pcap}: {exc}"
+            return [coverage_gap(reason, interface=interface)], [reason]
+        findings = [finding(alert, interface=interface) for alert in result["alerts"]]
+        if not result["frames"]:
+            detail = "unsupported linktype or header-only capture"
+            if result.get("truncated"):
+                detail += f"; capture is truncated ({result['truncated']})"
+            if result.get("skipped"):
+                detail += f"; {result['skipped']} record(s) were skipped"
+            reason = f"no frames parsed from {pcap}: {detail}"
+            findings.append(coverage_gap(reason, interface=interface))
+            warnings.append(reason)
+        else:
+            if result.get("skipped"):
+                reason = (
+                    f"{result['skipped']} record(s) in {pcap} were skipped as "
+                    "unparsable; findings may be incomplete"
+                )
+                findings.append(coverage_gap(reason, interface=interface))
+                warnings.append(reason)
+            if result.get("truncated"):
+                reason = (
+                    f"capture {pcap} is truncated ({result['truncated']}); "
+                    "findings cover only the readable frames"
+                )
+                findings.append(coverage_gap(reason, interface=interface))
+                warnings.append(reason)
         return findings, warnings
 
     if since:
         from wyrm.alerts import load_alerts
 
-        rows = load_alerts(config.alert_file, since=since, limit=limit)
+        try:
+            rows = load_alerts(config.alert_file, since=since, limit=limit)
+        except OSError as exc:
+            reason = f"cannot read alert log {config.alert_file}: {exc}"
+            return [coverage_gap(reason, interface=interface)], [reason]
         findings = [finding(row, interface=interface) for row in rows]
         return findings, warnings
 

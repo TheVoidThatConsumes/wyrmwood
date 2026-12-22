@@ -1,6 +1,14 @@
-# Wyrm runtime dependencies, pinned.
+# Wyrm runtime dependencies, pinned to exact versions.
 # Generated 2026-12-03 from a Python 3.14 audit venv.
 # Install with: pip install -r requirements.lock
+#
+# This is a version lock, not a hash lock: the pins are exact but carry no
+# per-file hashes, and packaging/install.sh consumes the file as pip
+# --constraint during a signed-release install. Artifacts that come from the
+# Wyrmwood release itself are verified against the signed SHA256SUMS; PyPI
+# dependencies rely on HTTPS/TLS index transport. uv.lock carries hashes for
+# development installs. A hash-checking install would need one lock per
+# platform/wheel set (`pip install --require-hashes`).
 cryptography==51.0.1
 cffi==2.1.1
 pycparser==3.12

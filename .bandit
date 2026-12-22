@@ -1,5 +1,17 @@
 # Project-wide false positives / intentional patterns, reviewed 2026-12-04.
 #
+# Scan shipped source only: build/, dist/, the local venv and caches hold
+# generated copies of the same files, so scanning them doubles every finding.
+exclude_dirs:
+  - build
+  - dist
+  - .venv
+  - .git
+  - .hypothesis
+  - .mypy_cache
+  - .pytest_cache
+  - wyrmwood.egg-info
+#
 # B404/B603: subprocess is used deliberately to invoke system tools (ip, wg,
 #   nft, swanctl, systemctl). Every call passes an argument list with no shell.
 # B607: binaries are resolved with shutil.which() (absolute paths) where they

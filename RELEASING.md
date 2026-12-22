@@ -114,6 +114,59 @@ The release manifest includes the attestation JSON when it is present. Verify th
 `docker image inspect --format '{{.Id}}' wyrmwood:0.3.0`; a signed attestation
 is only valid for the image id and layer digests it records.
 
+## Tagging
+
+The tag is part of the release, not an afterthought: CI's platform job runs
+only for `v*` tags, and the publish step references the tag. Create it after
+the signed manifest is verified, and never move or re-point a published tag.
+
+```bash
+git tag -s v<version> -m "Wyrmwood <version>"
+git push origin v<version>
+```
+
+Use a signed annotated tag (`-s`); a lightweight tag does not record who
+released what.
+
+### Backfilling tags for already-published releases
+
+Product tags stop at `v0.2.0`, but later product tarballs exist in `dist/`:
+`v0.3.0`, `v0.3.1`, `v0.4.0`, `v0.4.2`, `v0.4.3`, `v0.4.4`. There is no
+`v0.4.1` product release - components patch independently (for example
+`wyrm-common 0.4.1`) - so only tag versions that have a
+`dist/wyrm-<version>.tar.gz`.
+
+Tagging is a maintainer action: it needs commit rights to push tags and the
+offline release signing key. CI never creates tags.
+
+The tag must point at the commit the artifact was actually built from, not
+blindly at the version-bump commit. Candidate commits (confirm against the
+release's signed manifest/SBOM/attestation before pushing):
+
+| Release | Candidate commit | Why |
+|---|---|---|
+| `v0.3.0` | `dc1e29e` | `release: 0.3.0 version, SBOMs and container attestation` |
+| `v0.3.1` | `9d5085c` | version bumped with the canary component |
+| `v0.4.0` | `4b9d0fa` | `release: 0.4.0 - Oculi rename and adversarial hardening` |
+| `v0.4.2` | `5d01156` | 0.4.x review fixes bumped 0.4.0 straight to 0.4.2 |
+| `v0.4.3` | `6ba0317` | `release: 0.4.3` |
+| `v0.4.4` | `5590001` | attested source commit in `dist/wyrmwood-0.4.4-image-attestation.json` (`b1e7579` is only the version bump) |
+
+```bash
+# Verify the commit against the release artifact first, then:
+git tag -s v0.3.0 dc1e29e -m "Wyrmwood 0.3.0"
+git tag -s v0.3.1 9d5085c -m "Wyrmwood 0.3.1"
+git tag -s v0.4.0 4b9d0fa -m "Wyrmwood 0.4.0"
+git tag -s v0.4.2 5d01156 -m "Wyrmwood 0.4.2"
+git tag -s v0.4.3 6ba0317 -m "Wyrmwood 0.4.3"
+git tag -s v0.4.4 5590001 -m "Wyrmwood 0.4.4"
+
+# Maintainer only (commit rights):
+git push origin v0.3.0 v0.3.1 v0.4.0 v0.4.2 v0.4.3 v0.4.4
+```
+
+Verify with `git tag --list 'v0.*'` and `git describe --tags`.
+
 ## Publishing and deploying
 
 ```bash

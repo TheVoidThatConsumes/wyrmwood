@@ -7,6 +7,7 @@ FCS overrides.
 """
 from __future__ import annotations
 
+import os
 import struct
 
 import pytest
@@ -159,6 +160,35 @@ def test_pcap_oversized_record_is_rejected_before_reading(tmp_path):
     path = _write(tmp_path, "huge.pcap", header + record)
     with pytest.raises(wireless.WirelessError, match="too large"):
         list(wireless.iter_capture(path))
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs POSIX FIFOs")
+def test_fifo_capture_is_rejected_instead_of_blocking(tmp_path):
+    path = tmp_path / "capture.fifo"
+    os.mkfifo(path)
+    with pytest.raises(wireless.WirelessError, match="not a regular capture file"):
+        list(wireless.iter_capture(path))
+
+
+def test_directory_capture_is_rejected(tmp_path):
+    with pytest.raises(wireless.WirelessError, match="not a regular capture file"):
+        list(wireless.iter_capture(tmp_path))
+
+
+def test_pcapng_mixed_linktypes_count_skipped_records(tmp_path):
+    frame = _rt([]) + _beacon()
+    data = (
+        _shb()
+        + _idb(linktype=127)
+        + _epb(0, 0, frame)
+        + _idb(linktype=1)
+        + _epb(1, 0, b"\x00" * 20)
+    )
+    path = _write(tmp_path, "mixed.pcapng", data)
+    stats = {}
+    frames = list(wireless.iter_frames(path, stats=stats))
+    assert len(frames) == 1
+    assert stats["skipped"] == 1
 
 
 # --- pcapng -----------------------------------------------------------------

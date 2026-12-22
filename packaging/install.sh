@@ -4,6 +4,8 @@
 #   sudo ./packaging/install.sh --interface wlan1 --channel 6
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
 IFACE="${WYRM_INTERFACE:-wlan1}"
 # An apt upgrade reruns this installer with no flags; it must keep the
 # interface the sensor is already configured for.
@@ -95,7 +97,22 @@ PY
   fi
 fi
 
-if ! [[ "$IFACE" =~ ^[A-Za-z0-9_.:-]{1,32}$ ]]; then
+# One canonical rule for both languages: wyrm.iface enforces IFNAMSIZ (16
+# bytes including the NUL). python3 may not exist yet on a fresh host (the
+# package step below installs it), so fall back to the same regex in bash.
+if command -v python3 >/dev/null 2>&1; then
+  if ! PYTHONPATH="$SCRIPT_DIR/packages/wyrm-common/src${PYTHONPATH:+:$PYTHONPATH}" \
+    python3 - "$IFACE" <<'PY'
+import sys
+from wyrm.iface import valid_interface_name
+sys.exit(0 if valid_interface_name(sys.argv[1]) else 1)
+PY
+  then
+    echo "wyrm: invalid interface name: $IFACE" >&2
+    exit 2
+  fi
+elif ! [[ "$IFACE" =~ ^[A-Za-z0-9][A-Za-z0-9_.:-]{0,14}$ ]]; then
+  # Mirrors IFACE_PATTERN; tests/test_m8_packaging.py asserts they match.
   echo "wyrm: invalid interface name: $IFACE" >&2
   exit 2
 fi
@@ -109,7 +126,6 @@ if [ "$(id -u)" -ne 0 ]; then
   exit 1
 fi
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VENV="/opt/wyrm/venv"
 TMP_TOKEN=""
 TMP_UPGRADE=""
@@ -254,6 +270,10 @@ fi
 if [ -z "$WHEELHOUSE" ]; then
   "$VENV/bin/pip" install --upgrade pip
 fi
+# requirements.lock is a version lock, not a hash lock: artifacts from the
+# Wyrmwood release are verified against the signed SHA256SUMS first, and PyPI
+# dependencies rely on HTTPS. uv.lock is for the dev workspace, not this pip
+# install into a system-Python venv.
 PIP_INSTALL=(--no-cache-dir --force-reinstall --constraint "$SCRIPT_DIR/requirements.lock")
 if [ -n "$WHEELHOUSE" ]; then
   PIP_INSTALL+=(--no-index --find-links "$WHEELHOUSE")

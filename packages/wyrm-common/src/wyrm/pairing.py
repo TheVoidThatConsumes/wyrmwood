@@ -158,7 +158,8 @@ def _oculi_ingest_url(oculi: dict) -> str | None:
     if not port.isdigit():
         return None
     host = host.strip("[]")
-    if host in {"", "0.0.0.0", "::"}:
+    # Rewrite a wildcard listen address to loopback; this is not a bind.
+    if host in {"", "0.0.0.0", "::"}:  # nosec B104
         host = "127.0.0.1"
     # Pairing may only point the sensor at a loopback ingest endpoint; a
     # user-writable Oculi config must not redirect event delivery off-host.

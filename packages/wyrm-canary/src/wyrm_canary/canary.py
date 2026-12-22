@@ -31,12 +31,14 @@ from wyrm.events import publish
 from wyrm.util import now_iso, write_private_atomic
 
 LOG = logging.getLogger("wyrm_canary")
-TOKEN_FILE = "canary-tokens.json"
+# A filename, not a password.
+TOKEN_FILE = "canary-tokens.json"  # nosec B105
 ALERT_FILE = "canary-alerts.jsonl"
 MAX_ALERT_BYTES = 10 * 1024 * 1024
 MAX_LIMITER_KEYS = 10_000
 ARTIFACT_DIR = "canary-artifacts"
-WILDCARD_BINDS = {"0.0.0.0", "::"}
+# Compared against user input, never bound as a listener here.
+WILDCARD_BINDS = {"0.0.0.0", "::"}  # nosec B104
 
 
 class CanaryError(ValueError):

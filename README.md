@@ -27,7 +27,9 @@ sudo apt install ./wyrmwood_<version>_all.deb
 
 # isolated Python install
 pipx install wyrmwood            # or: uv tool install wyrmwood
-sudo wyrm install
+# sudo resets PATH (secure_path), so call the shim by absolute path:
+sudo ~/.local/bin/wyrm install
+# ...or use the .deb above, which puts wyrm in /usr/local/bin.
 
 # from a source checkout
 sudo bash packaging/install.sh --interface wlan1 --channel 6
@@ -43,7 +45,7 @@ internet access.
 ## Quick start
 
 ```bash
-sudo wyrm install
+sudo wyrm install      # pipx/uv tool install: sudo ~/.local/bin/wyrm install
 sudo wyrm doctor
 wyrm status
 sudo wyrm control               # optional: pair a local Oculi

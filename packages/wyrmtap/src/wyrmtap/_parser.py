@@ -14,6 +14,8 @@ policy.
 """
 from __future__ import annotations
 
+import os
+import stat
 import struct
 from dataclasses import dataclass
 from pathlib import Path
@@ -699,22 +701,50 @@ def _iter_pcapng(handle: BinaryIO) -> Iterator[tuple[float, int, memoryview]]:
 
 def iter_capture(path: str | Path) -> Iterator[tuple[float, int, memoryview]]:
     """Yield ``(timestamp, linktype, record)`` from pcap or pcapng."""
-    with open(path, "rb") as handle:
-        magic = handle.read(4)
-        if magic in _PCAP_MAGIC:
-            yield from _iter_pcap(handle, magic)
-        elif magic == _PCAPNG_MAGIC:
-            handle.seek(0)
-            yield from _iter_pcapng(handle)
-        else:
-            raise WirelessError(f"unsupported capture format: {path}")
+    # open() on a FIFO blocks until a writer appears. Open non-blocking, then
+    # fstat the descriptor (no stat/open race) and accept regular files only.
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_NONBLOCK", 0)
+        | getattr(os, "O_BINARY", 0)
+    )
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        raise WirelessError(f"cannot read capture {path}: {exc}") from exc
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise WirelessError(f"not a regular capture file: {path}")
+        handle = os.fdopen(fd, "rb")
+        fd = -1  # fdopen owns the descriptor now
+        with handle:
+            magic = handle.read(4)
+            if magic in _PCAP_MAGIC:
+                yield from _iter_pcap(handle, magic)
+            elif magic == _PCAPNG_MAGIC:
+                handle.seek(0)
+                yield from _iter_pcapng(handle)
+            else:
+                raise WirelessError(f"unsupported capture format: {path}")
+    finally:
+        if fd >= 0:
+            os.close(fd)
 
 
-def iter_frames(path: str | Path) -> Iterator[Frame]:
-    """Yield parsed :class:`Frame` objects from a capture file."""
+def iter_frames(
+    path: str | Path, *, stats: dict[str, int] | None = None
+) -> Iterator[Frame]:
+    """Yield parsed :class:`Frame` objects from a capture file.
+
+    When *stats* is passed, ``stats["skipped"]`` counts records that could not
+    be parsed and were skipped.
+    """
     for timestamp, linktype, record in iter_capture(path):
         try:
             yield parse_frame(record, timestamp=timestamp, linktype=linktype)
         except WirelessError:
-            # A corrupt record must not stop the rest of the capture.
+            # A corrupt record must not stop the rest of the capture, but the
+            # caller can report that coverage was incomplete.
+            if stats is not None:
+                stats["skipped"] = stats.get("skipped", 0) + 1
             continue

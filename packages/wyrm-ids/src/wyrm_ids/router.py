@@ -7,9 +7,11 @@ verify the typed action contract). It never prints the token.
 from __future__ import annotations
 
 import json
+import re
 import ssl
 import subprocess
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -21,12 +23,29 @@ from wyrm.pairing import (
 )
 
 ACTIONS_PATH = "/cgi-bin/wyrm-router/actions"
-TOKEN_REMOTE = "/etc/wyrm-router/token"
+# Path to the agent's bearer token; the value is never embedded.
+TOKEN_REMOTE = "/etc/wyrm-router/token"  # nosec B105
 # Prefer the CA certificate; fall back to the leaf for self-signed setups.
 CA_REMOTE = "/etc/uhttpd-ca.crt"
 CERT_REMOTE = "/etc/uhttpd.crt"
 SSH_USER = "root"
 SSH_OPTS = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=5")
+
+_USER_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
+# Hostname, IPv4, IPv6 (optionally zone-scoped) or an ssh config alias.
+# Deliberately excludes whitespace, '=', quotes, '/', '$' and a leading '-',
+# so ssh can never parse any part of the target as an option or a shell
+# metacharacter. '_' and '+' are legal in ssh aliases.
+_HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:%+\-]*$")
+
+
+class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """urllib copies headers onto redirects, so a redirect would leak the token."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(
+            req.full_url, code, f"redirect refused: {newurl}", headers, fp
+        )
 
 
 def default_router_host() -> str:
@@ -48,15 +67,29 @@ def default_router_host() -> str:
 
 
 def _target(host: str) -> str:
-    return host if "@" in host else f"{SSH_USER}@{host}"
+    """Validate ``[user@]host`` and return the ssh destination.
+
+    The value reaches an ssh argv, so only characters that cannot be read as
+    an option or a shell metacharacter are accepted.
+    """
+    value = (host or "").strip()
+    user = SSH_USER
+    if "@" in value:
+        user, _, value = value.partition("@")
+        if not _USER_RE.fullmatch(user):
+            raise PairingError(f"invalid ssh user in router host: {host!r}")
+    if not _HOST_RE.fullmatch(value):
+        raise PairingError(f"invalid router host: {host!r}")
+    return f"{user}@{value}"
 
 
 def _url_host(host: str) -> str:
     """The address a certificate can match: resolve ssh aliases via ssh -G."""
-    name = host.split("@")[-1]
+    target = _target(host)
+    name = target.split("@", 1)[1]
     try:
         proc = subprocess.run(
-            ["ssh", "-G", _target(host)],
+            ["ssh", "-G", "--", target],
             capture_output=True,
             text=True,
             check=False,
@@ -75,7 +108,7 @@ def _remote(host: str, command: str) -> str:
     target = _target(host)
     try:
         proc = subprocess.run(
-            ["ssh", *SSH_OPTS, target, command],
+            ["ssh", *SSH_OPTS, "--", target, command],
             capture_output=True,
             text=True,
             check=False,
@@ -111,13 +144,24 @@ def fetch_ca(host: str) -> bytes:
 
 def capabilities(base_url: str, token: str, cafile: Path) -> dict:
     """Call the agent's capabilities endpoint with the pinned certificate."""
+    try:
+        parsed = urllib.parse.urlsplit(base_url)
+    except ValueError as exc:
+        raise PairingError(f"invalid router actions URL: {base_url}") from exc
+    if parsed.scheme != "https" or not parsed.netloc:
+        raise PairingError(f"router actions URL must be https: {base_url}")
     context = ssl.create_default_context(cafile=str(cafile))
     request = urllib.request.Request(
         f"{base_url}/capabilities",
         headers={"Authorization": f"Bearer {token}"},
     )
+    # urllib copies request headers onto redirects, which would hand the
+    # bearer token to whatever host the router points at. Refuse them.
+    opener = urllib.request.build_opener(
+        _RefuseRedirects, urllib.request.HTTPSHandler(context=context)
+    )
     try:
-        with urllib.request.urlopen(request, context=context, timeout=10) as response:
+        with opener.open(request, timeout=10) as response:
             data = json.loads(response.read().decode("utf-8"))
     except (urllib.error.URLError, OSError, ValueError) as exc:
         raise PairingError(f"router did not answer at {base_url}: {exc}") from exc

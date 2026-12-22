@@ -95,8 +95,14 @@ def append_alerts(alerts: Iterable[Alert], path: str | os.PathLike[str]) -> int:
 
 def iter_alerts(path: str | os.PathLike[str]) -> Iterator[dict]:
     p = Path(path)
-    if not p.exists():
+    try:
+        os.stat(p)
+    except FileNotFoundError:
         return
+    except PermissionError:
+        # Path.exists() returns False on some Python versions for an
+        # unreadable path; never turn that into an empty, "clean" alert log.
+        raise
     with p.open("r", encoding="utf-8", errors="replace") as fh:
         for line in fh:
             line = line.strip()

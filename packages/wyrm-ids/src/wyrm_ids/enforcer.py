@@ -552,7 +552,9 @@ def serve(config: Config) -> None:
             "all peer requests will be refused",
             CONTROL_GROUP,
         )
-    os.chmod(path, 0o660)
+    # 0660 root:wyrm-control is required for the group; the enforcer gates
+    # every peer on its uid/primary gid, so this is not a world-writable mode.
+    os.chmod(path, 0o660)  # nosec B103
     if control_gid is not None:
         try:
             os.chown(path, 0, control_gid)

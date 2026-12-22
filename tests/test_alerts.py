@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import os
+
+import pytest
+
 from wyrm.alerts import append_alerts, filter_alerts, iter_alerts
 from wyrm_ids.detector import Alert
 
@@ -69,3 +73,19 @@ def test_source_filter_accepts_legacy_and_new(tmp_path):
     legacy = filter_alerts(iter_alerts(path), source="wyrm")
     assert len(current) == 2
     assert len(legacy) == 2
+
+
+@pytest.mark.skipif(
+    os.geteuid() == 0, reason="root ignores directory permissions"
+)
+def test_iter_alerts_does_not_treat_an_unreadable_log_as_empty(tmp_path):
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    path = locked / "alerts.jsonl"
+    path.write_text("{}\n", encoding="utf-8")
+    locked.chmod(0o000)
+    try:
+        with pytest.raises(PermissionError):
+            list(iter_alerts(path))
+    finally:
+        locked.chmod(0o700)

@@ -1000,7 +1000,7 @@ def test_process_pcap_keeps_alerts_before_a_truncated_record(monkeypatch):
     from wyrmtap import WirelessError
     from wyrm_ids import detector as detector_mod
 
-    def fake_frames(path):
+    def fake_frames(path, **kwargs):
         yield object()
         raise WirelessError("truncated pcap record")
 
@@ -1039,7 +1039,7 @@ def test_process_pcap_still_rejects_an_unsupported_capture(monkeypatch):
     from wyrmtap import WirelessError
     from wyrm_ids import detector as detector_mod
 
-    def fake_frames(path):
+    def fake_frames(path, **kwargs):
         raise WirelessError("unsupported capture format: x")
         yield  # pragma: no cover
 
@@ -1054,6 +1054,43 @@ def test_process_pcap_still_rejects_an_unsupported_capture(monkeypatch):
             detector=FakeDetector(),
             persist_state=False,
         )
+
+
+def test_process_pcap_full_reports_skipped_records(monkeypatch):
+    from wyrm_ids import detector as detector_mod
+
+    def fake_frames(path, *, stats=None):
+        stats["skipped"] = 2
+        if False:  # pragma: no cover - generator with no frames
+            yield
+
+    class FakeDetector:
+        evidence = ""
+
+        def feed(self, frame, frame_no):
+            return []
+
+        def finish(self):
+            return []
+
+        def save_state(self):
+            pass
+
+        def device_summary(self):
+            return {}
+
+        def bssid_activity(self):
+            return {}
+
+    monkeypatch.setattr(detector_mod, "iter_frames", fake_frames)
+    result = detector_mod.process_pcap_full(
+        "capture.pcap",
+        detector_mod.DetectionConfig(),
+        detector=FakeDetector(),
+        persist_state=False,
+    )
+    assert result["skipped"] == 2
+    assert result["frames"] == 0
 
 
 def test_security_change_ignores_raw_padding_only():

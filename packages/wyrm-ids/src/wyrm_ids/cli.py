@@ -143,6 +143,13 @@ def register(sub) -> None:
     p = sub.add_parser(
         "audit",
         help="emit Gossamer Suite finding envelopes (scan, pcap or recent alerts)",
+        description=(
+            "Emit one Gossamer Suite finding envelope. Exit codes: 0 when the "
+            "gate is clean (no HIGH+ and no non-scored coverage gap), 1 when a "
+            "HIGH+ finding or a coverage gap is present, 2 on a usage error or "
+            "a config error without --json (with --json a config error still "
+            "yields an envelope and exit 1)."
+        ),
     )
     _add_config(p)
     p.add_argument("--pcap", default=None, help="audit an existing pcap")
@@ -627,8 +634,31 @@ def cmd_detect(args) -> int:
 
 def cmd_audit(args) -> int:
     from . import audit as audit_mod
+    from wyrm.config import default_config_path
 
-    config = _load_or_default(args)
+    path = getattr(args, "config", default_config_path())
+    try:
+        try:
+            config = Config.load(path)
+        except FileNotFoundError:
+            config = Config()
+    except (OSError, ValueError) as exc:
+        # An unreadable (or unparseable) config must not silently fall back to
+        # defaults. In --json mode the suite contract still gets a parseable
+        # envelope.
+        reason = f"config unreadable: {exc}"
+        if not args.json:
+            print(
+                f"wyrm: {reason} (run with sudo or pass --config)",
+                file=sys.stderr,
+            )
+            return 2
+        report = audit_mod.envelope(
+            [audit_mod.coverage_gap(reason)],
+            warnings=[reason],
+        )
+        print(json.dumps(report, indent=2, sort_keys=True))
+        return 1
     findings, warnings = audit_mod.collect(
         config, pcap=args.pcap, since=args.since, limit=args.limit
     )
@@ -1014,13 +1044,14 @@ def _redacted_config(data: dict, show_secrets: bool = False) -> dict:
     outputs = out.get("outputs") or {}
     for key in ("oculi_token", "elastic_api_key", "webhook_url"):
         if outputs.get(key):
-            outputs[key] = "***"
+            # Redaction placeholders, never secrets.
+            outputs[key] = "***"  # nosec B105
     control = out.get("control") or {}
     if control.get("token"):
-        control["token"] = "***"
+        control["token"] = "***"  # nosec B105
     fleet = out.get("fleet") or {}
     if fleet.get("token"):
-        fleet["token"] = "***"
+        fleet["token"] = "***"  # nosec B105
     return out
 
 

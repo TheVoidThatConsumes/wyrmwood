@@ -16,6 +16,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from .platform import paths as platform_paths
+from .iface import IFACE_PATTERN, valid_interface_name
 
 DEFAULT_CONFIG_PATH = str(platform_paths.config_path())
 
@@ -31,7 +32,6 @@ DEFAULT_STATE_DIR = str(platform_paths.state_dir())
 DEFAULT_LOG_DIR = str(platform_paths.log_dir())
 DEFAULT_MIRROR_SPOOL_DIR = str(platform_paths.mirror_spool_dir())
 CONFIG_SCHEMA_VERSION = 2
-_IFACE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,14}$")
 _HOSTNAME_RE = re.compile(
     r"^(?=.{1,253}\.?$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*"
     r"[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.?$"
@@ -676,9 +676,8 @@ class Config:
             f"schema_version must be {CONFIG_SCHEMA_VERSION}",
         )
         check(
-            isinstance(self.interface, str)
-            and bool(_IFACE_RE.fullmatch(self.interface)),
-            f"interface must match {_IFACE_RE.pattern}",
+            valid_interface_name(self.interface),
+            f"interface must match {IFACE_PATTERN}",
         )
         check(
             self.channel is None
@@ -691,7 +690,7 @@ class Config:
         cap = self.capture
         check(
             isinstance(cap.interfaces, list)
-            and all(isinstance(i, str) and _IFACE_RE.fullmatch(i) for i in cap.interfaces),
+            and all(valid_interface_name(i) for i in cap.interfaces),
             "capture.interfaces must be a list of interface names",
         )
         check(
@@ -727,8 +726,8 @@ class Config:
             for iface, plan in cap.channel_plans.items():
                 label = f"capture.channel_plans[{iface!r}]"
                 check(
-                    isinstance(iface, str) and bool(_IFACE_RE.fullmatch(iface)),
-                    f"{label} interface must match {_IFACE_RE.pattern}",
+                    valid_interface_name(iface),
+                    f"{label} interface must match {IFACE_PATTERN}",
                 )
                 check(
                     isinstance(plan, list)
@@ -1100,11 +1099,8 @@ class Config:
         )
         check(
             vpn.suricata_interface is None
-            or (
-                isinstance(vpn.suricata_interface, str)
-                and bool(_IFACE_RE.fullmatch(vpn.suricata_interface))
-            ),
-            f"vpn.suricata_interface must match {_IFACE_RE.pattern} or be null",
+            or valid_interface_name(vpn.suricata_interface),
+            f"vpn.suricata_interface must match {IFACE_PATTERN} or be null",
         )
         check(isinstance(vpn.nat, bool), "vpn.nat must be boolean")
 
@@ -1439,8 +1435,8 @@ class Config:
         check(isinstance(mirror.enabled, bool), "mirror.enabled must be boolean")
         check(
             isinstance(mirror.interface, str)
-            and (mirror.interface == "" or bool(_IFACE_RE.fullmatch(mirror.interface))),
-            f"mirror.interface must match {_IFACE_RE.pattern} or be empty",
+            and (mirror.interface == "" or valid_interface_name(mirror.interface)),
+            f"mirror.interface must match {IFACE_PATTERN} or be empty",
         )
         if mirror.enabled:
             check(bool(mirror.interface), "mirror.enabled requires mirror.interface")
@@ -1673,10 +1669,17 @@ class Config:
     @classmethod
     def load(cls, path: str | os.PathLike[str] = DEFAULT_CONFIG_PATH) -> "Config":
         p = Path(path)
-        if not p.exists():
+        try:
+            os.stat(p)
+        except FileNotFoundError:
             raise FileNotFoundError(
                 f"config not found: {p}\nRun: sudo wyrm init --interface wlan1 --channel 6"
-            )
+            ) from None
+        except PermissionError:
+            # Path.exists() silently returns False on some Python versions and
+            # raises on others; stat is the one consistent probe, and an
+            # unreadable config must never fall back to defaults.
+            raise PermissionError(f"cannot read config: {p}") from None
         with p.open("r", encoding="utf-8") as fh:
             data = json.load(fh)
         if not isinstance(data, dict):

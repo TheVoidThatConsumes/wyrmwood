@@ -2235,7 +2235,8 @@ def process_pcap_full(
         if state_directory is not None and persist_state
         else None
     )
-    reader = iter_frames(path)
+    capture_stats: dict[str, int] = {}
+    reader = iter_frames(path, stats=capture_stats)
     truncated: str | None = None
     try:
         alerts: list[Alert] = []
@@ -2266,6 +2267,7 @@ def process_pcap_full(
             "alerts": alerts,
             "frames": frames,
             "truncated": truncated,
+            "skipped": capture_stats.get("skipped", 0),
             "devices": detector.device_summary(),
             "detector": detector,
             "bssid_activity": detector.bssid_activity(),
