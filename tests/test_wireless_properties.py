@@ -123,11 +123,12 @@ def test_radiotap_headers_are_total(header, payload):
 def _pcap(records, *, linktype: int, endian: str, nano: bool) -> bytes:
     magic = 0xA1B23C4D if nano else 0xA1B2C3D4
     out = struct.pack(endian + "IHHIIII", magic, 2, 4, 0, 0, 65535, linktype)
-    scale = 1e9 if nano else 1e6
+    scale = 10**9 if nano else 10**6
     for ts, data in records:
-        out += struct.pack(
-            endian + "IIII", int(ts), int((ts % 1) * scale), len(data), len(data)
-        )
+        # Quantize once, with rounding: truncating ts % 1 * scale can lose a
+        # whole tick and push the round-trip error past the assert tolerance.
+        sec, frac = divmod(round(ts * scale), scale)
+        out += struct.pack(endian + "IIII", sec, frac, len(data), len(data))
         out += data
     return out
 
