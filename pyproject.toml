@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wyrmwood"
-version = "0.4.4"
+version = "0.5.0"
 description = "Offline-first 802.11 IDS for Linux with optional VPN, Honeypot and opt-in active response."
 readme = "README-pypi.md"
 requires-python = ">=3.11"
@@ -31,13 +31,13 @@ dependencies = [
     # upgrades components instead of leaving older ones installed; the upper
     # bound keeps 0.x minor releases (breaking) out. Components still patch
     # independently: a newer installed version satisfies the floor.
-    "wyrm-common>=0.4.4,<0.5",
+    "wyrm-common>=0.5.0,<0.6",
     "wyrmtap>=0.1.2,<0.2",
-    "wyrm-ids>=0.4.4,<0.5",
-    "wyrm-vpn>=0.4.3,<0.5",
-    "wyrm-pot>=0.4.1,<0.5",
-    "wyrm-canary>=0.4.1,<0.5",
-    "wyrm-uplink>=0.1.1,<0.2",
+    "wyrm-ids>=0.5.0,<0.6",
+    "wyrm-vpn>=0.5.0,<0.6",
+    "wyrm-pot>=0.5.0,<0.6",
+    "wyrm-canary>=0.5.0,<0.6",
+    "wyrm-uplink>=0.1.2,<0.2",
 ]
 
 [project.scripts]

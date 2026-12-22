@@ -68,7 +68,7 @@ def test_compatibility_identity_and_support_matrix():
     data = load(COMPATIBILITY)
     assert data["schema_version"] == 1
     assert data["product"] == "wyrmwood"
-    assert data["version"] == "0.4.4"
+    assert data["version"] == "0.5.0"
     assert data["event_schema"] == 1
     assert data["sigma"] == "2.1"
     assert data["python"]["minimum"] == "3.11"
@@ -379,12 +379,12 @@ def test_workspace_dependencies_are_bounded():
     # The meta-package floor must match the version shipped in the bundle, or
     # `pip install --upgrade wyrmwood` leaves older components installed.
     for name, upper in (
-        ("wyrm-common", "0.5"),
+        ("wyrm-common", "0.6"),
         ("wyrmtap", "0.2"),
-        ("wyrm-ids", "0.5"),
-        ("wyrm-vpn", "0.5"),
-        ("wyrm-pot", "0.5"),
-        ("wyrm-canary", "0.5"),
+        ("wyrm-ids", "0.6"),
+        ("wyrm-vpn", "0.6"),
+        ("wyrm-pot", "0.6"),
+        ("wyrm-canary", "0.6"),
         ("wyrm-uplink", "0.2"),
     ):
         project = (ROOT / "packages" / name / "pyproject.toml").read_text(
@@ -394,7 +394,7 @@ def test_workspace_dependencies_are_bounded():
         assert version, name
         assert f'"{name}>={version.group(1)},<{upper}"' in root, name
     # Components keep compatible ranges for their own dependencies.
-    assert '"wyrm-common~=0.4.0"' in ids
+    assert '"wyrm-common~=0.5.0"' in ids
     assert '"wyrmtap~=0.1.0"' in ids
 
 
