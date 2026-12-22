@@ -193,6 +193,10 @@ class DetectionConfig:
     # deauthenticated/disassociated within the window (classic deauth-kick).
     detect_kick_loop: bool = False
     kick_loop_threshold: int = 3
+    # Forged-deauth heuristic: a deauth sent by the BSSID whose 802.11
+    # sequence number is behind the AP's own recent counter suggests a
+    # spoofed source. Off by default: heuristic and capture-order sensitive.
+    detect_forged_deauth: bool = False
     # Statistical behavioral baselines: learn per-pass management-frame rates
     # per BSSID/source MAC and time-of-day bucket, then alert when a bucket
     # deviates far from its learned mean. Off by default; state is bounded.

@@ -149,6 +149,10 @@ class Frame:
     ie_truncated: bool = False
     header_len: int = 24
     fcs: bool = False
+    # 12-bit sequence number from Sequence Control (offset 22). None for
+    # frames whose header has no Sequence Control field (short control
+    # frames). Retransmissions repeat it; it wraps at 4096.
+    seq: int | None = None
 
     def ie_values(self, ie_id: int) -> list[memoryview]:
         return [value for item_id, value in self.ies if item_id == ie_id]
@@ -359,11 +363,13 @@ def parse_frame(
     header_len = _header_len(fc, frame_type, subtype)
     if len(view) < header_len:
         raise WirelessError("truncated 802.11 header")
-    # The fragment number is the low nibble of Sequence Control (offset 22),
-    # not part of the frame control word.
-    fragment_number = (
-        struct.unpack_from("<H", view, 22)[0] & 0xF if header_len >= 24 else 0
+    # Sequence Control (offset 22) is not part of the frame control word: the
+    # low nibble is the fragment number, the upper 12 bits the sequence number.
+    sequence_control = (
+        struct.unpack_from("<H", view, 22)[0] if header_len >= 24 else None
     )
+    fragment_number = sequence_control & 0xF if sequence_control is not None else 0
+    sequence_number = sequence_control >> 4 if sequence_control is not None else None
     addr1 = _mac(view[4:10])
     addr2 = _mac(view[10:16]) if header_len >= 16 else None
     addr3 = _mac(view[16:22]) if header_len >= 22 else None
@@ -371,6 +377,7 @@ def parse_frame(
         return Frame(
             timestamp, frame_type, subtype, protected, addr1, addr2, addr3,
             channel, signal, noise, (), False, header_len, bool(fcs),
+            sequence_number,
         )
     end = len(view)
     ies: list[tuple[int, memoryview]] = []
@@ -396,6 +403,7 @@ def parse_frame(
     return Frame(
         timestamp, frame_type, subtype, protected, addr1, addr2, addr3,
         channel, signal, noise, tuple(ies), truncated, header_len, bool(fcs),
+        sequence_number,
     )
 
 

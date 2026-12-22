@@ -14,12 +14,17 @@ DST = "cc:cc:cc:cc:cc:cc"
 EVIL = "dd:dd:dd:dd:dd:dd"
 
 
-def deauth(src: str = STA, bssid: str = AP, dst: str = DST, ts: float = 1000.0):
-    pkt = (
-        RadioTap()
-        / Dot11(type=0, subtype=12, addr1=dst, addr2=src, addr3=bssid)
-        / Dot11Deauth(reason=7)
-    )
+def deauth(
+    src: str = STA,
+    bssid: str = AP,
+    dst: str = DST,
+    ts: float = 1000.0,
+    seq: int | None = None,
+):
+    fields = dict(type=0, subtype=12, addr1=dst, addr2=src, addr3=bssid)
+    if seq is not None:
+        fields["SC"] = seq << 4
+    pkt = RadioTap() / Dot11(**fields) / Dot11Deauth(reason=7)
     pkt.time = ts
     return pkt
 
@@ -34,16 +39,89 @@ def disassoc(src: str = STA, bssid: str = AP, dst: str = DST, ts: float = 1000.0
     return pkt
 
 
-def beacon(ssid: str, src: str = AP, bssid: str | None = None, ts: float = 1000.0):
+def beacon(
+    ssid: str,
+    src: str = AP,
+    bssid: str | None = None,
+    ts: float = 1000.0,
+    seq: int | None = None,
+):
     bssid = bssid or src
+    fields = dict(type=0, subtype=8, addr1="ff:ff:ff:ff:ff:ff", addr2=src, addr3=bssid)
+    if seq is not None:
+        fields["SC"] = seq << 4
     pkt = (
         RadioTap()
-        / Dot11(type=0, subtype=8, addr1="ff:ff:ff:ff:ff:ff", addr2=src, addr3=bssid)
+        / Dot11(**fields)
         / Dot11Beacon()
         / Dot11Elt(ID=0, info=ssid.encode())
     )
     pkt.time = ts
     return pkt
+
+
+def forged_deauths(packets, cfg) -> list:
+    return [a for a in detect_packets(packets, cfg) if a.type == "FORGED_DEAUTH"]
+
+
+def test_forged_deauth_sequence_is_detected():
+    cfg = DetectionConfig(detect_forged_deauth=True)
+    packets = [
+        beacon(ssid="home", ts=1000.0, seq=500),
+        deauth(src=AP, bssid=AP, ts=1000.5, seq=120),
+    ]
+    forged = forged_deauths(packets, cfg)
+    assert len(forged) == 1
+    assert forged[0].bssid == AP
+    assert forged[0].severity == "medium"
+
+
+def test_real_deauth_sequence_is_not_flagged():
+    cfg = DetectionConfig(detect_forged_deauth=True)
+    packets = [
+        beacon(ssid="home", ts=1000.0, seq=500),
+        deauth(src=AP, bssid=AP, ts=1000.5, seq=501),
+    ]
+    assert forged_deauths(packets, cfg) == []
+
+
+def test_forged_deauth_retransmission_is_not_flagged():
+    cfg = DetectionConfig(detect_forged_deauth=True)
+    packets = [
+        beacon(ssid="home", ts=1000.0, seq=500),
+        deauth(src=AP, bssid=AP, ts=1000.5, seq=500),
+        deauth(src=AP, bssid=AP, ts=1000.6, seq=500),
+    ]
+    assert forged_deauths(packets, cfg) == []
+
+
+def test_forged_deauth_sequence_wrap_is_not_flagged():
+    cfg = DetectionConfig(detect_forged_deauth=True)
+    packets = [
+        beacon(ssid="home", ts=1000.0, seq=4090),
+        deauth(src=AP, bssid=AP, ts=1000.5, seq=8),
+    ]
+    assert forged_deauths(packets, cfg) == []
+
+
+def test_forged_deauth_is_opt_in():
+    packets = [
+        beacon(ssid="home", ts=1000.0, seq=500),
+        deauth(src=AP, bssid=AP, ts=1000.5, seq=120),
+    ]
+    assert forged_deauths(packets, DetectionConfig()) == []
+
+
+def test_client_deauth_does_not_update_the_ap_sequence():
+    cfg = DetectionConfig(detect_forged_deauth=True)
+    packets = [
+        beacon(ssid="home", ts=1000.0, seq=500),
+        # A client-sent deauth carries the client's counter, not the AP's; it
+        # must neither alert nor disturb the AP's tracked sequence.
+        deauth(src=STA, bssid=AP, ts=1000.5, seq=7),
+        deauth(src=AP, bssid=AP, ts=1000.6, seq=501),
+    ]
+    assert forged_deauths(packets, cfg) == []
 
 
 def test_deauth_flood_fires_once():

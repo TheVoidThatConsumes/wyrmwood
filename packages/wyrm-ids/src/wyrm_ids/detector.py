@@ -18,6 +18,11 @@ from wyrm.util import freq_to_channel, mac_norm, safe_text, ts_to_iso
 
 MAX_DEV_COUNTERS = 20_000
 MAX_BSSID_TABLES = 20_000
+# 802.11 sequence numbers are 12 bits. A deauth behind the AP's counter by at
+# least this tolerance (but less than half the space, i.e. not a wrap) is
+# treated as forged; a few frames of capture reordering are tolerated.
+_AP_SEQ_MOD = 4096
+_AP_SEQ_TOLERANCE = 16
 MAX_WINDOWS = 50_000
 MAX_PROBE_FINGERPRINTS = 10_000
 
@@ -220,6 +225,9 @@ class Detector:
         )
         self._kick_events: dict[str, deque] = defaultdict(deque)
         self._slow_deauth: dict[str, deque] = defaultdict(deque)
+        # Last 802.11 sequence number seen from each BSSID itself (bssid ->
+        # (seq, ts)); a deauth that jumps backwards is likely spoofed.
+        self._ap_seq: dict[str, tuple[int, float]] = {}
         self._beacon_bssids: deque = deque()
         # Per-BSSID activity summary for statistical behavioral baselines.
         # Counts every management frame once, independent of per-source
@@ -397,6 +405,9 @@ class Detector:
         for key, last in list(self._last_alert.items()):
             if last < cutoff:
                 del self._last_alert[key]
+        for bssid, (_seq, seen_ts) in list(self._ap_seq.items()):
+            if seen_ts < cutoff:
+                del self._ap_seq[bssid]
         for src, seen in list(self._beacons.items()):
             for ssid, seen_ts in list(seen.items()):
                 if seen_ts < cutoff:
@@ -906,6 +917,47 @@ class Detector:
         }
         self._last_alert[key] = ts
         return None
+
+    def _forged_deauth_alert(
+        self, *, bssid: str | None, src: str | None, dst: str | None,
+        seq: int | None, expected: int | None, ts: float, frame_no: int,
+        channel: int | None,
+    ) -> Alert | None:
+        """Deauth whose sequence number jumped behind the AP's own counter.
+
+        A real AP increments one sequence counter for every frame it sends, so
+        a deauth it emits is newer than anything seen from it before. A
+        spoofed deauth usually carries the attacker card's counter, which
+        lands behind. Retransmissions repeat a number and are not flagged; a
+        large backward jump counts as a wrap or an AP reboot and is not
+        flagged either. Heuristic, opt-in.
+        """
+        if not self.config.detect_forged_deauth:
+            return None
+        if seq is None or expected is None or not bssid or src != bssid:
+            return None
+        behind = (expected - seq) % _AP_SEQ_MOD
+        if not (_AP_SEQ_TOLERANCE <= behind < _AP_SEQ_MOD // 2):
+            return None
+        key = ("FORGED_DEAUTH", bssid)
+        last = self._last_alert.get(key)
+        if last is not None and ts - last < 60:
+            return None
+        self._last_alert[key] = ts
+        return self._make_alert(
+            type_="FORGED_DEAUTH",
+            severity="medium",
+            src=src,
+            dst=dst,
+            bssid=bssid,
+            ssid=None,
+            channel=channel,
+            count=1,
+            first_ts=ts,
+            last_ts=ts,
+            frame_start=frame_no,
+            frame_end=frame_no,
+        )
 
     def _slow_deauth_alert(
         self, *, bssid: str, src: str | None, ts: float, frame_no: int,
@@ -1636,6 +1688,23 @@ class Detector:
         if bssid in {"ff:ff:ff:ff:ff:ff", "00:00:00:00:00:00"}:
             bssid = src
 
+        # Track the BSSID's own 802.11 sequence counter (only frames sent by
+        # the AP itself advance it) for forged-deauth detection below.
+        seq = frame.seq
+        ap_seq_before: int | None = None
+        if seq is not None and bssid and src == bssid:
+            seen = self._ap_seq.get(bssid)
+            if seen is None:
+                self._ap_seq[bssid] = (seq, ts)
+            else:
+                ap_seq_before = seen[0]
+                behind = (seen[0] - seq) % _AP_SEQ_MOD
+                # Keep the high-water mark when a frame looks spoofed (behind
+                # by more than reordering tolerance but not a wrap/reboot);
+                # otherwise follow the AP so a reboot self-heals.
+                if not (_AP_SEQ_TOLERANCE <= behind < _AP_SEQ_MOD // 2):
+                    self._ap_seq[bssid] = (seq, ts)
+
         self._track_bssid_activity(
             subtype=subtype,
             ts=ts,
@@ -1681,6 +1750,19 @@ class Detector:
                     alerts.append(weird)
 
         if subtype in (12, 10):  # deauth / disassoc
+            if subtype == 12:
+                forged = self._forged_deauth_alert(
+                    bssid=bssid,
+                    src=src,
+                    dst=dst,
+                    seq=seq,
+                    expected=ap_seq_before,
+                    ts=ts,
+                    frame_no=frame_no,
+                    channel=channel,
+                )
+                if forged:
+                    alerts.append(forged)
             pmf = self._pmf_alert(
                 subtype=subtype,
                 src=src,

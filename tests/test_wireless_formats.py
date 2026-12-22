@@ -417,6 +417,13 @@ def test_fragment_continuation_is_not_parsed_as_ies():
     assert frame.ie_truncated is False
 
 
+def test_sequence_control_is_split_into_sequence_and_fragment():
+    raw = bytearray(_beacon(b"\x00\x04Fake"))
+    struct.pack_into("<H", raw, 22, (1234 << 4) | 5)
+    frame = wireless.parse_frame(bytes(raw))
+    assert frame.seq == 1234
+
+
 def test_power_management_bit_does_not_suppress_ies():
     # Regression guard: bits 12-15 of FC are power/more-data/protected/order,
     # not the fragment number.

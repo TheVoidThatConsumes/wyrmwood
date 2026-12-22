@@ -44,6 +44,7 @@ a pile of hand-edited systemd units.
 | `SECURITY_DOWNGRADE` | BSSID dropped its RSN element (WPA→open) | optional (`detect_security_downgrade`) |
 | `VENDOR_MISMATCH` | Allowlisted SSID from a BSSID whose OUI vendor is not allowlisted | optional (`detect_vendor_mismatch`, `allowed_vendors`) |
 | `CLIENT_KICK_LOOP` | Client repeatedly associates and is deauthed/disassociated | optional (`detect_kick_loop`, `kick_loop_threshold`) |
+| `FORGED_DEAUTH` | Deauth sent by the BSSID whose 802.11 sequence number is behind the AP's own recent counter | optional (`detect_forged_deauth`) |
 | `DEAUTH_UNPROTECTED` / `DISASSOC_UNPROTECTED` | Unprotected management frame when PMF is required | optional (`require_pmf`) |
 | `DEAUTH` / `DISASSOC` | Single-frame visibility | optional (`emit_single`) |
 
@@ -62,8 +63,8 @@ hidden-SSID networks (they answer directed probes without beaconing);
 multichannel detection can false-positive on hopping captures when frames
 arrive mid-retune; PMF downgrade only compares RSN-present beacons (MFPC=1 →
 MFPC=0), not a drop to an open network. The M8 roadmap detections
-(`detect_wps`, `detect_csa`, `detect_mac_rotation`) are likewise off by
-default: CSA is noisy on DFS channels (radar-driven channel switches are
+(`detect_wps`, `detect_csa`, `detect_mac_rotation`, `detect_forged_deauth`)
+are likewise off by default: CSA is noisy on DFS channels (radar-driven channel switches are
 legitimate), and MAC rotation groups sources by *multi-SSID* probe
 fingerprints (two or more SSIDs in one probe request is itself anomalous) to
 avoid flagging everyone who probes the same popular SSID. The layer-4
@@ -529,6 +530,7 @@ radiotap/802.11 parser  →  sliding-window detector  →  alerts.jsonl
     "detect_mac_rotation": false,
     "mac_rotation_threshold": 8,
     "detect_fingerprint_change": false,
+    "detect_forged_deauth": false,
     "detect_signal_deviation": false,
     "signal_deviation_db": 20,
     "detect_security_downgrade": false,

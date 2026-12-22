@@ -31,6 +31,7 @@
     "detect_csa": false,
     "detect_evil_twin": true,
     "detect_fingerprint_change": false,
+  "detect_forged_deauth": false,
     "detect_karma": false,
     "detect_kick_loop": false,
     "detect_mac_rotation": false,
