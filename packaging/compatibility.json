@@ -69,9 +69,9 @@
       "decided": true,
       "decided_on": "2026-12-07",
       "policy": "current_minor_full_plus_previous_minor_security",
-      "current_minor": "0.4",
-      "previous_minor": "0.3",
-      "previous_minor_security_until": "2027-06-07",
+      "current_minor": "0.5",
+      "previous_minor": "0.4",
+      "previous_minor_security_until": "2027-06-22",
       "minimum_security_window_months": 6,
       "details": "The latest minor receives full support. When a new minor ships, the previous minor moves to security-only support for six months, then to end of life. Patch releases within a minor do not restart the clock.",
       "lts": {
@@ -79,7 +79,7 @@
         "dates": null,
         "notes": "No LTS program or LTS dates have been announced; do not infer an LTS commitment from this file."
       },
-      "review": "0.4.0"
+      "review": "0.5.0"
     },
     "notice_period": {
       "status": "ratified",

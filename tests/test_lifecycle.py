@@ -153,9 +153,9 @@ def test_deprecation_policy_is_ratified():
     assert support["status"] == "ratified"
     assert support["decided"] is True
     assert support["decided_on"] == "2026-12-07"
-    assert support["current_minor"] == "0.4"
-    assert support["previous_minor"] == "0.3"
-    assert support["previous_minor_security_until"] == "2027-06-07"
+    assert support["current_minor"] == "0.5"
+    assert support["previous_minor"] == "0.4"
+    assert support["previous_minor_security_until"] == "2027-06-22"
     assert support["minimum_security_window_months"] == 6
     assert support["lts"]["offered"] is False
     assert support["lts"]["dates"] is None
