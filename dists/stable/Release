@@ -1,24 +1,24 @@
 Architectures: all
 Codename: stable
 Components: main
-Date: Sun, 20 Dec 2026 11:29:07 +0000
+Date: Tue, 22 Dec 2026 14:43:19 +0000
 Description: Wyrmwood 802.11 intrusion detection sensor
 Label: Wyrmwood
 Origin: Wyrmwood
 Suite: stable
 MD5Sum:
- 5c9a50847eace266ab760672afc742ca              194 Release
- fe102914456c129ed8531b3efaafe60b              897 main/binary-all/Packages
- baa4eb2654066188056147e11f9bb250              604 main/binary-all/Packages.gz
+ 568a99bf183a984aa35f116b246ddfab              194 Release
+ 695d576e5e04ffb09b744252252777dd             1794 main/binary-all/Packages
+ 4baba866eda0643bf9513c8a5a28f47e              805 main/binary-all/Packages.gz
 SHA1:
- 763978a0860de3125478453402b32786c4ea62d9              194 Release
- 77c3b548af74a7b7b95692dc7402b54d68a74eb4              897 main/binary-all/Packages
- a51085274600674f9d381b325870c23bdb38ddc1              604 main/binary-all/Packages.gz
+ 7afa3880874f7b68a43c468e99f60dfa616afbaa              194 Release
+ 3a71c47be8d8b9d48520d39dc99488bdedb3be67             1794 main/binary-all/Packages
+ 472ea181d5d59a6eaf4b9242ed6040cbf503b05d              805 main/binary-all/Packages.gz
 SHA256:
- ae4cfc00af3ef98bc6cadbcc6db11755711a0e6e915dabccc0c871b13cbde130              194 Release
- ddc071ac3d357631dc6c1d66e68208003606e1c99828fb0207ed929d30ef36e0              897 main/binary-all/Packages
- 73238e73d1040e8767a2201a2efcdca17915330576b218d9465ad7350c8346d9              604 main/binary-all/Packages.gz
+ cf4a3a4a46d663feabe3e0d3918f1e52422e851a1663528feac58c007c172263              194 Release
+ 067387849b4179fcb24a3dffbd09bc60b930b936108c2072bde2792906221116             1794 main/binary-all/Packages
+ 7e6c594964a06108b916db41d5a0429cd5d02e6960a233c1209d4b87293528a8              805 main/binary-all/Packages.gz
 SHA512:
- 2c60b7870d804069229f6c2bbc4df5e88d8501f551c0d4e4995abf0639b1b8ffb0715a45dc2c01beeae060fecc63d7f12d8be789f1e6e7084618f439adb1831e              194 Release
- 4748dd0aedc02d9fe39bbfe9accc585480ede0b724608374979ebca71f1670b35a847ce59429feacc40903f4090c2f74c2d1e0d608712e77491724e3cbbc5e64              897 main/binary-all/Packages
- e0d905f30ce932162a4995f3b6aa42fe9015afdac0e8859bec3dc5e0f9cd74116687ca923f5c21f94e90f8bb7cbb589ff6756fe3b92d143c558622dca90d26b8              604 main/binary-all/Packages.gz
+ 7d1912238c98686a93671d2a202c29e2ce4b102d9e3093320ae36b814c1c50f1d73ef41e047eafa8a2d07992c892d9c870079bb091e6b713f65750579c15fccc              194 Release
+ 21b2bd1182e470405bff1ac9c26a00b6411488aa208672905ca166cf795cebb479d2a3e4fd9b5d8d811c44ec85e4b28b3ad50914383daef8e2f294be4d6bda98             1794 main/binary-all/Packages
+ 40e9105549ac64040a27d837f599023b72c634589de56b124f5a31f13616834451195ef55a3407d1041a45ee9997f4f96f2e390363a9e6081cace36b87239a5f              805 main/binary-all/Packages.gz
