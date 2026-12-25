@@ -181,9 +181,11 @@ def _signed32(value: int) -> int:
 def freq_to_channel(freq: int | None) -> int | None:
     if not freq:
         return None
-    if 2412 <= freq <= 2484:
-        return 14 if freq == 2484 else (freq - 2412) // 5 + 1
-    if 5000 <= freq <= 5895:
+    if freq == 2484:
+        return 14
+    if 2412 <= freq <= 2472:
+        return (freq - 2412) // 5 + 1
+    if 5000 <= freq <= 5900:
         return (freq - 5000) // 5
     if 5955 <= freq <= 7115:
         return (freq - 5950) // 5

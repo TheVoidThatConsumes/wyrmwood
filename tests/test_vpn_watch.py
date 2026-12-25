@@ -13,7 +13,7 @@ import wyrm_vpn.vpn_watch as watch_mod
 from wyrm.cli import main
 from wyrm.config import Config
 from wyrm_vpn.vpn import VPN_CONNECTED_WITHIN_SECONDS, WireGuardProvider, read_wg_peers
-from wyrm_vpn.vpn_watch import AUTH_FAILURE_LIMITATION, HandshakeWatcher, run_watch
+from wyrm_vpn.vpn_watch import AUTH_FAILURE_LIMITATION, HandshakeWatcher, run_strongswan_watch, run_watch
 
 
 def make_config(tmp_path) -> Config:
@@ -233,3 +233,41 @@ def test_watch_stops_when_disabled_mid_run(tmp_path, monkeypatch):
     result = run_watch(cfg, interval=1, config_path=str(path))
     assert result["status"] == "stopped"
     assert sleeps == [1]
+
+
+def test_strongswan_watch_once_tails_charon_log(tmp_path, monkeypatch):
+    cfg = make_config(tmp_path)
+    cfg.vpn.provider = "strongswan"
+    cfg.outputs.oculi_host = "sensor-1"
+    log = tmp_path / "charon.log"
+    cfg.vpn.strongswan.log_file = str(log)
+    log.write_text(
+        "2026-12-02 22:00:01 [IKE] IKE_SA wyrm[1] established between "
+        "10.0.0.1[10.0.0.1]...192.0.2.10[192.0.2.10]\n",
+        encoding="utf-8",
+    )
+    captured = []
+    monkeypatch.setattr(
+        watch_mod,
+        "_enqueue",
+        lambda config, events: captured.extend(events) or len(events),
+    )
+
+    result = run_strongswan_watch(cfg, once=True)
+    assert result["status"] == "ok"
+    assert result["events"] == 1
+    assert result["queued"] == 1
+    assert captured[0]["data"]["vpn"]["provider"] == "strongswan"
+    assert captured[0]["data"]["vpn"]["event"] == "auth_success"
+    assert captured[0]["data"]["vpn"]["remote_gateway"] == "-"
+
+
+def test_strongswan_watch_missing_log_is_best_effort(tmp_path):
+    cfg = make_config(tmp_path)
+    cfg.vpn.provider = "strongswan"
+    cfg.vpn.strongswan.log_file = str(tmp_path / "does-not-exist.log")
+
+    result = run_strongswan_watch(cfg, once=True)
+    assert result["status"] == "ok"
+    assert result["events"] == 0
+    assert result["queued"] == 0

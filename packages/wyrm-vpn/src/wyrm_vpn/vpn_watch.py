@@ -329,6 +329,94 @@ def _enqueue(config: Config, events: list[dict]) -> int:
     return publish(events, config)
 
 
+def run_strongswan_watch(
+    config: Config,
+    *,
+    interval: float = 15.0,
+    once: bool = False,
+    config_path: str | None = None,
+) -> dict:
+    """Tail the strongSwan charon log and enqueue IKE/CHILD_SA events.
+
+    Mirrors :func:`run_watch`, but strongSwan owns SA establishment/rekeying/
+    DPD, so events come from the daemon file log rather than a ``wg`` dump.
+    Best-effort: a missing or syslog-only log yields no events, never an error.
+    """
+    if interval < 1 or interval > 3600:
+        raise VpnError("watch interval must be 1..3600 seconds")
+    if not config.vpn.enabled:
+        return {
+            "status": "disabled",
+            "reason": "vpn.enabled=false",
+            "events": 0,
+            "queued": 0,
+        }
+
+    from .strongswan_events import StrongSwanLogTail
+
+    strong = config.vpn.strongswan
+    tail = StrongSwanLogTail(
+        strong.log_file,
+        host=config.outputs.oculi_host or socket.gethostname(),
+        connection=strong.connection,
+        remote_gateway=strong.remote_gateway or "-",
+    )
+
+    def poll() -> list[dict]:
+        return tail.read_new(_now_iso(int(time.time())))
+
+    if once:
+        events = poll()
+        try:
+            queued = _enqueue(config, events)
+        except Exception as exc:
+            return {
+                "status": "error",
+                "error": str(exc),
+                "events": len(events),
+                "queued": 0,
+            }
+        return {"status": "ok", "events": len(events), "queued": queued}
+
+    enabled = config.vpn.enabled
+    while True:
+        if config_path is not None:
+            try:
+                enabled = Config.load(config_path).vpn.enabled
+            except Exception as exc:
+                LOG.warning(
+                    "vpn watch (strongswan): cannot reload config (%s); keeping enabled=%s",
+                    exc,
+                    enabled,
+                )
+            if not enabled:
+                return {
+                    "status": "stopped",
+                    "reason": "vpn.enabled=false",
+                    "events": 0,
+                    "queued": 0,
+                }
+        elif not enabled:
+            return {
+                "status": "stopped",
+                "reason": "vpn.enabled=false",
+                "events": 0,
+                "queued": 0,
+            }
+
+        try:
+            events = poll()
+        except OSError as exc:
+            LOG.warning("vpn watch (strongswan): poll failed: %s", exc)
+            events = []
+        if events:
+            try:
+                _enqueue(config, events)
+            except Exception as exc:
+                LOG.error("vpn watch (strongswan): outbox enqueue failed: %s", exc)
+        time.sleep(interval)
+
+
 def run_watch(
     config: Config,
     *,

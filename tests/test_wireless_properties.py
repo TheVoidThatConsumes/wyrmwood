@@ -247,6 +247,21 @@ def test_6ghz_channel_roundtrip(channel):
     assert wireless.freq_to_channel(5950 + 5 * channel) == channel
 
 
+def test_channel_boundaries_do_not_drift():
+    # Pin the 802.11 frequency→channel boundaries so they don't drift again.
+    # Channel 14 (2484 MHz) is special; 2473–2483 MHz is not a valid 2.4 GHz
+    # center frequency (channels 1–13 are 2412–2472 MHz). The 5 GHz band ends
+    # at 5900 and 6 GHz starts at 5955. (wyrmtap is the live source of truth;
+    # wyrm-common's util.freq_to_channel is a dead duplicate, see the audit's
+    # deprecation list.)
+    assert wireless.freq_to_channel(2484) == 14
+    assert wireless.freq_to_channel(2472) == 13
+    for gap in (2473, 2478, 2483):
+        assert wireless.freq_to_channel(gap) is None, gap
+    assert wireless.freq_to_channel(5900) == 180
+    assert wireless.freq_to_channel(5954) is None
+
+
 @SETTINGS
 @given(st.binary(max_size=256))
 def test_parse_rsn_is_total(data):
