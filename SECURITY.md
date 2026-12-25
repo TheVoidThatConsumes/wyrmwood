@@ -67,7 +67,7 @@ surface (event schema, Sigma/content-pack contract, configuration schema or
 public control API) is deprecated with at least **90 days** notice and one
 minor release, whichever is longer; security removals follow the advisory
 exception. No LTS program or LTS dates are offered. This policy is reviewed
-at each minor release (last: 0.5.0) and is not an LTS commitment.
+at each minor release (last: 0.6.0) and is not an LTS commitment.
 
 ### LAN name discovery is unauthenticated
 

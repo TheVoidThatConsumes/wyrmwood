@@ -35,7 +35,9 @@ sudo ~/.local/bin/wyrm install
 sudo bash packaging/install.sh --interface wlan1 --channel 6
 
 # already installed
-sudo wyrm update                 # newest signed release
+sudo wyrm update                 # newest signed release (published bundle)
+# ...or, from a source checkout, deploy this tree (unsigned):
+sudo ./upgrade --unsigned-ref
 ```
 
 `wyrm install` discovers the adapter and config, starts the `wyrmd`
