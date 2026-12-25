@@ -254,7 +254,7 @@ table means "not validated", not "supported".
 | Windows Wi-Fi + Npcap | varies | adapter-dependent | scan-only unless Npcap exposes raw 802.11 |
 
 Use one adapter for the uplink and a separate one for monitor capture; the
-installer refuses to take your only connection into monitor mode. `wyrm scan --once` gives the cross-platform base check;
+installer refuses to take your only connection into monitor mode. `wyrm scan` gives the cross-platform base check;
 `wyrm scan --loop --interval 60` runs it continuously. Each scan cycle queues a
 `wyrm-health` heartbeat, so a failed scan or a host with no APs is visible in
 Oculi instead of looking like silence; `--loop` keeps retrying after a scan
@@ -323,13 +323,15 @@ wyrm config-migrate  migrate config schema (--check, --rollback)
 wyrm location        multi-sensor trilateration (export/solve)
 wyrm devices         inspect the device-timeline store
 wyrm mirror          AP mirror-port / SPAN capture (status/capture/check)
-wyrm scan            cross-platform base scan (--once / --loop)
+wyrm scan            cross-platform base scan (--json / --loop)
 wyrm health          inspect or emit a wyrm-health heartbeat
 wyrm outbox          outbox status and replay
 wyrm replay          replay retained pcaps through the detector
 wyrm config          get/set validated config values
 wyrm fleet           fleet config-agent (opt-in)
 wyrm control         enable the local control API and pair Oculi
+wyrm enforcer        verify the HMAC-chained enforcement audit
+wyrm tpm             opt-in TPM 2.0 sealing of the audit key (best-effort)
 wyrm update          find, verify and install the newest signed release
 wyrm start|stop|restart
 ```
@@ -544,9 +546,7 @@ radiotap/802.11 parser  →  sliding-window detector  →  alerts.jsonl
     "fingerprint_ie_ids": [
       48,
       50,
-      61,
-      74,
-      221
+      74
     ],
     "detect_vendor_mismatch": false,
     "allowed_vendors": [],
@@ -619,7 +619,7 @@ radiotap/802.11 parser  →  sliding-window detector  →  alerts.jsonl
     "enabled": false,
     "provider": "wireguard",
     "interface": "wg0",
-    "listen_port": 51820,
+    "listen_port": 42069,
     "address": "10.8.0.1/24",
     "private_key_file": "/etc/wireguard/wg0.key",
     "peer_dir": "/etc/wireguard/peers",
@@ -810,6 +810,34 @@ sudo wyrm respond --since 1h --apply    # requires response.enabled=true
 Every decision, including refusals, is appended to
 `/var/lib/wyrm/state/response-audit.jsonl` (0600); recent actions are kept in
 `response-state.json` (0600) so the rate limit survives restarts.
+
+## Enforcement audit chain & TPM sealing (opt-in)
+
+Every enforcement action (block, rate-limit, deauth) is appended to an
+HMAC-SHA256 hash chain in `/var/lib/wyrm/state/enforcer-audit.jsonl`. Each row
+carries the prior row's hash, so altering or inserting a past record breaks
+every later hash. The key lives at `/etc/wyrm/enforcer-audit.key` (0600, root).
+Verify the chain with:
+
+```bash
+sudo wyrm enforcer verify           # auto-picks the key: runtime-unsealed → file
+```
+
+On a host with a TPM 2.0 (and `tpm2-tools`), the key can be *sealed* so its
+plaintext never rests on disk — a stolen disk image or a post-compromise disk
+read can no longer recover it to forge the chain:
+
+```bash
+sudo wyrm tpm status                # report TPM + tpm2-tools availability
+sudo wyrm tpm seal-audit-key        # seal the key, then delete the plaintext
+sudo wyrm tpm self-test             # seal→unseal→compare (safe inside the sandbox)
+```
+
+This is best-effort and opt-in: on a TPM-less host the sensor keeps the
+plaintext key and runs unchanged. At service start the enforcer unseals via
+`wyrm tpm unseal-audit-key` into `/run/wyrm-enforcer/`, and it **refuses to
+re-key an anchored chain** if the unseal fails — a failed unseal is loud, not
+a silent chain reset.
 
 ## Upgrade, rollback, and uninstall
 
@@ -1440,10 +1468,11 @@ architectural limitation is closed before a release, and the release notes
 must not claim otherwise.
 
 Runtime dependencies are pinned to exact versions in `requirements.lock`.
-That file is a version lock, not a hash lock: the installer consumes it as pip
-`--constraint`, release artifacts are verified against the signed
-`SHA256SUMS`, and PyPI dependencies rely on HTTPS index transport. `uv.lock`
-carries hashes for development installs.
+Third-party installs are hash-pinned: `requirements-hashes.txt` (generated from
+`uv.lock`) is consumed with pip `--require-hashes`, and
+`scripts/check-requirements-hashes.py` fails CI when that file drifts from the
+lock. Release artifacts are verified against the signed `SHA256SUMS`, and
+`uv.lock` carries hashes for development installs.
 
 ## Support
 
