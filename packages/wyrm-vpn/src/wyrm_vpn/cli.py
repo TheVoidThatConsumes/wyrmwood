@@ -354,6 +354,7 @@ def _queue_vpn_event(
         host=config.outputs.oculi_host or socket.gethostname(),
         timestamp=now_iso(),
         event=event,
+        provider=config.vpn.provider,
         interface=config.vpn.interface,
         peer=peer,
         public_key=public_key,
@@ -1460,40 +1461,40 @@ def cmd_vpn(args) -> int:
         return 0
 
     if args.action == "watch":
-        if config.vpn.provider != "wireguard":
-            # strongSwan/charon owns SA establishment, rekeying and DPD;
-            # there is no WireGuard handshake state to watch. Exit cleanly
-            # so the opt-in watch unit does not crash-loop on these hosts.
+        from .vpn_watch import run_strongswan_watch, run_watch
+
+        if config.vpn.provider == "strongswan":
+            result = run_strongswan_watch(
+                config,
+                interval=args.interval,
+                once=args.once,
+                config_path=args.config,
+            )
+        elif config.vpn.provider == "wireguard":
+            result = run_watch(
+                config,
+                interval=args.interval,
+                once=args.once,
+                config_path=args.config,
+            )
+        else:
             result = {
                 "status": "disabled",
-                "reason": (
-                    f"provider={config.vpn.provider}; "
-                    "strongSwan manages SA lifecycle internally"
-                ),
+                "reason": f"unsupported provider={config.vpn.provider}",
                 "events": 0,
                 "queued": 0,
-                "auth_failure": None,
             }
-            if args.json:
-                print(json.dumps(result, indent=2, sort_keys=True))
-            else:
-                print(f"vpn watch: disabled ({result['reason']})")
-            return 0
-        from .vpn_watch import run_watch
-
-        result = run_watch(
-            config,
-            interval=args.interval,
-            once=args.once,
-            config_path=args.config,
-        )
         if args.json:
             print(json.dumps(result, indent=2, sort_keys=True))
         elif result["status"] == "ok":
-            print(
-                f"vpn watch: {result['events']} event(s), {result['queued']} queued; "
-                f"{result['auth_failure']}"
+            note = result.get("auth_failure")
+            line = (
+                f"vpn watch: {result['events']} event(s), "
+                f"{result['queued']} queued"
             )
+            if note:
+                line += f"; {note}"
+            print(line)
         elif result["status"] == "disabled":
             print(f"vpn watch: disabled ({result['reason']})")
         elif result["status"] == "stopped":

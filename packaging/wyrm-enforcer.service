@@ -35,6 +35,10 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 # The peer gate in the enforcer requires the control-plane group. Creating it
 # here keeps a manual unit start working on hosts that never ran the installer.
 ExecStartPre=-/bin/sh -c 'getent group wyrm-control >/dev/null || groupadd -r wyrm-control'
+# Best-effort: unseal a TPM-sealed audit key to the runtime directory. The '-'
+# prefix keeps a TPM-less (or unsealed) deployment working: the enforcer then
+# falls back to /etc/wyrm/enforcer-audit.key.
+ExecStartPre=-/opt/wyrm/venv/bin/wyrm tpm unseal-audit-key
 ExecStart=/opt/wyrm/venv/bin/wyrm-enforcer --config /etc/wyrm/config.json
 Restart=on-failure
 RestartSec=5

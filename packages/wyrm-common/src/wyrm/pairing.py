@@ -71,6 +71,41 @@ def _atomic_write(path: Path, data: bytes, mode: int, uid: int, gid: int) -> Non
         raise
 
 
+CONTROL_TOKEN_FILE = Path("/etc/wyrm/control.token")
+
+
+def _wyrm_control_gid() -> int:
+    import grp
+
+    try:
+        return grp.getgrnam("wyrm-control").gr_gid
+    except KeyError:
+        return -1
+
+
+def _store_control_token(config: Config, token: str) -> None:
+    """Store the control token where only the control service can read it.
+
+    The control service runs with primary group ``wyrm-control``; the
+    packet-parsing wyrm children run with group ``wyrm``. Writing the token to
+    a ``0640 root:wyrm-control`` file keeps it out of the group-wyrm-readable
+    ``config.json``, so a compromised parser child cannot read the bearer
+    token and drive enforcement. Falls back to the inline config field when
+    the group has not been created yet (e.g. first bootstrap).
+    """
+    gid = _wyrm_control_gid()
+    if gid < 0:
+        config.control.token = token
+        config.control.token_file = None
+        return
+    CONTROL_TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+    _atomic_write(
+        CONTROL_TOKEN_FILE, (token + "\n").encode("utf-8"), 0o640, 0, gid
+    )
+    config.control.token = None
+    config.control.token_file = str(CONTROL_TOKEN_FILE)
+
+
 def discover_oculi_config(explicit: str | None = None) -> Path:
     if explicit:
         path = Path(explicit).expanduser()
@@ -97,11 +132,27 @@ def discover_oculi_config(explicit: str | None = None) -> Path:
         return system
     # Generic fallback: any account with a user Oculi config. Do not assume
     # /home or a particular username. Ambiguity is an error, not a guess.
+    # A config owned by some other account is not the operator's to adopt: a
+    # local user who plants ~/.config/oculi/server.json must not become the
+    # owner of the token this pairing later writes. Only root's configs and
+    # the invoking user's configs are trusted here.
+    allowed = {0, os.getuid()}
+    sudo_user = os.environ.get("SUDO_USER")
+    if sudo_user:
+        try:
+            allowed.add(pwd.getpwnam(sudo_user).pw_uid)
+        except KeyError:
+            pass
     homes: list[Path] = []
     for entry in pwd.getpwall():
         if entry.pw_dir and entry.pw_dir.startswith("/"):
             path = Path(entry.pw_dir) / ".config/oculi/server.json"
             if path.is_file():
+                try:
+                    if path.stat().st_uid not in allowed:
+                        continue
+                except OSError:
+                    continue
                 homes.append(path)
     if len(homes) == 1:
         return homes[0]
@@ -227,7 +278,7 @@ def pair_oculi(
     config.control.enabled = True
     config.control.bind = "127.0.0.1"
     config.control.port = port
-    config.control.token = token
+    _store_control_token(config, token)
     ingest = _oculi_ingest_url(oculi_data)
     if ingest and not config.outputs.oculi_url:
         config.outputs.oculi_url = ingest

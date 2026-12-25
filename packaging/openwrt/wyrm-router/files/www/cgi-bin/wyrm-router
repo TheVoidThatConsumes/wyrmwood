@@ -469,6 +469,11 @@ function ubus_del_client(iface, mac) {
 }
 
 function do_action(verb, params, actor_ip) {
+	// RUN_DIR must exist before capabilities()/refuse_lockout() run: both
+	// collect gateway/local addresses by redirecting `ip`/`ubus` output into
+	// RUN_DIR, and on the first request after a reboot the directory is absent
+	// so the redirects fail and the lockout guard sees empty lists.
+	fs.mkdir(RUN_DIR, 0o700);
 	let caps = capabilities();
 	if (verb != 'block' && verb != 'unblock' && verb != 'deauth' && verb != 'quarantine')
 		return [400, { ok: false, error: 'unknown action' }];

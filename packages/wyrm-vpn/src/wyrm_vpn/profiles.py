@@ -197,6 +197,10 @@ class ProfileStore:
             if isinstance(raw, dict)
         ]
 
+    def get(self, profile_id: str) -> dict | None:
+        raw = self._load()["profiles"].get(profile_id)
+        return dict(raw) if isinstance(raw, dict) else None
+
     def prune(self, *, keep_days: int = 7) -> int:
         data = self._load()
         cutoff = _now() - timedelta(days=max(1, keep_days))
@@ -222,7 +226,7 @@ def build_configured_profile(
     config, name: str, kind: str, *, rotate_secret: bool = False
 ) -> tuple[bytes, str]:
     """Build a profile payload from the live VPN config (no printing)."""
-    from .vpn import StrongSwanProvider, VpnError, WireGuardPeerStore, build_peer_conf, endpoint_for_client, lan_ip, server_public_key
+    from .vpn import WireGuardPeerStore, build_peer_conf, endpoint_for_client, lan_ip, server_public_key
 
     if kind not in PROFILE_KINDS:
         raise ProfileError(f"unknown profile kind: {kind}")

@@ -4,6 +4,8 @@ After=network.target
 
 [Service]
 Type=oneshot
+User=wyrm
+Group=wyrm
 UMask=0077
 NoNewPrivileges=yes
 CapabilityBoundingSet=CAP_NET_ADMIN

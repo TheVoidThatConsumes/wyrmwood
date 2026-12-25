@@ -155,3 +155,87 @@ def test_audit_hmac_detects_tampering_and_rejects_late_legacy_rows(tmp_path, mon
     rows[0] = json.dumps(tampered, sort_keys=True, separators=(",", ":"))
     enforcer.audit_path.write_text("\n".join(rows) + "\n")
     assert mod.verify_audit_chain(enforcer.audit_path, enforcer._audit_key_path)["ok"] is False
+
+
+def test_audit_refuses_to_append_after_truncation(tmp_path, monkeypatch):
+    enforcer = _enforcer(tmp_path, monkeypatch)
+    enforcer.apply("block", {"target": "192.0.2.9"}, "a")
+    # A process that can write the state dir truncates the audit log; the next
+    # append must refuse to silently re-seed the chain.
+    enforcer.audit_path.write_text("")
+    with pytest.raises(EnforcerError, match="truncated"):
+        enforcer.apply("block", {"target": "192.0.2.10"}, "a")
+
+
+def test_audit_key_prefers_runtime_unsealed_key(tmp_path, monkeypatch):
+    runtime = tmp_path / "runtime.key"
+    runtime.write_bytes(b"R" * 32)
+    plain = tmp_path / "audit.key"
+    plain.write_bytes(b"P" * 32)
+    enforcer = _enforcer(tmp_path, monkeypatch)
+    enforcer._runtime_key_path = runtime
+    assert enforcer._audit_key() == b"R" * 32
+    # With the runtime key absent, the plaintext file is used.
+    runtime.unlink()
+    assert enforcer._audit_key() == b"P" * 32
+
+
+def test_audit_key_refuses_to_rekey_an_anchored_chain(tmp_path, monkeypatch):
+    enforcer = _enforcer(tmp_path, monkeypatch)
+    # First action anchors the chain: it mints a key and writes the head file.
+    enforcer.apply("block", {"target": "192.0.2.9"}, "a")
+    assert enforcer._audit_head_path.exists()
+    assert enforcer._audit_key_path.exists()
+    # Simulate a sealed deployment whose unseal failed: key gone, head present.
+    enforcer._audit_key_path.unlink()
+    with pytest.raises(EnforcerError, match="refusing to re-key"):
+        enforcer._audit_key()
+    # And a fresh first run (no head) still mints a key.
+    enforcer._audit_head_path.unlink()
+    assert len(enforcer._audit_key()) == 32
+
+
+def test_enforcer_verify_cli_reports_ok_chain(tmp_path, monkeypatch, capsys):
+    from wyrm_ids.cli import main
+
+    enforcer = _enforcer(tmp_path, monkeypatch)
+    enforcer.apply("block", {"target": "192.0.2.9"}, "a")
+    enforcer.apply("block", {"target": "192.0.2.10"}, "a")
+    cfg = _config(tmp_path)
+    cfg_path = tmp_path / "config.json"
+    cfg.save(cfg_path)
+    rc = main(
+        [
+            "--config", str(cfg_path),
+            "enforcer", "verify",
+            "--key", str(enforcer._audit_key_path),
+            "--json",
+        ]
+    )
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert out["ok"] is True
+    assert out["checked"] == 2
+
+
+def test_enforcer_verify_cli_reports_broken_chain(tmp_path, monkeypatch, capsys):
+    from wyrm_ids.cli import main
+
+    enforcer = _enforcer(tmp_path, monkeypatch)
+    enforcer.apply("block", {"target": "192.0.2.9"}, "a")
+    # Tamper with the key: verification must fail loudly, not silently pass.
+    enforcer._audit_key_path.write_bytes(b"X" * 32)
+    cfg = _config(tmp_path)
+    cfg_path = tmp_path / "config.json"
+    cfg.save(cfg_path)
+    rc = main(
+        [
+            "--config", str(cfg_path),
+            "enforcer", "verify",
+            "--key", str(enforcer._audit_key_path),
+            "--json",
+        ]
+    )
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 1
+    assert out["ok"] is False

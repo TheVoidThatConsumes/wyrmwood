@@ -246,11 +246,6 @@ def alert_identity(alert) -> dict[str, Any]:
     return identity
 
 
-def alert_event_id(alert, source: str | None = None) -> str:
-    source = source or getattr(alert, "source", SOURCE_IDS)
-    return stable_id(source, "alert", alert_identity(alert))
-
-
 def _alert_data(alert) -> dict[str, Any]:
     data = alert.to_dict() if hasattr(alert, "to_dict") else dict(alert)
     return {

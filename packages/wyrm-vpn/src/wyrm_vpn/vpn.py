@@ -20,7 +20,6 @@ it is excluded from ``Peer.to_dict()``, ``repr``, and CLI output.
 from __future__ import annotations
 
 import base64
-import hashlib
 import ipaddress
 import json
 import logging
@@ -775,7 +774,29 @@ class WireGuardProvider(VpnProvider):
         return self.store.list_peers(include_revoked=include_revoked)
 
     def revoke_peer(self, name: str) -> tuple[Peer | None, bool]:
-        return self.store.revoke_peer(name)
+        peer, changed = self.store.revoke_peer(name)
+        if changed and peer is not None:
+            # Revocation must reach the kernel, not just disk: remove the peer
+            # from the live interface so a client holding its issued key+PSK
+            # stops authenticating immediately. If the interface is absent
+            # there is nothing to remove and the next apply() excludes it.
+            self._remove_from_interface(peer.public_key)
+        return peer, changed
+
+    def _remove_from_interface(self, public_key: str) -> None:
+        cfg = self.config.vpn
+        wg = shutil.which("wg")
+        if not wg:
+            return
+        present, _ = interface_state(cfg.interface)
+        if not present:
+            return
+        try:
+            _run([wg, "set", cfg.interface, "peer", public_key, "remove"])
+        except VpnError as exc:
+            LOG.warning(
+                "peer revoked but not removed from %s: %s", cfg.interface, exc
+            )
 
 
 def _secret_status(path: str | None) -> dict:
@@ -948,8 +969,6 @@ class StrongSwanProvider(VpnProvider):
         strong = self.config.vpn.strongswan
         if peers is None:
             peers = self.store.list_peers()
-        from . import ike_peers
-
         if strong.eap_username:
             return self._render_eap_road_warrior(strong)
         if (
@@ -1403,6 +1422,15 @@ class StrongSwanProvider(VpnProvider):
             raise
         nat = apply_nat(self.config) if cfg.nat else None
         firewall = _apply_vpn_firewall(self.config)
+        # The backups hold plaintext PSK/EAP material. Drop them now that the
+        # write is committed, so a rotated or removed secret does not persist
+        # at rest in state_dir.
+        for leftover in (backup, secrets_backup):
+            if leftover is not None:
+                try:
+                    leftover.unlink(missing_ok=True)
+                except OSError:
+                    pass
         return {
             "status": "applied",
             "provider": "strongswan",
@@ -1462,6 +1490,13 @@ class StrongSwanProvider(VpnProvider):
             if first != self.marker:
                 raise VpnError("refusing to remove a non-Wyrm secrets file")
             secrets_path.unlink()
+        # Drop any leftover plaintext backups (write rollback copies) too.
+        for name in (path.name, secrets_path.name):
+            bak = Path(self.config.state_dir) / f"{name}.bak"
+            try:
+                bak.unlink(missing_ok=True)
+            except OSError:
+                pass
         self._remove_xfrmi()
         return {
             "status": "down",
@@ -1669,10 +1704,6 @@ def _strongswan_probe() -> tuple[int, list[str]]:
                 peers.append(peer)
         return (installed if installed else established), peers[:32]
     raise VpnError(errors[0] if errors else "strongSwan probe failed")
-
-
-def _strongswan_sa_count() -> int:
-    return _strongswan_probe()[0]
 
 
 def verify_vpn_live(config: Config) -> dict:

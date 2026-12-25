@@ -400,3 +400,38 @@ def test_non_loopback_control_requires_tls():
     cfg.control.tls_cert = "/etc/wyrm/control.crt"
     cfg.control.tls_key = "/etc/wyrm/control.key"
     cfg.validate()
+
+
+def test_control_tls_key_rejects_a_symlink(tmp_path):
+    import os
+
+    import pytest
+
+    victim = tmp_path / "victim.key"
+    victim.write_text("not a key")
+    link = tmp_path / "control.key"
+    link.symlink_to(victim)
+
+    cfg = Config()
+    cfg.control.bind = "127.0.0.1"
+    cfg.control.token = "t" * 32
+    cfg.control.tls_cert = str(tmp_path / "control.crt")
+    cfg.control.tls_key = str(link)
+    with pytest.raises(ValueError, match="control.tls_key"):
+        cfg.validate()
+
+
+def test_control_tls_key_rejects_group_readable_file(tmp_path):
+    import pytest
+
+    key = tmp_path / "control.key"
+    key.write_text("not a key")
+    key.chmod(0o640)
+
+    cfg = Config()
+    cfg.control.bind = "127.0.0.1"
+    cfg.control.token = "t" * 32
+    cfg.control.tls_cert = str(tmp_path / "control.crt")
+    cfg.control.tls_key = str(key)
+    with pytest.raises(ValueError, match="control.tls_key"):
+        cfg.validate()

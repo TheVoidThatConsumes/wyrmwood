@@ -185,7 +185,10 @@ class _Handler(socketserver.BaseRequestHandler):
                 bytes_in=0,
                 bytes_out=0,
             )
-            self.request.settimeout(listener.read_timeout_s)
+            # A blocking recv must never outlive the connection deadline; cap
+            # the socket timeout so an idle connection cannot hold its worker
+            # thread for the full (up to 300s) read_timeout_s.
+            self.request.settimeout(min(listener.read_timeout_s, MAX_CONNECTION_SECONDS))
             bytes_in = 0
             outcome = "closed"
             reason = None
@@ -247,7 +250,12 @@ def in_host_netns() -> bool:
     ours = _netns_inode("/proc/self/ns/net")
     init = _netns_inode("/proc/1/ns/net")
     if ours is None or init is None:
-        return False  # cannot determine; assume not the host netns
+        # Cannot determine: fail closed. The netns profile must refuse to bind
+        # when it cannot prove it is inside a namespace (e.g. under
+        # ProtectProc=invisible, which hides /proc/1/ns/net), rather than
+        # silently binding on the host and promising isolation it does not
+        # provide.
+        return True
     return ours == init
 
 
@@ -287,6 +295,10 @@ class HoneypotServer:
             "updated_at": _now_iso(),
             "last_error": None,
         }
+        # Set by the _record_* / _emit mutation paths; _summary_loop only
+        # rewrites the state file when this is set (or on a heartbeat), so an
+        # idle honeypot does not fsync a full JSON file every second.
+        self._dirty = False
 
     def _acquire_source(self, peer_ip: str) -> bool:
         with self._source_lock:
@@ -344,17 +356,20 @@ class HoneypotServer:
     def _record_connection(self) -> None:
         with self._lock:
             self._state["connections"] += 1
+            self._dirty = True
 
     def _record_rejected(self, listener_name: str) -> None:
         with self._lock:
             self._state["rejected_connections"] += 1
             self._state["last_error"] = f"connection cap reached: {listener_name}"
+            self._dirty = True
 
     def _record_event(self, error: str | None = None) -> None:
         with self._lock:
             self._state["events"] += 1
             if error:
                 self._state["last_error"] = error
+            self._dirty = True
 
     def _emit(
         self,
@@ -377,6 +392,7 @@ class HoneypotServer:
         ):
             with self._lock:
                 self._state["throttled"] += 1
+                self._dirty = True
             return
         event = honeypot_event(
             host=self.config.outputs.oculi_host or socket.gethostname(),
@@ -404,8 +420,15 @@ class HoneypotServer:
             self._record_event(str(exc))
 
     def _summary_loop(self) -> None:
+        last_write = time.monotonic()
         while not self._stop.wait(1.0):
-            self._write_state()
+            # Write only when counters changed, plus a heartbeat every 15s to
+            # keep state.updated_at fresh (STATE_STALE_SECONDS is 30), so an
+            # idle honeypot does not fsync a full JSON file every second.
+            if self._dirty or time.monotonic() - last_write >= 15.0:
+                self._write_state()
+                self._dirty = False
+                last_write = time.monotonic()
             for summary in self.limiter.flush():
                 listener = next(
                     (

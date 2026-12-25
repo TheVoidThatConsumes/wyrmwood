@@ -102,8 +102,17 @@ def _parse_retry_after(value: str | None) -> float | None:
     if not value:
         return None
     value = value.strip()
-    if value.isdigit():
-        return max(0.0, float(value))
+    # Only ASCII digits are a plain-seconds value; isdigit() alone also accepts
+    # Unicode digits that float() cannot parse. Bound the result so a hostile
+    # or overflowed header cannot schedule an infinite retry.
+    if value.isascii() and value.isdigit():
+        try:
+            seconds = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if seconds == float("inf"):
+            return None
+        return max(0.0, seconds)
     try:
         from email.utils import parsedate_to_datetime
 
@@ -628,6 +637,10 @@ class Outbox:
             self._finish(row["id"], "blocked", error=str(exc))
             return {"id": row["id"], "status": "blocked", "error": str(exc)}
 
+        # A sink that returns a non-object body (an array, a string, a number,
+        # or a decode fallback) must not crash the worker on result.get().
+        if not isinstance(result, dict):
+            result = {}
         accepted = int(result.get("accepted", 0) or 0)
         duplicates = int(result.get("duplicates", 0) or 0)
         rejected = result.get("rejected") or []

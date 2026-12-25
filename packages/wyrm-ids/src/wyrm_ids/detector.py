@@ -1,19 +1,18 @@
 from __future__ import annotations
 
 import json
+import heapq
 import logging
 import os
 from pathlib import Path
 from collections import Counter, defaultdict, deque
-from dataclasses import asdict, dataclass
 from typing import Iterable, Iterator
 
 from wyrmtap import Frame, WirelessError, fingerprint as _wireless_fingerprint, has_wps as _wireless_has_wps, iter_capture, iter_frames, parse_frame, parse_rsn as _wireless_parse_rsn, rsn_digest as _wireless_rsn_digest, rsn_mfpc as _wireless_rsn_mfpc, ssid as _wireless_ssid, ssid_len as _wireless_ssid_len, ssids as _wireless_ssids, weird_reasons as _wireless_weird_reasons
 
 from wyrm.alerts import Alert
 from wyrm.config import Config, DetectionConfig
-from wyrm.contracts import SCHEMA_VERSION, SOURCE_IDS, alert_identity, stable_id
-from wyrm.util import freq_to_channel, mac_norm, safe_text, ts_to_iso
+from wyrm.util import mac_norm, ts_to_iso
 
 
 MAX_DEV_COUNTERS = 20_000
@@ -178,6 +177,10 @@ class Detector:
         # finish()) so count/first_seen/last_seen cover the whole burst, not
         # just the frame that crossed the threshold.
         self._pending: dict[tuple, dict] = {}
+        # Min-heap of (deadline, pkey) so _flush_expired only visits entries
+        # whose window actually ended, instead of scanning all of _pending on
+        # every frame (which is O(frames × pending) under a flood).
+        self._pending_heap: list[tuple[float, tuple]] = []
         self._ready: list[Alert] = []
         self._beacons: dict[str, dict[str, float]] = defaultdict(dict)
         self._last_prune = 0.0
@@ -228,11 +231,19 @@ class Detector:
         # RF-layer DoS: control-frame flood windows per (subtype, channel) and
         # long-duration (NAV) frames per source.
         self._ctrl_windows: dict[tuple[int, int | None], deque] = defaultdict(deque)
-        self._nav_windows: dict[str, deque] = defaultdict(deque)
+        # NAV-abuse windows are keyed on (subtype, channel) — the same
+        # non-spoofable key as the flood window — so an attacker randomising
+        # the transmitter MAC cannot spread jumbo-NAV frames across many
+        # per-source buckets and stay below the threshold.
+        self._nav_windows: dict[tuple, deque] = defaultdict(deque)
         # Last 802.11 sequence number seen from each BSSID itself (bssid ->
         # (seq, ts)); a deauth that jumps backwards is likely spoofed.
         self._ap_seq: dict[str, tuple[int, float]] = {}
         self._beacon_bssids: deque = deque()
+        # Parallel per-BSSID count so the distinct-BSSID flood check reads
+        # len(counter) instead of rebuilding a set from the whole deque on
+        # every beacon (O(1) instead of O(n) per frame).
+        self._beacon_bssid_counts: Counter[str] = Counter()
         # Per-BSSID activity summary for statistical behavioral baselines.
         # Counts every management frame once, independent of per-source
         # windows, and tracks which client MACs were visible this pass.
@@ -292,7 +303,6 @@ class Detector:
         if self.state_path is None:
             return
         import tempfile
-        import threading
 
         self._bound_tables()
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
@@ -360,6 +370,7 @@ class Detector:
                 (float(ts), str(bssid))
                 for ts, bssid in data.get("beacon_bssids", [])
             )
+            self._beacon_bssid_counts = Counter(bssid for _, bssid in self._beacon_bssids)
             self._last_prune = float(data.get("last_prune", 0.0))
         except (TypeError, ValueError, KeyError):
             # A corrupt snapshot is ignored; live detection must not fail.
@@ -377,10 +388,12 @@ class Detector:
             (self._dev_counters, MAX_DEV_COUNTERS),
             (self._fingerprints, MAX_BSSID_TABLES),
             (self._rsn_digests, MAX_BSSID_TABLES),
+            (self._rsn_summaries, MAX_BSSID_TABLES),
             (self._signals, MAX_BSSID_TABLES),
             (self._channels, MAX_BSSID_TABLES),
             (self._beacons, MAX_BSSID_TABLES),
             (self._bssid_windows, MAX_BSSID_TABLES),
+            (self._bssid_sources, MAX_BSSID_TABLES),
             (self._bssid_activity, MAX_BSSID_TABLES),
             (self._windows, MAX_WINDOWS),
             (self._pending, MAX_WINDOWS),
@@ -389,12 +402,19 @@ class Detector:
             (self._kick_events, MAX_BSSID_TABLES),
             (self._probe_fingerprints, MAX_PROBE_FINGERPRINTS),
             (self._slow_deauth, MAX_BSSID_TABLES),
+            (self._ap_seq, MAX_BSSID_TABLES),
+            (self._ctrl_windows, MAX_BSSID_TABLES),
+            (self._nav_windows, MAX_BSSID_TABLES),
         )
         for table, limit in limits:
             excess = len(table) - limit
             if excess > 0:
                 for key in list(table)[:excess]:
                     table.pop(key, None)
+        # _beacon_bssids is a deque, not a keyed dict: cap its length too.
+        if len(self._beacon_bssids) > MAX_BSSID_TABLES:
+            for _ in range(len(self._beacon_bssids) - MAX_BSSID_TABLES):
+                self._beacon_popleft()
 
     def _prune_state(self, ts: float) -> None:
         """Bound memory when randomized MACs create many short-lived keys."""
@@ -459,7 +479,7 @@ class Detector:
             if not events:
                 del self._slow_deauth[bssid]
         while self._beacon_bssids and self._beacon_bssids[0][0] < cutoff:
-            self._beacon_bssids.popleft()
+            self._beacon_popleft()
         for client, events in list(self._kick_events.items()):
             while events and events[0][1] < cutoff:
                 events.popleft()
@@ -576,10 +596,19 @@ class Detector:
             vendor=vendor,
         )
 
+    def _push_pending(self, pkey: tuple, pending: dict) -> None:
+        self._pending[pkey] = pending
+        heapq.heappush(self._pending_heap, (pending["deadline"], pkey))
+
     def _flush_expired(self, ts: float) -> None:
         """Finalize bursts whose fixed window ended before this frame."""
-        for pkey, pending in list(self._pending.items()):
-            if ts > pending["deadline"]:
+        while self._pending_heap:
+            deadline, pkey = self._pending_heap[0]
+            if ts <= deadline:
+                break
+            heapq.heappop(self._pending_heap)
+            # Lazy deletion: the entry may have been finalized already.
+            if self._pending.get(pkey, {}).get("deadline") == deadline:
                 self._finalize_pending(pkey)
 
     def _finalize_pending(self, pkey: tuple) -> None:
@@ -716,7 +745,7 @@ class Detector:
                 "last_frame": frame_no,
                 "protected": protected,
             }
-            self._pending[pkey] = pending
+            self._push_pending(pkey, pending)
         item = pending["items"].get(bssid)
         if item is None:
             pending["items"][bssid] = {
@@ -807,7 +836,7 @@ class Detector:
             return None
 
         first_ts, first_frame = dq[0]
-        self._pending[pkey] = {
+        self._push_pending(pkey, {
             "kind": "window",
             "key": key,
             "deadline": first_ts + self.config.window_seconds,
@@ -824,7 +853,7 @@ class Detector:
             "last_ts": ts,
             "last_frame": frame_no,
             "count": len(dq),
-        }
+        })
         # Mark the throttle now so slow-deauth/other checks can see that a
         # flood is already being reported for this key.
         self._last_alert[key] = ts
@@ -915,7 +944,7 @@ class Detector:
             return None
 
         first_ts, first_frame, _ = dq[0]
-        self._pending[pkey] = {
+        self._push_pending(pkey, {
             "kind": "bssid",
             "key": key,
             "deadline": first_ts + self.config.window_seconds,
@@ -928,7 +957,7 @@ class Detector:
             "last_ts": ts,
             "last_frame": frame_no,
             "count": len(dq),
-        }
+        })
         self._last_alert[key] = ts
         return None
 
@@ -991,13 +1020,14 @@ class Detector:
         nav_threshold = int(self.config.nav_duration_threshold)
         if nav_threshold > 0 and duration >= nav_threshold:
             src = frame.addr2 or frame.addr1 or "unknown"
-            navs = self._nav_windows[src]
+            nav_key = (subtype, channel)
+            navs = self._nav_windows[nav_key]
             navs.append(ts)
             while navs and navs[0] < cutoff:
                 navs.popleft()
             min_count = max(2, int(self.config.nav_abuse_threshold))
             if len(navs) >= min_count:
-                key = ("RF_DOS", "nav", src)
+                key = ("RF_DOS", "nav", nav_key)
                 last = self._last_alert.get(key)
                 if last is None or ts - last >= self.config.window_seconds:
                     self._last_alert[key] = ts
@@ -1110,17 +1140,27 @@ class Detector:
             frame_end=frame_no,
         )
 
+    def _beacon_append(self, ts: float, bssid: str) -> None:
+        self._beacon_bssids.append((ts, bssid))
+        self._beacon_bssid_counts[bssid] += 1
+
+    def _beacon_popleft(self) -> None:
+        _, bssid = self._beacon_bssids.popleft()
+        self._beacon_bssid_counts[bssid] -= 1
+        if self._beacon_bssid_counts[bssid] <= 0:
+            del self._beacon_bssid_counts[bssid]
+
     def _beacon_bssid_alert(
         self, *, bssid: str, ts: float, frame_no: int, channel: int | None
     ) -> Alert | None:
         """Channel-wide distinct-BSSID beacon flood (random MAC/SSID)."""
-        self._beacon_bssids.append((ts, bssid))
+        self._beacon_append(ts, bssid)
         cutoff = ts - self.config.window_seconds
         while self._beacon_bssids and self._beacon_bssids[0][0] < cutoff:
-            self._beacon_bssids.popleft()
-        distinct = {item for _, item in self._beacon_bssids}
+            self._beacon_popleft()
+        distinct = len(self._beacon_bssid_counts)
         threshold = max(10, int(self.config.beacon_bssid_threshold))
-        if len(distinct) < threshold:
+        if distinct < threshold:
             return None
         key = ("BEACON_BSSID", "*")
         last = self._last_alert.get(key)
@@ -1135,7 +1175,7 @@ class Detector:
             bssid=None,
             ssid=None,
             channel=channel,
-            count=len(distinct),
+            count=distinct,
             first_ts=self._beacon_bssids[0][0],
             last_ts=ts,
             frame_start=frame_no,
@@ -1619,7 +1659,10 @@ class Detector:
     ) -> Alert | None:
         """Alert when a BSSID that advertised RSN later beacons without it."""
         previous = self._rsn_digests.get(bssid)
-        self._rsn_digests[bssid] = digest
+        # Never overwrite the first-seen baseline here. _security_change_alert
+        # owns self._rsn_digests and re-seeds it silently when it sees None;
+        # writing None on a no-RSN beacon would let a twin reset the baseline
+        # with one frame and then install its own RSN undetected.
         if previous is None or digest is not None:
             return None
         key = ("SECURITY", bssid)
@@ -2432,26 +2475,6 @@ def process_pcap(
     return result["alerts"]
 
 
-def process_pcap_counting(
-    path: str,
-    config: DetectionConfig | Config,
-    *,
-    default_channel: int | None = None,
-    state_dir: str | os.PathLike[str] | None = None,
-    now: float | None = None,
-) -> tuple[list[Alert], int]:
-    """Like process_pcap but also returns the number of frames parsed."""
-    result = process_pcap_full(
-        path,
-        config,
-        default_channel=default_channel,
-        state_dir=state_dir,
-        now=now,
-        persist_state=False,
-    )
-    return result["alerts"], result["frames"]
-
-
 def process_pcap_full(
     path: str,
     config: DetectionConfig | Config,
@@ -2543,7 +2566,3 @@ def process_pcap_full(
         close = getattr(reader, "close", None)
         if close is not None:
             close()
-
-
-def iter_pcap(path: str) -> Iterator:
-    yield from iter_frames(path)

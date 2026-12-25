@@ -185,26 +185,38 @@ class HitLimiter:
         self.limit = max(1, int(limit_per_minute))
         self.max_keys = max(1, int(max_keys))
         self._hits: dict[tuple[str, str], list[float]] = defaultdict(list)
+        # Per-token aggregate across all peers: a DNS attacker who spoofs the
+        # UDP source address must not spread one token's hits across many
+        # per-source buckets and bypass the per-token alert cap.
+        self._token_hits: dict[str, list[float]] = defaultdict(list)
         self._lock = threading.Lock()
+
+    def _cap_map(self, table: dict) -> None:
+        # O(1) amortized FIFO eviction: drop the oldest-inserted key(s). The
+        # previous full-table scan per admitted hit was O(max_keys) and made
+        # throughput collapse exactly when a source-spoofed flood pushed the
+        # table past its cap.
+        while len(table) > self.max_keys:
+            table.pop(next(iter(table)))
 
     def allow(self, token_id: str, peer: str, now: float | None = None) -> bool:
         when = time.time() if now is None else now
-        key = (token_id, peer)
         with self._lock:
-            if key not in self._hits and len(self._hits) >= self.max_keys:
-                # Spoofed sources must not grow this map forever.
-                for stale in [k for k, v in self._hits.items() if not v or when - v[-1] >= 60]:
-                    self._hits.pop(stale, None)
-                    if len(self._hits) < self.max_keys:
-                        break
-                while len(self._hits) >= self.max_keys:
-                    self._hits.pop(next(iter(self._hits)))
+            token_recent = [ts for ts in self._token_hits[token_id] if when - ts < 60]
+            if len(token_recent) >= self.limit:
+                self._token_hits[token_id] = token_recent
+                return False
+            key = (token_id, peer)
             recent = [ts for ts in self._hits[key] if when - ts < 60]
             if len(recent) >= self.limit:
                 self._hits[key] = recent
                 return False
             recent.append(when)
             self._hits[key] = recent
+            token_recent.append(when)
+            self._token_hits[token_id] = token_recent
+            self._cap_map(self._hits)
+            self._cap_map(self._token_hits)
             return True
 
 
@@ -294,6 +306,9 @@ class CanaryHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
     max_connections = 32
+    # Larger accept backlog so a brief burst is queued rather than dropped
+    # before the connection semaphore above can admit it.
+    request_queue_size = 128
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -407,6 +422,12 @@ def serve(config: Config) -> None:
     )
     http_thread.start()
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        # Absorb UDP bursts in the kernel so a brief stall in the per-hit
+        # append/publish path does not drop subsequent queries.
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 20)
+    except OSError:
+        pass
     try:
         try:
             sock.bind((config.canary.bind, config.canary.dns_port))

@@ -149,12 +149,16 @@ class Responder:
             self._responses = [value for value in self._responses if now - value < 1.0]
             if len(self._responses) >= RATE_LIMIT:
                 continue
+            # Validate the query name before touching the (potentially
+            # expensive) address provider: build_response returns None for any
+            # packet that does not name this host, so ambient multicast
+            # chatter no longer re-resolves the LAN IP on every packet.
+            response = self.build_response(data, None)
+            if not response:
+                continue
             address = self.address()
             if address:
                 self._join(sock, address)
-            response = self.build_response(data, address)
-            if not response:
-                continue
             self._responses.append(now)
             try:
                 sock.sendto(response, (MDNS_GROUP, self.port))

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import shutil
 import stat
 import time
@@ -259,6 +258,38 @@ def _check_tools() -> list[Check]:
     return checks
 
 
+def _service_writable(path: Path) -> bool:
+    """Whether the wyrm service (User=wyrm, Group=wyrm) can write to path.
+
+    ``os.access(path, W_OK)`` answers for the current process (root under
+    ``sudo wyrm doctor``), which always passes and masks a root-owned 0750
+    directory that would crash-loop the service.
+    """
+    import grp
+    import pwd
+
+    try:
+        st = path.stat()
+    except OSError:
+        return False
+    mode = stat.S_IMODE(st.st_mode)
+    if mode & 0o002:
+        return True
+    try:
+        wyrm_uid = pwd.getpwnam("wyrm").pw_uid
+    except KeyError:
+        wyrm_uid = -1
+    try:
+        wyrm_gid = grp.getgrnam("wyrm").gr_gid
+    except KeyError:
+        wyrm_gid = -1
+    if wyrm_uid >= 0 and st.st_uid == wyrm_uid and mode & 0o200:
+        return True
+    if wyrm_gid >= 0 and st.st_gid == wyrm_gid and mode & 0o020:
+        return True
+    return False
+
+
 def _check_dirs(config: Config) -> list[Check]:
     checks: list[Check] = []
     spool = Path(config.spool_dir)
@@ -282,13 +313,12 @@ def _check_dirs(config: Config) -> list[Check]:
     ]
     for name, path, fix in targets:
         try:
-            path.mkdir(parents=True, exist_ok=True)
-            mode = stat.S_IMODE(path.stat().st_mode)
-            writable = os.access(path, os.W_OK)
+            mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o000
+            writable = _service_writable(path)
             world_writable = bool(mode & 0o002)
             status = "PASS" if writable and not world_writable else "FAIL"
             detail = (
-                f"{path} {'writable' if writable else 'not writable'} "
+                f"{path} {'writable by wyrm' if writable else 'not writable by wyrm'} "
                 f"mode={mode:04o}"
             )
             checks.append(Check(name, status, detail, fix))
@@ -540,6 +570,18 @@ def _check_health_timer(config: Config) -> Check:
     )
 
 
+def _capture_fix() -> str:
+    """Next step for a capture problem, matching the active deployment model.
+
+    Under the default supervisor, wyrm-capture.service is gated by
+    ConditionPathExists=/etc/wyrm/component-mode and Conflicts=wyrmd.service,
+    so pointing at it is inert; suggest the supervisor instead.
+    """
+    if COMPONENT_MODE_MARKER.exists():
+        return "sudo systemctl start wyrm-capture.service"
+    return "sudo systemctl restart wyrmd.service && journalctl -u wyrmd.service"
+
+
 def _check_capture(config: Config) -> Check:
     spool = Path(config.spool_dir)
     pcaps = list(spool.glob("*.pcap")) + list(spool.glob("*.cap"))
@@ -548,7 +590,7 @@ def _check_capture(config: Config) -> Check:
             "capture freshness",
             "FAIL",
             "no pcap files in spool",
-            "sudo systemctl start wyrm-capture.service",
+            _capture_fix(),
         )
     newest = max(pcaps, key=lambda p: p.stat().st_mtime)
     age = time.time() - newest.stat().st_mtime
@@ -558,7 +600,7 @@ def _check_capture(config: Config) -> Check:
             "capture freshness",
             "FAIL",
             f"newest pcap is {human_age(age)} old ({newest.name})",
-            "check wyrm-capture.service and monitor mode",
+            _capture_fix(),
         )
     return Check("capture freshness", "PASS", f"{newest.name}, {human_age(age)}")
 

@@ -22,6 +22,9 @@ DEVICES_SCHEMA_VERSION = 1
 DEVICE_REFRESH_HOURS = 6.0
 MAX_DEVICE_SSIDS = 32
 MAX_DEVICE_COUNTERS = 32
+# Hard cap enforced at merge time (not only by the daily prune) so a flood of
+# spoofed source MACs cannot grow devices.json unbounded between prune runs.
+MAX_DEVICES = 50_000
 
 
 def device_store_path(config: Config) -> Path:
@@ -134,7 +137,22 @@ class DeviceStore:
             ):
                 changed.add(mac)
                 self._dirty = True
+        if len(self.devices) > MAX_DEVICES:
+            for mac in self._eviction_order()[: len(self.devices) - MAX_DEVICES]:
+                del self.devices[mac]
+            self._dirty = True
         return changed
+
+    def _eviction_order(self) -> list[str]:
+        """MACs to evict first: randomized (locally administered) MACs, then
+        oldest last_seen. A spoofed-MAC flood is randomized, so it is evicted
+        before legitimate identified devices still within retention."""
+        randomized = [mac for mac in self.devices if _is_locally_administered(mac)]
+        rest = [
+            mac for mac in self.devices if not _is_locally_administered(mac)
+        ]
+        rest.sort(key=lambda mac: str(self.devices[mac].get("last_seen") or ""))
+        return randomized + rest
 
     @property
     def dirty(self) -> bool:
@@ -188,12 +206,7 @@ class DeviceStore:
                 del self.devices[mac]
                 removed += 1
         if len(self.devices) > max_devices:
-            ordered = sorted(
-                self.devices.items(),
-                key=lambda kv: str(kv[1].get("last_seen") or ""),
-                reverse=True,
-            )
-            for mac, _ in ordered[max_devices:]:
+            for mac in self._eviction_order()[: len(self.devices) - max_devices]:
                 del self.devices[mac]
                 removed += 1
         return removed

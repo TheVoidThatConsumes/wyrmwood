@@ -11,7 +11,7 @@ from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_ope
 
 from wyrm.alerts import append_jsonl
 from wyrm.config import Config, OutputConfig
-from wyrm.contracts import OCULI_SEVERITY, SEVERITY_LABEL, SIGNATURE_IDS, alert_envelope
+from wyrm.contracts import SIGNATURE_IDS, alert_envelope
 from .detector import Alert
 
 LOG = logging.getLogger("wyrm_ids.sinks")

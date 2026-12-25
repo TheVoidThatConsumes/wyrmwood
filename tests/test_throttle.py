@@ -71,3 +71,34 @@ def test_allowlisted_bssid_bypasses_throttle():
     )
     assert len(throttle.filter([make_alert() for _ in range(5)])) == 5
     assert throttle.dropped == 0
+
+
+def test_global_ceiling_bounds_mac_rotation():
+    # Rotating the source MAC must not give an attacker a fresh per-entity
+    # burst for every spoofed address: the global per-type ceiling bounds the
+    # total volume even when each alert names a distinct entity.
+    from wyrm_ids.throttle import _GLOBAL_BURST_MULTIPLE
+
+    throttle = TypeThrottle(clock=lambda: 1000.0)
+    # DEAUTH_FLOOD per-entity burst is 2; the ceiling is 2 * 64 = 128.
+    ceiling = 2 * _GLOBAL_BURST_MULTIPLE
+    alerts = [make_alert() for _ in range(500)]
+    for index, alert in enumerate(alerts):
+        alert.bssid = f"bb:bb:bb:bb:bb:{index:02x}"
+    kept = throttle.filter(alerts)
+    assert len(kept) <= ceiling
+    assert throttle.dropped > 0
+
+
+def test_global_ceiling_applies_to_allowlisted_spoof():
+    # Spoofing an allowlisted BSSID skips the per-entity bucket but not the
+    # global ceiling, so the total volume stays bounded.
+    from wyrm_ids.throttle import _GLOBAL_BURST_MULTIPLE
+
+    throttle = TypeThrottle(
+        clock=lambda: 1000.0, allow_bssids={"BB:BB:BB:BB:BB:BB"}
+    )
+    ceiling = 2 * _GLOBAL_BURST_MULTIPLE
+    alerts = [make_alert() for _ in range(500)]
+    kept = throttle.filter(alerts)
+    assert len(kept) <= ceiling

@@ -76,7 +76,9 @@ outputs:
       filename: /var/log/suricata/xfrmi-eve.json
       types:
         - alert:
-            payload: yes
+            # Payload/credentials of VPN peers must not reach the Oculi SIEM.
+            # Keep payload: no by default; operators opt in for forensics.
+            payload: no
             payload-buffer-size: 4kb
             metadata: no
         - flow

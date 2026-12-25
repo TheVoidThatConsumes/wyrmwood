@@ -169,7 +169,8 @@ def _safe_mtime(path: Path) -> float:
 
 
 def process_once(
-    config: Config, *, force: bool = False, detector: Detector | None = None
+    config: Config, *, force: bool = False, detector: Detector | None = None,
+    throttle: TypeThrottle | None = None,
 ) -> tuple[int, int]:
     spool = Path(config.spool_dir)
     if not spool.exists():
@@ -250,10 +251,13 @@ def process_once(
         )
 
         # Per-type rate/burst buckets keep any detection loop from flooding
-        # the local JSONL and sinks (audit §2.2 component 6).
-        throttle = TypeThrottle(
-            allow_bssids=set(config.detection.rogue_ap_allowlist)
-        )
+        # the local JSONL and sinks (audit §2.2 component 6). The throttle is
+        # reused across pcaps (and across run_watchdog iterations) so a flood
+        # spread over several capture files cannot regain a fresh burst.
+        if throttle is None:
+            throttle = TypeThrottle(
+                allow_bssids=set(config.detection.rogue_ap_allowlist)
+            )
         alerts = throttle.filter(alerts)
         devices_seen = len(result["devices"])
         device_events: list[dict] = []
@@ -383,10 +387,13 @@ def run_watchdog(config: Config, *, interval: float = 2.0, once: bool = False) -
         config.detection.window_seconds,
     )
     detector = new_detector()
+    throttle = TypeThrottle(
+        allow_bssids=set(config.detection.rogue_ap_allowlist)
+    )
     try:
         while True:
             try:
-                process_once(config, detector=detector)
+                process_once(config, detector=detector, throttle=throttle)
             except Exception:
                 LOG.exception("watchdog pass failed; retrying")
             time.sleep(interval)

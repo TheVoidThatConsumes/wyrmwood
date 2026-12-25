@@ -37,8 +37,23 @@ def _first(regex: re.Pattern[str], line: str) -> str | None:
 
 
 def _unquoted(line: str) -> str:
-    """Remove quoted spans: identities are attacker-chosen text."""
-    return re.sub(r"'[^']*'|\"[^\"]*\"", " ", line)
+    """Remove attacker-controlled identity text between the first and last
+    quote on the line.
+
+    A quote-escape in an IKE identity (an identity that itself contains a
+    quote) must not leave injected keywords outside the quoted span: stripping
+    everything from the first to the last quote (greedy) guarantees no
+    attacker text survives for the event matcher to read.
+    """
+    openings = [i for i in (line.find("'"), line.find('"')) if i != -1]
+    closings = [i for i in (line.rfind("'"), line.rfind('"')) if i != -1]
+    if not openings or not closings:
+        return line
+    first = min(openings)
+    last = max(closings)
+    if last <= first:
+        return line
+    return line[:first] + " " + line[last + 1:]
 
 
 def _initiator(line: str) -> bool | None:
@@ -106,13 +121,13 @@ def parse_strongswan_line(
         return None
     return strongswan_event(
         host=host,
-        timestamp=_timestamp(text, timestamp),
+        timestamp=_timestamp(clean, timestamp),
         outcome=event,
         connection=connection,
         remote_gateway=remote_gateway,
         ike_sa=_first(_IKE_RE, clean),
         child_sa=_first(_CHILD_RE, clean),
-        initiator=_initiator(text),
+        initiator=_initiator(clean),
         peer=peer,
         reason=None,
     )
@@ -137,7 +152,7 @@ class StrongSwanLogTail:
         self.peer = peer
         self.offset = 0
         self._inode = None
-        self._offset_path = path.with_name(Path(path).name + ".offset")
+        self._offset_path = self.path.with_name(self.path.name + ".offset")
         self._partial = ""
         try:
             data = json.loads(self._offset_path.read_text(encoding="utf-8"))
@@ -162,6 +177,10 @@ class StrongSwanLogTail:
             fh.seek(self.offset)
             chunk = fh.read()
             self.offset = fh.tell()
+        if not chunk:
+            return []
+        # Persist the offset only when new data arrived; a no-op poll must not
+        # rewrite the offset file (flash wear / needless writes).
         try:
             self._offset_path.write_text(
                 json.dumps({"offset": self.offset, "inode": self._inode}),
@@ -169,8 +188,6 @@ class StrongSwanLogTail:
             )
         except OSError:
             pass
-        if not chunk:
-            return []
         data = self._partial + chunk
         lines = data.splitlines(keepends=True)
         if lines and not lines[-1].endswith(("\n", "\r")):

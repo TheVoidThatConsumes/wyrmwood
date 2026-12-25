@@ -195,6 +195,21 @@ def test_repeated_bad_tokens_are_throttled(tmp_path, monkeypatch):
         server.stop()
 
 
+def test_correct_token_is_never_locked_out(tmp_path, monkeypatch):
+    server, base, _ = _start(tmp_path, monkeypatch)
+    token = "t" * 32
+    try:
+        for _ in range(10):
+            status, _, _ = _request(base, "GET", "/version", "wrong")
+            assert status == 401
+        # The shared per-IP failure counter must not block a correct token.
+        status, _, body = _request(base, "GET", "/version", token)
+        assert status == 200
+        assert b"schema_version" in body
+    finally:
+        server.stop()
+
+
 def test_action_routes_proxy_to_the_enforcer(tmp_path, monkeypatch):
     server, base, _ = _start(tmp_path, monkeypatch)
     seen = {}

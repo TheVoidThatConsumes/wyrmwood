@@ -49,20 +49,6 @@ def band_for_channel(channel: int) -> str:
     return "2.4" if 1 <= channel <= 14 else "5"
 
 
-def _frequency_to_channel(frequency: int | None) -> int | None:
-    if frequency is None:
-        return None
-    if frequency == 2484:
-        return 14
-    if 2412 <= frequency <= 2484:
-        return (frequency - 2407) // 5
-    if 5000 <= frequency <= 5900:
-        return (frequency - 5000) // 5
-    if 5955 <= frequency <= 7115:
-        return (frequency - 5950) // 5
-    return None
-
-
 def _frame_metrics(frame) -> tuple[int | None, int | None, int | None]:
     if frame.type != 0:
         return None, None, None

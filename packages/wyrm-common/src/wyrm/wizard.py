@@ -349,7 +349,10 @@ def _print_plan(
     print("wyrm install (dry run): no files written, no services changed")
     print(f"  config:    {config_path}")
     print(f"  interface: {config.interface}")
-    print(f"  channel:   {config.channel}")
+    print(
+        f"  channel:   {config.channel}"
+        + (" (follows uplink)" if config.capture.follow_uplink else "")
+    )
     print(f"  vpn:       {_vpn_summary(vpn, config)}")
     print(f"  siem:      {_siem_summary(siem)}")
     if siem == "remote":
@@ -541,7 +544,10 @@ def run_install(
 
     print(f"wyrm: wrote {saved} via Config.save (new files are 0600)")
     print(f"  interface: {config.interface}")
-    print(f"  channel:   {config.channel}")
+    print(
+        f"  channel:   {config.channel}"
+        + (" (follows uplink)" if config.capture.follow_uplink else "")
+    )
     print(f"  vpn:       {_vpn_summary(vpn, config)}")
     print(f"  siem:      {_siem_summary(siem)}")
     if siem == "remote":

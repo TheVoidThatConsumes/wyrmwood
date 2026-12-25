@@ -14,7 +14,6 @@ import os
 import ssl
 import stat
 import threading
-import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, urlparse

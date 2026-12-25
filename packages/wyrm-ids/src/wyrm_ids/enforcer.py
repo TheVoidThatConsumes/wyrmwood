@@ -24,14 +24,12 @@ import os
 import re
 import secrets
 import socket
-import stat
 import struct
 import subprocess
-import sys
 import threading
 import time
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 from wyrm.config import Config
@@ -44,6 +42,9 @@ CONTROL_GROUP = "wyrm-control"
 
 LOG = logging.getLogger("wyrm.enforcer")
 AUDIT_KEY_PATH = Path("/etc/wyrm/enforcer-audit.key")
+# Runtime location a TPM-sealed deployment unseals the audit key to at service
+# start (see wyrm tpm unseal-audit-key). _audit_key prefers this over the file.
+RUNTIME_AUDIT_KEY_PATH = Path("/run/wyrm-enforcer/enforcer-audit.key")
 TABLE = "wyrm_enforcer"
 MAC_RE = re.compile(r"^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$")
 IFACE_RE = re.compile(r"^[A-Za-z0-9_=+.-]{1,15}$")
@@ -178,6 +179,7 @@ class Enforcer:
         network=None,
         clock=time.time,
         audit_key_path: str | Path | None = None,
+        runtime_key_path: str | Path | None = None,
     ) -> None:
         self.config = config
         self.state_dir = Path(config.state_dir)
@@ -191,6 +193,18 @@ class Enforcer:
         self._clock = clock
         self._audit_key_path = (
             Path(audit_key_path) if audit_key_path is not None else AUDIT_KEY_PATH
+        )
+        # The chain head (last hash + row count) is anchored next to the
+        # root-only key, outside the wyrm-writable state dir, so a process that
+        # can truncate enforcer-audit.jsonl cannot silently re-seed the chain.
+        self._audit_head_path = self._audit_key_path.with_name("enforcer-audit.head")
+        # Optional TPM-sealed deployments unseal the key to a runtime location
+        # (see wyrm tpm seal-audit-key); absent here, _audit_key falls back to
+        # the plaintext file.
+        self._runtime_key_path = (
+            Path(runtime_key_path)
+            if runtime_key_path is not None
+            else RUNTIME_AUDIT_KEY_PATH
         )
         self._lock = threading.Lock()
 
@@ -212,12 +226,45 @@ class Enforcer:
         )
 
     def _audit_key(self) -> bytes:
+        # A TPM-sealed deployment unseals the key to a runtime location at
+        # service start; prefer it over the on-disk plaintext file. The runtime
+        # path is best-effort: any failure falls through to the file.
+        try:
+            fd = os.open(
+                self._runtime_key_path,
+                os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0),
+            )
+        except OSError:
+            fd = -1
+        if fd >= 0:
+            try:
+                key = os.read(fd, 64)
+            finally:
+                os.close(fd)
+            if len(key) == 32:
+                return key
+            raise EnforcerError("invalid audit HMAC key")
+
         try:
             fd = os.open(
                 self._audit_key_path,
                 os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0),
             )
         except FileNotFoundError:
+            # A missing key is "first run" only when the chain is not yet
+            # anchored. If a head file exists, the chain is anchored and the
+            # key was lost (e.g. a TPM unseal failed at boot); silently minting
+            # a fresh key would strand the existing rows under the old key and
+            # make the chain unverifiable. Refuse loudly instead.
+            try:
+                anchored = self._audit_head_path.exists()
+            except OSError:
+                anchored = False
+            if anchored:
+                raise EnforcerError(
+                    "enforcer audit key is missing but the audit chain is "
+                    "anchored (TPM unseal likely failed); refusing to re-key"
+                )
             key = os.urandom(32)
             write_private_atomic(self._audit_key_path, key)
             return key
@@ -229,22 +276,48 @@ class Enforcer:
             raise EnforcerError("invalid audit HMAC key")
         return key
 
+    def _read_head(self) -> dict | None:
+        try:
+            data = json.loads(self._audit_head_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def _write_head(self, head: dict) -> None:
+        write_private_atomic(
+            self._audit_head_path,
+            (json.dumps(head, sort_keys=True) + "\n").encode("utf-8"),
+        )
+
     def _audit(self, entry: dict) -> None:
         payload = {"timestamp": _iso(self._clock()), **entry}
+        head = self._read_head()
+        # Recover the chain head from the root-owned head file instead of
+        # re-reading/re-parsing the whole audit log, which would be O(n) per
+        # action and O(n²) cumulative as the log grows.
+        previous = str(head.get("hash") or "") if head else ""
+        head_size = int(head.get("size", 0)) if head else 0
+        head_count = int(head.get("count", 0)) if head else 0
         fd = os.open(
             self.audit_path,
             os.O_RDWR | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0),
             0o600,
         )
+        # The mode argument only applies on creation; a file pre-created with a
+        # loose mode (e.g. by the wyrm user in the shared state dir) must be
+        # tightened before audit metadata is written to it.
+        os.fchmod(fd, 0o600)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             size = os.fstat(fd).st_size
-            os.lseek(fd, 0, os.SEEK_SET)
-            raw = os.read(fd, size).decode("utf-8", "replace")
-            previous = ""
-            for line in raw.splitlines():
-                if line.strip():
-                    previous = str(json.loads(line).get("hash") or "")
+            if head_size and size < head_size:
+                # The log shrank since the anchored head: a process that can
+                # write the state dir truncated it. Refusing to re-seed keeps
+                # the truncation loud instead of silently erasing history.
+                raise EnforcerError(
+                    "enforcer audit log was truncated; refusing to append "
+                    "(restore the log or reset the audit head)"
+                )
             body = json.dumps(payload, sort_keys=True, separators=(",", ":"))
             digest = hmac.new(
                 self._audit_key(), (previous + body).encode(), hashlib.sha256
@@ -252,11 +325,13 @@ class Enforcer:
             record = {**payload, "prev": previous, "hash": digest, "alg": "hmac-sha256"}
             os.write(fd, (json.dumps(record, sort_keys=True) + "\n").encode())
             os.fsync(fd)
+            new_size = os.fstat(fd).st_size
         finally:
             try:
                 fcntl.flock(fd, fcntl.LOCK_UN)
             finally:
                 os.close(fd)
+        self._write_head({"hash": digest, "count": head_count + 1, "size": new_size})
 
     # -- environment ---------------------------------------------------
     def _network_info(self) -> dict:
@@ -344,6 +419,9 @@ class Enforcer:
             if not self._rate_ok(data):
                 raise EnforcerError("action rate limit reached")
             data["recent"].append(self._clock())
+            # Persist the rate-limit window immediately so a concurrent apply
+            # (and a crash before the subprocess runs) still counts the attempt.
+            self._save(data)
             action = Action(
                 action_id=secrets.token_hex(8),
                 verb=verb,
@@ -354,19 +432,27 @@ class Enforcer:
                 expires_at=_iso(self._clock() + ttl) if ttl else None,
                 state="failed",
             )
-            steps: list[Step] = []
-            if verb in {"block", "unblock"}:
-                steps.extend(self._nft_action(verb, kind, normalized, ttl))
-            elif verb == "deauth":
-                steps.extend(self._deauth_action(normalized))
-            action.steps = [asdict(step) for step in steps]
-            if verb == "block":
-                action.undo = {"verb": "unblock", "target": normalized}
-            ok_steps = [step for step in steps if step.ok]
-            action.state = (
-                "applied" if steps and len(ok_steps) == len(steps)
-                else "partial" if ok_steps else "failed"
-            )
+
+        # Run the backend subprocesses outside the lock: a slow or hung nft /
+        # hostapd_cli (up to the 20s subprocess timeout) must not serialize
+        # every other enforcement action behind it.
+        steps: list[Step] = []
+        if verb in {"block", "unblock"}:
+            steps.extend(self._nft_action(verb, kind, normalized, ttl))
+        elif verb == "deauth":
+            steps.extend(self._deauth_action(normalized))
+        action.steps = [asdict(step) for step in steps]
+        if verb == "block":
+            action.undo = {"verb": "unblock", "target": normalized}
+        ok_steps = [step for step in steps if step.ok]
+        action.state = (
+            "applied" if steps and len(ok_steps) == len(steps)
+            else "partial" if ok_steps else "failed"
+        )
+
+        with self._lock:
+            # Re-load so a concurrent action recorded in between is not lost.
+            data = self._load()
             data["actions"][action.action_id] = asdict(action)
             if len(data["actions"]) > MAX_ACTIONS:
                 for old in sorted(
@@ -560,53 +646,61 @@ def serve(config: Config) -> None:
             os.chown(path, 0, control_gid)
         except (PermissionError, OSError):
             pass
-    server.listen(8)
+    server.listen(128)
     server.settimeout(1.0)
     stop = threading.Event()
+    # Bound concurrent client threads so a misbehaving control-plane client
+    # cannot grow the root enforcer's thread count without limit.
+    slots = threading.BoundedSemaphore(32)
 
     def client(conn) -> None:
         try:
-            conn.settimeout(10)
-            peer = conn.getsockopt(
-                socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")
-            )
-            peer_pid, peer_uid, peer_gid = struct.unpack("3i", peer)
-        except (OSError, struct.error):
-            peer_pid, peer_uid, peer_gid = -1, -1, -1
-        try:
-            raw = b""
-            while b"\n" not in raw and len(raw) < 65536:
-                chunk = conn.recv(4096)
-                if not chunk:
-                    break
-                raw += chunk
-            request = json.loads(raw.split(b"\n", 1)[0] or b"{}")
-            if not _peer_authorized(peer_uid, peer_gid, wyrm_uid, control_gid):
-                LOG.warning(
-                    "enforcer: refusing unauthorized peer pid=%s uid=%s gid=%s",
-                    peer_pid,
-                    peer_uid,
-                    peer_gid,
+            try:
+                conn.settimeout(10)
+                peer = conn.getsockopt(
+                    socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")
                 )
-                response = {"ok": False, "error": "peer not authorized for enforcement"}
-            elif not isinstance(request, dict):
-                response = {"ok": False, "error": "request must be an object"}
-            else:
-                response = handle(enforcer, request)
-        except (OSError, ValueError) as exc:
-            response = {"ok": False, "error": str(exc)[:200]}
-        try:
-            conn.sendall((json.dumps(response, sort_keys=True) + "\n").encode())
-        except OSError:
-            pass
+                peer_pid, peer_uid, peer_gid = struct.unpack("3i", peer)
+            except (OSError, struct.error):
+                peer_pid, peer_uid, peer_gid = -1, -1, -1
+            try:
+                raw = b""
+                while b"\n" not in raw and len(raw) < 65536:
+                    chunk = conn.recv(4096)
+                    if not chunk:
+                        break
+                    raw += chunk
+                request = json.loads(raw.split(b"\n", 1)[0] or b"{}")
+                if not _peer_authorized(peer_uid, peer_gid, wyrm_uid, control_gid):
+                    LOG.warning(
+                        "enforcer: refusing unauthorized peer pid=%s uid=%s gid=%s",
+                        peer_pid,
+                        peer_uid,
+                        peer_gid,
+                    )
+                    response = {"ok": False, "error": "peer not authorized for enforcement"}
+                elif not isinstance(request, dict):
+                    response = {"ok": False, "error": "request must be an object"}
+                else:
+                    response = handle(enforcer, request)
+            except (OSError, ValueError) as exc:
+                response = {"ok": False, "error": str(exc)[:200]}
+            try:
+                conn.sendall((json.dumps(response, sort_keys=True) + "\n").encode())
+            except OSError:
+                pass
         finally:
             conn.close()
+            slots.release()
 
     try:
         while not stop.is_set():
             try:
                 conn, _ = server.accept()
             except socket.timeout:
+                continue
+            if not slots.acquire(blocking=False):
+                conn.close()
                 continue
             threading.Thread(target=client, args=(conn,), daemon=True).start()
     finally:

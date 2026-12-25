@@ -26,6 +26,11 @@ _BUCKETS = {
     "DISASSOC": (20.0 / 60.0, 5),
 }
 _DEFAULT_BUCKET = (30.0 / 60.0, 10)
+# Global per-type ceiling is a large multiple of the per-entity burst: it
+# bounds the TOTAL volume a MAC-rotating attacker can push for one alert type
+# without starving a single real target (which the per-entity bucket below
+# still isolates from decoy BSSIDs).
+_GLOBAL_BURST_MULTIPLE = 64
 
 
 class TypeThrottle:
@@ -41,6 +46,11 @@ class TypeThrottle:
         self._clock = clock
         self._tokens: dict[tuple[str, str], float] = {}
         self._last: dict[tuple[str, str], float] = {}
+        # Global per-type buckets, independent of the (attacker-spoofable)
+        # entity key, so a MAC-rotating attacker cannot get a fresh per-entity
+        # burst for every spoofed address.
+        self._type_tokens: dict[str, float] = {}
+        self._type_last: dict[str, float] = {}
         self._allow = {
             str(mac).strip().lower() for mac in (allow_bssids or ()) if mac
         }
@@ -62,13 +72,32 @@ class TypeThrottle:
         return "*"
 
     def allow(self, alert: Alert) -> bool:
-        entity = self._entity(alert)
-        if entity in self._allow:
-            return True
         rate, burst = self._bucket(alert.type)
-        key = (alert.type, entity)
         now = self._clock()
         with self._lock:
+            # Global per-type ceiling, independent of the (spoofable) entity
+            # key, bounds the total volume a MAC-rotating attacker can push for
+            # one alert type. It also applies to allowlisted BSSIDs, so a
+            # spoofed owned MAC cannot bypass the bound entirely. The ceiling
+            # is a large multiple of the per-entity burst, so the per-entity
+            # buckets below still isolate a real target from decoys.
+            g_burst = max(1, burst * _GLOBAL_BURST_MULTIPLE)
+            g_rate = rate * _GLOBAL_BURST_MULTIPLE
+            type_tokens = self._type_tokens.get(alert.type, g_burst)
+            type_last = self._type_last.get(alert.type, now)
+            type_tokens = min(g_burst, type_tokens + (now - type_last) * g_rate)
+            self._type_last[alert.type] = now
+            if type_tokens < 1.0:
+                self._type_tokens[alert.type] = type_tokens
+                self.dropped += 1
+                self.dropped_by_entity[self._entity(alert)] += 1
+                return False
+            self._type_tokens[alert.type] = type_tokens - 1.0
+
+            entity = self._entity(alert)
+            if entity in self._allow:
+                return True
+            key = (alert.type, entity)
             tokens = self._tokens.get(key, burst)
             last = self._last.get(key, now)
             tokens = min(burst, tokens + (now - last) * rate)

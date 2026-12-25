@@ -197,3 +197,20 @@ def test_existing_nft_table_is_not_recreated(tmp_path, monkeypatch):
     assert entry["result"] == "applied"
     assert len(calls) == 1
     assert "add table" not in calls[0]
+
+
+def test_respond_refuses_gateway_mac(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        respond, "_management_macs", lambda: {"02:00:00:00:00:01"}
+    )
+    cfg = _config(tmp_path)
+    decision = respond.decide(_alert(), cfg)
+    assert decision.allowed is False
+    assert "gateway" in decision.reason
+
+
+def test_unblock_and_flush_scripts():
+    unblock = respond.unblock_script("02:00:00:00:00:01")
+    assert "delete element" in unblock
+    assert "02:00:00:00:00:01" in unblock
+    assert "flush set" in respond.flush_script()

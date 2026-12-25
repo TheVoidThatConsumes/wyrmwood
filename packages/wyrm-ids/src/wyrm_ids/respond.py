@@ -14,6 +14,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import subprocess
 import time
 from dataclasses import dataclass
@@ -54,14 +55,48 @@ def _is_mac(value: str) -> bool:
     return bool(re.fullmatch(_MAC, value))
 
 
-def _is_ipv4(value: str) -> bool:
-    parts = value.split(".")
-    if len(parts) != 4:
-        return False
+# Gateway/management MACs an active response must never block, resolved with a
+# short TTL so the guard does not re-run `ip` on every alert.
+_gateway_cache: tuple[float, set[str]] = (0.0, set())
+_GATEWAY_TTL = 60.0
+
+
+def _resolve_gateway_macs() -> set[str]:
+    macs: set[str] = set()
     try:
-        return all(0 <= int(part) <= 255 for part in parts)
-    except ValueError:
-        return False
+        proc = subprocess.run(
+            ["ip", "route", "show", "default"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        match = re.search(r"via ([0-9a-fA-F:.]+)", proc.stdout)
+        if not match:
+            return macs
+        gateway = match.group(1)
+        neigh = subprocess.run(
+            ["ip", "neigh", "show", gateway],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        ).stdout
+        mac = re.search(r"([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}", neigh)
+        if mac:
+            macs.add(mac.group(0).lower())
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return macs
+
+
+def _management_macs(now: float | None = None) -> set[str]:
+    global _gateway_cache
+    when = time.time() if now is None else now
+    cached_at, cached = _gateway_cache
+    if when - cached_at < _GATEWAY_TTL:
+        return cached
+    macs = _resolve_gateway_macs()
+    _gateway_cache = (when, macs)
+    return macs
 
 
 def _state_path(config: Config) -> Path:
@@ -201,6 +236,11 @@ def decide(
     target = str(target).lower()
     if not _is_mac(target):
         return Decision(False, "target is not a MAC address")
+    if target in _management_macs():
+        # An injected deauth flood with a spoofed src_mac must not be able to
+        # block the upstream gateway MAC (or any management MAC) and drop the
+        # whole LAN's traffic on a gateway/bridge/VPN concentrator.
+        return Decision(False, "refusing to block a gateway or management MAC")
     allow = {item.lower() for item in cfg.allowlist}
     if target in allow:
         return Decision(False, f"target {target} is allowlisted")
@@ -316,3 +356,29 @@ def respond(
         _save_state(config, current)
     audit(config, entry)
     return entry
+
+
+def unblock_script(target: str) -> str:
+    if not _is_mac(target):
+        raise ResponseError("only MAC targets are supported")
+    return f"delete element inet {TABLE} blocklist_mac {{ {target.lower()} }}\n"
+
+
+def flush_script() -> str:
+    return f"flush set inet {TABLE} blocklist_mac\n"
+
+
+def unblock(target: str) -> dict:
+    """Remove a single active-response block (idempotent)."""
+    if not _nft_table_exists():
+        return {"status": "absent", "target": target}
+    _nft(unblock_script(target))
+    return {"status": "unblocked", "target": target}
+
+
+def flush_blocklist() -> dict:
+    """Remove every active-response block (idempotent)."""
+    if not _nft_table_exists():
+        return {"status": "absent"}
+    _nft(flush_script())
+    return {"status": "flushed"}

@@ -311,6 +311,10 @@ class StrongSwanConfig:
     connection: str = "wyrm"
     config_dir: str = "/etc/swanctl/conf.d"
     remote_gateway: str | None = None
+    # charon file log the watch command tails for IKE/CHILD_SA events.
+    # Debian/Kali default; syslog-only setups may leave this empty (the
+    # watcher then emits nothing rather than erroring).
+    log_file: str = "/var/log/charon.log"
     local_ts: list[str] = field(default_factory=list)
     remote_ts: list[str] = field(default_factory=list)
     certificate_file: str | None = None
@@ -434,6 +438,9 @@ class ControlConfig:
     bind: str = "127.0.0.1"
     port: int = 6666
     token: str | None = None
+    # Alternative to inline token: a path readable by the wyrm-control group
+    # only, so the packet-parsing wyrm children (group wyrm) cannot read it.
+    token_file: str | None = None
     # Required for a non-loopback bind: the API carries a bearer token and
     # one-time profile artifacts (PSK / private key).
     tls_cert: str | None = None
@@ -1510,6 +1517,13 @@ class Config:
                 or (isinstance(value, str) and bool(value) and ".." not in Path(value).parts),
                 f"{label} must be a path without '..'",
             )
+        # The TLS private key is a secret. When it already exists, enforce the
+        # same symlink / regular-file / mode / owner invariants as every other
+        # secret file, so a key that is a symlink or group/world-readable is
+        # rejected instead of silently accepted. (A not-yet-generated key keeps
+        # the path-only check above; the cert is public and needs no more.)
+        if isinstance(control.tls_key, str) and control.tls_key and os.path.lexists(control.tls_key):
+            _check_secret_file(errors, "control.tls_key", control.tls_key)
         if address is not None and not address.is_loopback:
             check(
                 bool(control.tls_cert) and bool(control.tls_key),
@@ -1524,10 +1538,22 @@ class Config:
             or (isinstance(control.token, str) and len(control.token) >= 16),
             "control.token must be at least 16 characters",
         )
+        check(
+            control.token_file is None
+            or (
+                isinstance(control.token_file, str)
+                and bool(control.token_file)
+                and ".." not in Path(control.token_file).parts
+            ),
+            "control.token_file must be a path without '..'",
+        )
         if control.enabled:
+            has_inline = isinstance(control.token, str) and len(control.token) >= 16
+            has_file = isinstance(control.token_file, str) and bool(control.token_file)
             check(
-                isinstance(control.token, str) and len(control.token) >= 16,
-                "control.token is required when control.enabled=true",
+                has_inline or has_file,
+                "control.token (>=16 chars) or control.token_file is required "
+                "when control.enabled=true",
             )
 
         fleet = self.fleet
@@ -1696,7 +1722,13 @@ class Config:
             # unreadable config must never fall back to defaults.
             raise PermissionError(f"cannot read config: {p}") from None
         with p.open("r", encoding="utf-8") as fh:
-            data = json.load(fh)
+            try:
+                data = json.load(fh)
+            except ValueError as exc:
+                raise ValueError(
+                    f"cannot parse config {p}: {exc}\n"
+                    "Run: sudo wyrm init --interface wlan1 --channel 6"
+                ) from exc
         if not isinstance(data, dict):
             raise ValueError(f"config must be a JSON object: {p}")
         config = cls.from_dict(data)

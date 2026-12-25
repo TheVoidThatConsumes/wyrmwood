@@ -1146,3 +1146,20 @@ def test_live_snapshot_keeps_bounded_connected_peers(tmp_path):
     snapshot = read_vpn_live_state(cfg)
     assert snapshot["connected_peers"] == ["tablet", "laptop", "7"]
     assert snapshot["connected_peer_count"] == 2
+
+
+def test_queue_vpn_event_labels_active_provider(tmp_path, monkeypatch):
+    from wyrm_vpn import cli as cli_module
+
+    cfg = make_config(tmp_path)
+    cfg.vpn.provider = "strongswan"
+    cfg.outputs.oculi_url = "http://127.0.0.1:6666"
+    captured = []
+    monkeypatch.setattr(
+        cli_module,
+        "publish",
+        lambda events, config: captured.extend(events) or len(events),
+    )
+    result = cli_module._queue_vpn_event(cfg, "key_added", peer="phone")
+    assert result["status"] == "queued"
+    assert captured[0]["data"]["vpn"]["provider"] == "strongswan"

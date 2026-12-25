@@ -101,14 +101,19 @@ def test_config_show_redacts_secrets(tmp_path, capsys):
     cfg = Config()
     cfg.outputs.oculi_token = "secret-token-123"
     cfg.save(path)
-    assert main(["--config", str(path), "config", "show"]) == 0
+    assert main(["--config", str(path), "config", "show", "--json"]) == 0
     data = json.loads(capsys.readouterr().out)
     assert data["outputs"]["oculi_token"] == "***"
     assert (
-        main(["--config", str(path), "config", "show", "--show-secrets"]) == 0
+        main(["--config", str(path), "config", "show", "--show-secrets", "--json"]) == 0
     )
     data = json.loads(capsys.readouterr().out)
     assert data["outputs"]["oculi_token"] == "secret-token-123"
+    # The human-readable default must also redact.
+    assert main(["--config", str(path), "config", "show"]) == 0
+    out = capsys.readouterr().out
+    assert "secret-token-123" not in out
+    assert "outputs.oculi_token = ***" in out
 
 
 def test_config_oculi_token_stdin(tmp_path, monkeypatch, capsys):

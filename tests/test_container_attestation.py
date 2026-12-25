@@ -59,7 +59,8 @@ def test_document_binds_image_source_and_sboms(tmp_path):
     assert document["source"]["dockerfile_sha256"] == ca.sha256_file(dockerfile)
     assert document["sbom"]["spdx"]["sha256"] == ca.sha256_file(spdx)
     assert document["sbom"]["cyclonedx"]["sha256"] == ca.sha256_file(cdx)
-    assert document["base_image"] == "python:3.12-slim"
+    assert document["base_image"].startswith("python:3.12-slim")
+    assert "@sha256:" in document["base_image"]
     assert document["signing"]["status"] == "unsigned"
     payload = ca.canonical_bytes(document)
     assert payload.endswith(b"\n")

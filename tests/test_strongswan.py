@@ -392,9 +392,12 @@ def test_cli_strongswan_status_and_fail_closed(tmp_path, capsys):
     assert "public-key" in capsys.readouterr().err
     assert main(["--config", str(path), "vpn", "apply"]) == 2
     assert "root" in capsys.readouterr().err
-    assert main(["--config", str(path), "vpn", "watch"]) == 0
-    out = capsys.readouterr().out
-    assert "disabled" in out and "strongSwan" in out
+    assert main(["--config", str(path), "vpn", "watch", "--once", "--json"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    # strongSwan now tails the charon log; the default path is absent in the
+    # test env, so a single poll yields no events and exits cleanly.
+    assert result["status"] == "ok"
+    assert result["events"] == 0
 
 
 def test_health_includes_provider_and_state(monkeypatch, tmp_path):

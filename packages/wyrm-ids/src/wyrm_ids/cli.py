@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import secrets
 import socket
 import subprocess
 import threading
@@ -149,6 +150,17 @@ def register(sub) -> None:
         action="store_true",
         help="verify the response audit hash chain and exit",
     )
+    p.add_argument(
+        "--unblock",
+        default=None,
+        metavar="MAC",
+        help="remove a single active-response block for this MAC",
+    )
+    p.add_argument(
+        "--flush",
+        action="store_true",
+        help="remove every active-response block and exit",
+    )
     p.add_argument("--json", action="store_true")
 
     p = sub.add_parser(
@@ -167,6 +179,23 @@ def register(sub) -> None:
     p.add_argument("--since", default=None, help="audit recent alerts, e.g. 24h")
     p.add_argument("--limit", type=int, default=None)
     p.add_argument("--json", action="store_true")
+
+    p = sub.add_parser("enforcer", help="inspect the root enforcement helper")
+    _add_config(p)
+    esub = p.add_subparsers(dest="action", required=False)
+    p.set_defaults(action="verify", json=False)
+    everify = esub.add_parser(
+        "verify", help="verify the HMAC-chained enforcer audit log"
+    )
+    _add_config(everify)
+    everify.add_argument(
+        "--key",
+        default=None,
+        metavar="PATH",
+        help="explicit audit key (default: the TPM-unsealed runtime key, else "
+        "/etc/wyrm/enforcer-audit.key)",
+    )
+    everify.add_argument("--json", action="store_true")
 
     p = sub.add_parser("alerts", help="query the alert log")
     _add_config(p)
@@ -713,7 +742,7 @@ def cmd_audit(args) -> int:
 
 
 def cmd_respond(args) -> int:
-    from .respond import respond, verify_audit_chain
+    from .respond import flush_blocklist, respond, unblock, verify_audit_chain
 
     config = _load(args)
     state_dir = Path(config.state_dir)
@@ -729,6 +758,20 @@ def cmd_respond(args) -> int:
             file=sys.stderr,
         )
         return 2
+    if args.flush:
+        result = flush_blocklist()
+        if args.json:
+            print(json.dumps(result, sort_keys=True))
+        else:
+            print(f"blocklist: {result['status']}")
+        return 0
+    if args.unblock:
+        result = unblock(args.unblock)
+        if args.json:
+            print(json.dumps(result, sort_keys=True))
+        else:
+            print(f"{result['target']}: {result['status']}")
+        return 0
     if args.verify_audit:
         result = verify_audit_chain(
             Path(config.state_dir) / "response-audit.jsonl"
@@ -784,6 +827,49 @@ def cmd_respond(args) -> int:
     return 1 if any(entry["result"] == "error" for entry in entries) else 0
 
 
+def cmd_enforcer(args) -> int:
+    from .enforcer import (
+        AUDIT_KEY_PATH,
+        RUNTIME_AUDIT_KEY_PATH,
+        verify_audit_chain,
+    )
+
+    config = _load(args)
+    audit_path = Path(config.state_dir) / "enforcer-audit.jsonl"
+
+    def _readable(path: Path) -> bool:
+        # Path.is_file() raises on an untraversable parent in Python 3.12, so
+        # treat any OSError as "not readable".
+        try:
+            return path.is_file()
+        except OSError:
+            return False
+
+    if args.key is not None:
+        key_path = Path(args.key)
+    elif _readable(RUNTIME_AUDIT_KEY_PATH):
+        key_path = RUNTIME_AUDIT_KEY_PATH
+    else:
+        key_path = AUDIT_KEY_PATH
+
+    try:
+        result = verify_audit_chain(audit_path, key_path)
+    except OSError as exc:
+        result = {"ok": False, "error": str(exc), "checked": 0}
+
+    if args.json:
+        print(json.dumps(result, indent=2, sort_keys=True))
+    elif result["ok"]:
+        print(f"enforcer audit chain OK: {result['checked']} row(s)")
+    else:
+        print(
+            f"enforcer audit chain BROKEN at row {result.get('broken_at')}: "
+            f"{result.get('error')}",
+            file=sys.stderr,
+        )
+    return 0 if result["ok"] else 1
+
+
 def cmd_alerts(args) -> int:
     if args.limit is not None and args.limit < 1:
         print("wyrm: --limit must be >= 1", file=sys.stderr)
@@ -808,10 +894,14 @@ def cmd_alerts(args) -> int:
 def cmd_report(args) -> int:
     config = _load(args)
     rows = load_alerts(config.alert_file, since=args.since, source=args.source)
+    # A per-report random salt makes --redact-macs non-invertible: the same
+    # MAC maps to the same pseudonym within one report, but without the salt
+    # (which is discarded) the digest cannot be reversed or confirmed.
+    salt = secrets.token_hex(16) if args.redact_macs else ""
     if args.format == "csv":
-        text = build_csv(rows, redact=args.redact_macs)
+        text = build_csv(rows, redact=args.redact_macs, salt=salt)
     else:
-        text = build_markdown(rows, redact=args.redact_macs)
+        text = build_markdown(rows, redact=args.redact_macs, salt=salt)
     if args.output:
         Path(args.output).write_text(text, encoding="utf-8")
         print(f"wyrm: wrote {args.output}")
@@ -837,7 +927,7 @@ def cmd_status(args) -> int:
         print(f"wyrm {__version__} — base mode on {cap.os_name}")
         print(f"adapter: {cap.adapter or '-'}  tier: {cap.tier}")
         print(f"monitor: {'yes' if cap.monitor_mode else 'no'}  scan: {'yes' if cap.scan_mode else 'no'}")
-        print("next: wyrm capabilities  /  wyrm scan --once --json")
+        print("next: wyrm capabilities  /  wyrm scan --json")
         return 0
     config = _load(args)
     data = status(config)
@@ -926,7 +1016,11 @@ def cmd_health(args) -> int:
     config = _load(args)
     if args.action == "status":
         result = collect_health(config)
-        print(json.dumps(result, indent=2, sort_keys=True, default=str))
+        if getattr(args, "json", False):
+            print(json.dumps(result, indent=2, sort_keys=True, default=str))
+        else:
+            for path, value in _flatten(result):
+                print(f"{path} = {value}")
         return 0
     if args.action == "emit":
         result = emit_health(config)
@@ -1088,19 +1182,32 @@ def _redacted_config(data: dict, show_secrets: bool = False) -> dict:
     return out
 
 
+def _flatten(data: dict, prefix: str = "") -> list[tuple[str, object]]:
+    """Flatten a nested dict into dotted ``path = value`` pairs."""
+    items: list[tuple[str, object]] = []
+    for key, value in data.items():
+        path = f"{prefix}.{key}" if prefix else str(key)
+        if isinstance(value, dict):
+            items.extend(_flatten(value, path))
+        elif isinstance(value, list):
+            items.append((path, json.dumps(value)))
+        else:
+            items.append((path, value))
+    return items
+
+
 def cmd_config(args) -> int:
     config = _load(args)
     data = config.to_dict()
     needs_json = None
 
     if args.action == "show":
-        print(
-            json.dumps(
-                _redacted_config(data, getattr(args, "show_secrets", False)),
-                indent=2,
-                sort_keys=True,
-            )
-        )
+        redacted = _redacted_config(data, getattr(args, "show_secrets", False))
+        if getattr(args, "json", False):
+            print(json.dumps(redacted, indent=2, sort_keys=True))
+        else:
+            for path, value in _flatten(redacted):
+                print(f"{path} = {value}")
         return 0
 
     if args.action == "set":
@@ -1680,6 +1787,8 @@ def dispatch(args) -> int:
         return cmd_audit(args)
     if args.command == "respond":
         return cmd_respond(args)
+    if args.command == "enforcer":
+        return cmd_enforcer(args)
     if args.command == "alerts":
         return cmd_alerts(args)
     if args.command == "report":

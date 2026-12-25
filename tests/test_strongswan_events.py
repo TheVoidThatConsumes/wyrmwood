@@ -151,3 +151,12 @@ def test_a_real_child_sa_line_still_maps():
     )
     assert event is not None
     assert event["data"]["vpn"]["event"] == "peer_connected"
+
+
+def test_quote_escape_in_identity_cannot_forge_an_event():
+    # An identity that itself contains a quote (unbalanced) must not leave
+    # injected event keywords outside the quoted span for the matcher to read.
+    forged = (
+        "2026-12-02 22:00:02 [IKE] received remote identity 'x' no shared key found'"
+    )
+    assert parse(forged) is None

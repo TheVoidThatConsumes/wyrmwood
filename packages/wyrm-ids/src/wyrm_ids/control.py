@@ -26,9 +26,10 @@ from .health import collect_health
 try:  # wyrm-vpn is an optional add-on
     from wyrm_vpn import ike_peers
     from wyrm_vpn.profiles import ProfileError, ProfileStore, build_configured_profile
-    from wyrm_vpn.vpn import read_vpn_live_state
+    from wyrm_vpn.vpn import WireGuardProvider, read_vpn_live_state
 except ImportError:  # pragma: no cover - exercised by the package matrix
     ike_peers = None  # type: ignore[assignment]
+    WireGuardProvider = None  # type: ignore[assignment]
 
     class ProfileError(Exception):
         """Profile operations are unavailable without wyrm-vpn."""
@@ -40,6 +41,9 @@ except ImportError:  # pragma: no cover - exercised by the package matrix
             self.path = path
 
         def list(self):
+            raise ProfileError("wyrm-vpn is not installed")
+
+        def get(self, profile_id):
             raise ProfileError("wyrm-vpn is not installed")
 
         def issue(self, *args, **kwargs):
@@ -114,6 +118,9 @@ class _ControlHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
     max_connections = 32
+    # Larger accept backlog so a brief burst is queued rather than dropped
+    # before the connection semaphore above can admit it.
+    request_queue_size = 128
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -174,21 +181,25 @@ class _ControlHandler(BaseHTTPRequestHandler):
 
     def _authorized(self) -> bool:
         peer = self.client_address[0]
+        header = self.headers.get("Authorization", "")
+        # Validate the token before consulting the failure counter: a client
+        # that presents the correct bearer token is never locked out by a
+        # shared per-IP failure bucket (every loopback client shares the
+        # 127.0.0.1 peer address, so keying the lockout on it would let one
+        # unauthenticated local process deny service to the operator).
+        if header.startswith("Bearer ") and hmac.compare_digest(
+            header[7:], self.server.token  # type: ignore[attr-defined]
+        ):
+            return True
         if self.server.auth_blocked(peer):  # type: ignore[attr-defined]
             self._json(429, {"error": "too many authentication failures"})
             return False
-        header = self.headers.get("Authorization", "")
+        self.server.auth_failed(peer)  # type: ignore[attr-defined]
         if not header.startswith("Bearer "):
-            self.server.auth_failed(peer)  # type: ignore[attr-defined]
             self._json(401, {"error": "missing bearer token"})
-            return False
-        if not hmac.compare_digest(
-            header[7:], self.server.token  # type: ignore[attr-defined]
-        ):
-            self.server.auth_failed(peer)  # type: ignore[attr-defined]
+        else:
             self._json(401, {"error": "invalid bearer token"})
-            return False
-        return True
+        return False
 
     def _json(self, status: int, payload: dict) -> None:
         body = json.dumps(payload, sort_keys=True).encode("utf-8")
@@ -244,10 +255,9 @@ class _ControlHandler(BaseHTTPRequestHandler):
         return payload
 
     def _profile_entry(self, profile_id: str) -> dict | None:
-        return next(
-            (item for item in self.store.list() if item.get("id") == profile_id),
-            None,
-        )
+        # Look up one profile directly instead of materializing + scanning the
+        # whole store on every artifact/rotate/delete request.
+        return self.store.get(profile_id)
 
     def _action_call(self, request: dict) -> None:
         request["actor"] = "oculi-control"
@@ -465,10 +475,19 @@ class _ControlHandler(BaseHTTPRequestHandler):
                     return
                 name = str(entry.get("name") or "")
                 if name:
-                    try:
-                        ike_peers.remove(self.config, name)
-                    except OSError:
-                        pass
+                    if str(entry.get("kind")) == "wireguard":
+                        # Revoke the underlying WireGuard peer too: removing the
+                        # artifact alone leaves the client connected.
+                        if WireGuardProvider is not None:
+                            try:
+                                WireGuardProvider(self.config).revoke_peer(name)
+                            except Exception:
+                                LOG.exception("wireguard peer revocation failed for %s", name)
+                    else:
+                        try:
+                            ike_peers.remove(self.config, name)
+                        except OSError:
+                            pass
                 self._json(200, {"id": profile_id, "revoked": True})
                 return
         self._json(404, {"error": "not found"})
@@ -508,6 +527,18 @@ class ControlServer:
 
     def start(self) -> str:
         token = self.config.control.token
+        if self.config.control.token_file:
+            # The token may live in a wyrm-control-group-readable file instead
+            # of inline config.json, so the packet-parsing wyrm children cannot
+            # read it (config.json is group-wyrm readable).
+            try:
+                token = Path(self.config.control.token_file).read_text(
+                    encoding="utf-8"
+                ).strip()
+            except OSError as exc:
+                raise RuntimeError(
+                    f"cannot read control.token_file: {exc}"
+                ) from exc
         if not token:
             raise RuntimeError("control.token is required")
         httpd = _ControlHTTPServer(

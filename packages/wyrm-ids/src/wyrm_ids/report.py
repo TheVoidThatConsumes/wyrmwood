@@ -3,7 +3,6 @@ from __future__ import annotations
 import csv
 import io
 from collections import Counter, defaultdict
-from datetime import datetime
 from typing import Iterable
 
 from wyrm.alerts import SEVERITY_ORDER

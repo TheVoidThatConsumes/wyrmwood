@@ -233,3 +233,13 @@ def test_hit_limiter_is_bounded():
     for index in range(10):
         limiter.allow("token", f"192.0.2.{index}", now=1000 + index)
     assert len(limiter._hits) <= 3
+
+
+def test_hit_limiter_global_per_token_cap():
+    limiter = canary.HitLimiter(2)
+    assert limiter.allow("tok", "192.0.2.1", now=1000.0) is True
+    assert limiter.allow("tok", "192.0.2.2", now=1000.0) is True
+    # A third distinct source hits the global per-token cap even though its own
+    # per-(token, peer) bucket is empty (spoofed UDP sources must not bypass).
+    assert limiter.allow("tok", "192.0.2.3", now=1000.0) is False
+    assert limiter.allow("other", "192.0.2.1", now=1000.0) is True

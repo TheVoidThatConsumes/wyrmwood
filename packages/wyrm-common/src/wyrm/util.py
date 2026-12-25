@@ -43,10 +43,6 @@ def has_cap_net_admin() -> bool:
     return has_cap(12)
 
 
-def has_cap_net_raw() -> bool:
-    return has_cap(13)
-
-
 def run(
     cmd: list[str],
     *,
@@ -113,55 +109,11 @@ def mac_norm(mac: str | None) -> str | None:
     return str(mac).strip().lower()
 
 
-def freq_to_channel(freq: int | float | None) -> int | None:
-    if not freq:
-        return None
-    f = int(freq)
-    if f == 2484:
-        return 14
-    if 2412 <= f <= 2472:
-        return (f - 2407) // 5
-    if 5000 <= f <= 5900:
-        return (f - 5000) // 5
-    if 5955 <= f <= 7115:
-        return (f - 5950) // 5
-    return None
-
-
 def redact_mac(mac: str | None, salt: str = "") -> str | None:
     if not mac:
         return None
     digest = hashlib.sha256((salt + str(mac)).encode("utf-8")).hexdigest()[:12]
     return f"mac-{digest}"
-
-
-def ensure_dir(path: str | os.PathLike[str], mode: int = 0o750) -> Path:
-    p = Path(path)
-    p.mkdir(parents=True, exist_ok=True)
-    try:
-        os.chmod(p, mode)
-    except PermissionError:
-        pass
-    return p
-
-
-def read_jsonl(path: str | os.PathLike[str]) -> list[dict]:
-    p = Path(path)
-    if not p.exists():
-        return []
-    rows: list[dict] = []
-    with p.open("r", encoding="utf-8", errors="replace") as fh:
-        for line in fh:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                obj = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(obj, dict):
-                rows.append(obj)
-    return rows
 
 
 def safe_text(value: object, limit: int = 512) -> str:

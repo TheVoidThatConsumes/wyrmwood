@@ -6,7 +6,6 @@ import stat
 from wyrm.config import Config
 from wyrm_ids.devices import DeviceStore, device_store_path, prune_device_store
 
-
 def test_device_store_merge_and_reload(tmp_path):
     path = tmp_path / "state" / "devices.json"
     store = DeviceStore(path)
@@ -61,6 +60,43 @@ def test_prune_device_store_never_creates(tmp_path):
     result = prune_device_store(cfg, max_age_days=30, max_devices=1000)
     assert result["removed"] == 0
     assert not device_store_path(cfg).exists()
+
+
+def test_device_store_merge_caps_device_count(tmp_path, monkeypatch):
+    import wyrm_ids.devices as devices
+
+    monkeypatch.setattr(devices, "MAX_DEVICES", 5)
+    path = tmp_path / "state" / "devices.json"
+    store = devices.DeviceStore(path)
+    observations = {
+        f"00:11:22:33:44:{index:02x}": {
+            "ssids": {"Net"},
+            "channels": {6},
+            "pmf": None,
+            "kind": "ap",
+        }
+        for index in range(10)
+    }
+    store.merge(observations, "2026-12-03T14:00:00Z")
+    assert len(store.devices) <= 5
+
+
+def test_eviction_prefers_randomized_macs(tmp_path, monkeypatch):
+    import wyrm_ids.devices as devices
+
+    monkeypatch.setattr(devices, "MAX_DEVICES", 2)
+    store = devices.DeviceStore(tmp_path / "devices.json")
+    # 00:... is a global (identified) MAC; 02:... / 0a:... are randomized.
+    store.merge(
+        {
+            "00:11:22:33:44:55": {"ssids": {"A"}, "channels": {1}, "pmf": None, "kind": "ap"},
+            "02:11:22:33:44:55": {"ssids": {"B"}, "channels": {1}, "pmf": None, "kind": "ap"},
+            "0a:aa:bb:cc:dd:ee": {"ssids": {"C"}, "channels": {1}, "pmf": None, "kind": "ap"},
+        },
+        "2026-12-03T14:00:00Z",
+    )
+    assert len(store.devices) == 2
+    assert "00:11:22:33:44:55" in store.devices
 
 
 def test_device_store_roundtrips_layer4_fields(tmp_path):

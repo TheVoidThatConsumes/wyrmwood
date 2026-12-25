@@ -246,7 +246,9 @@ def test_web_services_cover_http_and_https():
     assert "access_log /dev/stdout deception;" in https_conf
     assert "access_log /dev/stdout deception;" in main_conf
     assert "log_format deception" in main_conf
-    assert "$request_method $uri $server_protocol" in main_conf
+    assert "escape=json" in main_conf
+    assert "$request_method $request_uri $server_protocol" in main_conf
+    assert "$uri" not in main_conf
     assert "$http_user_agent" not in main_conf
     assert "error_log /dev/stderr" in main_conf
     assert (PACK / "nginx" / "html" / "index.html").is_file()

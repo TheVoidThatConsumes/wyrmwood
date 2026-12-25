@@ -308,3 +308,43 @@ def test_detector_state_spans_pcaps_in_one_watchdog_run(tmp_path):
     processed, alerts = process_once(cfg, force=True, detector=detector)
     assert processed == 2
     assert alerts >= 1
+
+
+def test_process_once_reuses_a_passed_throttle(tmp_path):
+    from wyrm.alerts import Alert
+    from wyrm_ids.throttle import TypeThrottle
+
+    cfg = radio_config(tmp_path, ["wlan1"])
+    cfg.detection.deauth_threshold = 3
+    cfg.detection.window_seconds = 10
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    make_pcap_at(spool / "wlan1-a.pcap", [1000, 1001, 1002])
+
+    def flood(bssid):
+        return Alert(
+            timestamp="2026-12-02T14:00:00Z",
+            type="DEAUTH_FLOOD",
+            severity="high",
+            src_mac="aa:aa:aa:aa:aa:aa",
+            dst_mac=None,
+            bssid=bssid,
+            ssid=None,
+            channel=6,
+            count=3,
+            window_seconds=10,
+            first_seen="2026-12-02T13:59:50Z",
+            last_seen="2026-12-02T14:00:00Z",
+        )
+
+    # Frozen clock and a DEAUTH_FLOOD burst already exhausted for the AP's
+    # BSSID: a fresh per-pcap throttle would re-admit the alert, but the passed
+    # (persistent) throttle must drop it.
+    throttle = TypeThrottle(clock=lambda: 1000.0)
+    assert throttle.allow(flood("bb:bb:bb:bb:bb:bb")) is True
+    assert throttle.allow(flood("bb:bb:bb:bb:bb:bb")) is True
+    assert throttle.allow(flood("bb:bb:bb:bb:bb:bb")) is False
+
+    processed, alerts = process_once(cfg, force=True, throttle=throttle)
+    assert processed == 1
+    assert alerts == 0

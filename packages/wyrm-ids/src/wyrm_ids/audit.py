@@ -13,7 +13,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
-from wyrm import __version__
 from .classification import label as attack_label
 
 TOOL_NAME = "wyrm"
