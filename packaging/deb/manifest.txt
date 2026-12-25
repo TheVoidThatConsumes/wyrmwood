@@ -2,6 +2,7 @@ README.md
 LICENSE
 pyproject.toml
 requirements.lock
+requirements-hashes.txt
 packaging/99-wyrm-capture.conf
 packaging/advisories.json
 packaging/compatibility.json

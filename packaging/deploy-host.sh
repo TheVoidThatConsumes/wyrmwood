@@ -301,29 +301,51 @@ PIP_INSTALL=(--no-cache-dir --upgrade --force-reinstall)
 if [ -f "$STAGE/requirements.lock" ]; then
   PIP_INSTALL+=(--constraint "$STAGE/requirements.lock")
 fi
+OFFLINE=0
 if [ -d "$STAGE/wheelhouse" ]; then
   # A deploy must work offline. The bundled wheelhouse supplies the build
   # backend (setuptools/wheel) as well as runtime wheels; never contact PyPI.
   PIP_INSTALL+=(--no-index --find-links "$STAGE/wheelhouse")
+  OFFLINE=1
 fi
 # Keep a full copy of the venv: a failed pip transaction is not atomic, and
 # an offline host may have no index to reinstall the previous versions from.
 BACKUP="$VENV.rollback.$$"
 cp -a "$VENV" "$BACKUP"
-if ! "$VENV/bin/pip" install "${PIP_INSTALL[@]}" \
-  "$STAGE/packages/wyrmtap" \
-  "$STAGE/packages/wyrm-common" \
-  "$STAGE/packages/wyrm-ids" \
-  "$STAGE/packages/wyrm-vpn" \
-  "$STAGE/packages/wyrm-pot" \
-  "$STAGE/packages/wyrm-canary" \
-  "$STAGE/packages/wyrm-uplink" \
-  "$STAGE"; then
+rollback() {
   echo "wyrm: install failed; restoring the previous environment" >&2
   rm -rf "$VENV"
   mv "$BACKUP" "$VENV"
   systemctl restart wyrmd.service >/dev/null 2>&1 || true
   exit 1
+}
+if [ "$OFFLINE" = 1 ]; then
+  "$VENV/bin/pip" install "${PIP_INSTALL[@]}" \
+    "$STAGE/packages/wyrmtap" \
+    "$STAGE/packages/wyrm-common" \
+    "$STAGE/packages/wyrm-ids" \
+    "$STAGE/packages/wyrm-vpn" \
+    "$STAGE/packages/wyrm-pot" \
+    "$STAGE/packages/wyrm-canary" \
+    "$STAGE/packages/wyrm-uplink" \
+    "$STAGE" || rollback
+else
+  # Online: pin third-party dependencies by artifact hash before installing
+  # the local packages with --no-deps (older releases without the hash lock
+  # fall back to the version-only constraint already in PIP_INSTALL).
+  if [ -f "$STAGE/requirements-hashes.txt" ]; then
+    "$VENV/bin/pip" install --no-cache-dir --require-hashes \
+      -r "$STAGE/requirements-hashes.txt" || rollback
+  fi
+  "$VENV/bin/pip" install "${PIP_INSTALL[@]}" --no-deps \
+    "$STAGE/packages/wyrmtap" \
+    "$STAGE/packages/wyrm-common" \
+    "$STAGE/packages/wyrm-ids" \
+    "$STAGE/packages/wyrm-vpn" \
+    "$STAGE/packages/wyrm-pot" \
+    "$STAGE/packages/wyrm-canary" \
+    "$STAGE/packages/wyrm-uplink" \
+    "$STAGE" || rollback
 fi
 rm -rf "$BACKUP"
 for project in "" packages/wyrmtap packages/wyrm-common packages/wyrm-ids \

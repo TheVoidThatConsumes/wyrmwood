@@ -270,23 +270,38 @@ fi
 if [ -z "$WHEELHOUSE" ]; then
   "$VENV/bin/pip" install --upgrade pip
 fi
-# requirements.lock is a version lock, not a hash lock: artifacts from the
-# Wyrmwood release are verified against the signed SHA256SUMS first, and PyPI
-# dependencies rely on HTTPS. uv.lock is for the dev workspace, not this pip
-# install into a system-Python venv.
-PIP_INSTALL=(--no-cache-dir --force-reinstall --constraint "$SCRIPT_DIR/requirements.lock")
+# requirements.lock is a version lock; requirements-hashes.txt is the hash
+# lock (generated from uv.lock) used to pin third-party dependencies by
+# artifact hash on the online path. A bundled wheelhouse is offline and
+# already covered by the signed release SHA256SUMS.
+PIP_INSTALL=(--no-cache-dir --force-reinstall)
 if [ -n "$WHEELHOUSE" ]; then
   PIP_INSTALL+=(--no-index --find-links "$WHEELHOUSE")
+  "$VENV/bin/pip" install "${PIP_INSTALL[@]}" \
+    "$SCRIPT_DIR/packages/wyrmtap" \
+    "$SCRIPT_DIR/packages/wyrm-common" \
+    "$SCRIPT_DIR/packages/wyrm-ids" \
+    "$SCRIPT_DIR/packages/wyrm-vpn" \
+    "$SCRIPT_DIR/packages/wyrm-pot" \
+    "$SCRIPT_DIR/packages/wyrm-canary" \
+    "$SCRIPT_DIR/packages/wyrm-uplink" \
+    "$SCRIPT_DIR"
+else
+  # Online: install third-party dependencies from the hash-pinned lock first,
+  # then the local packages with --no-deps (their declared ranges resolve to
+  # the already-installed pinned versions).
+  "$VENV/bin/pip" install --no-cache-dir --require-hashes \
+    -r "$SCRIPT_DIR/requirements-hashes.txt"
+  "$VENV/bin/pip" install "${PIP_INSTALL[@]}" --no-deps \
+    "$SCRIPT_DIR/packages/wyrmtap" \
+    "$SCRIPT_DIR/packages/wyrm-common" \
+    "$SCRIPT_DIR/packages/wyrm-ids" \
+    "$SCRIPT_DIR/packages/wyrm-vpn" \
+    "$SCRIPT_DIR/packages/wyrm-pot" \
+    "$SCRIPT_DIR/packages/wyrm-canary" \
+    "$SCRIPT_DIR/packages/wyrm-uplink" \
+    "$SCRIPT_DIR"
 fi
-"$VENV/bin/pip" install "${PIP_INSTALL[@]}" \
-  "$SCRIPT_DIR/packages/wyrmtap" \
-  "$SCRIPT_DIR/packages/wyrm-common" \
-  "$SCRIPT_DIR/packages/wyrm-ids" \
-  "$SCRIPT_DIR/packages/wyrm-vpn" \
-  "$SCRIPT_DIR/packages/wyrm-pot" \
-  "$SCRIPT_DIR/packages/wyrm-canary" \
-  "$SCRIPT_DIR/packages/wyrm-uplink" \
-  "$SCRIPT_DIR"
 
 echo "[4/7] writing config"
 if [ ! -f "$CONFIG" ]; then

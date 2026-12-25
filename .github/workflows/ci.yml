@@ -27,19 +27,13 @@ jobs:
       # provisions real CPython 3.11-3.14 on any glibc Linux.
       - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86  # v5
       - run: uv python install ${{ matrix.python-version }}
-      - run: uv venv --python ${{ matrix.python-version }}
-      - run: |
-          uv pip install \
-            -e packages/wyrmtap \
-            -e packages/wyrm-common \
-            -e packages/wyrm-ids \
-            -e packages/wyrm-vpn \
-            -e packages/wyrm-pot \
-            -e packages/wyrm-canary \
-            -e packages/wyrm-uplink \
-            -e ".[test]"
+      # --frozen installs the workspace from uv.lock (which carries per-artifact
+      # hashes), so CI exercises exactly the reviewed dependency set instead of
+      # re-resolving mutable ranges from PyPI.
+      - run: uv sync --frozen --python ${{ matrix.python-version }} --extra test
       - run: uv run python scripts/sigma-lint.py packaging/sigma
       - run: uv run python scripts/sigma-registry.py --check packaging/sigma
+      - run: uv run python scripts/check-requirements-hashes.py
       - run: uv run pytest -q
       - run: uv run python scripts/attack-suite.py --json /tmp/wyrm-attack-scorecard.json
       - run: uv run python tests/corpus/evaluate.py --split test --json /tmp/wyrm-tier1-scorecard.json --fail-on-failures
