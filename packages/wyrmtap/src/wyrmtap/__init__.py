@@ -3,7 +3,7 @@
 from ._parser import *  # noqa: F401,F403
 from ._parser import __all__ as __all__
 
-_FALLBACK_VERSION = "0.1.2"
+_FALLBACK_VERSION = "0.1.3"
 
 
 def _dist_version() -> str:

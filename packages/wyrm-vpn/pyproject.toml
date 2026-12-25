@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wyrm-vpn"
-version = "0.5.0"
+version = "0.6.0"
 description = "Same-LAN VPN Endpoint with per-Device Profiles and Live Verification."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -26,7 +26,7 @@ classifiers = [
 ]
 authors = [{ name = "Wyrm contributors" }]
 dependencies = [
-    "wyrm-common~=0.5.0",
+    "wyrm-common~=0.6.0",
     "cryptography>=50.0.0",
     "qrcode>=7.4",
 ]
