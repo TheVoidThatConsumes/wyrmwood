@@ -1462,8 +1462,7 @@ Enable the bundled pre-push checks with `bash scripts/install-hooks.sh`
 ## Security audit
 
 Releases are checked with SAST, dependency scanning, secret scanning,
-unit/integration tests, and live validation on the sensor host. Findings and
-their disposition are recorded in `docs/SECURITY-REVIEW.md`; not every
+unit/integration tests, and live validation on the sensor host. Not every
 architectural limitation is closed before a release, and the release notes
 must not claim otherwise.
 

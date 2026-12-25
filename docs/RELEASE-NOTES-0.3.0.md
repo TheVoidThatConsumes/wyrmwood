@@ -1,7 +1,7 @@
 # Wyrmwood 0.3.0 release notes (draft)
 
 Status: **0.3.0 for Linux same-LAN operation** with a validated 2.4 GHz
-adapter. The scope and evidence are in `docs/EVIDENCE-0.3.0.md`.
+adapter. The scope and evidence were recorded at release time.
 
 ## Highlights
 

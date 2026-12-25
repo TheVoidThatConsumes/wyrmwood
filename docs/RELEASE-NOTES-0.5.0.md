@@ -1,7 +1,7 @@
 # Wyrmwood 0.5.0 release notes
 
 Status: content summary for the 0.5.0 train, collected from the commit range
-`0.4.4..0.5.0`. Verification status lives in `docs/VERIFICATION.md`; the 0.3.0
+`0.4.4..0.5.0`. Verification status was recorded at release time; the 0.3.0
 evidence manifest is historical and is not a claim about this release.
 
 ## Highlights
@@ -58,8 +58,7 @@ evidence manifest is historical and is not a claim about this release.
 
 ## Known limitations
 
-See `docs/REFERENCE.md` (Limitations) and `docs/VERIFICATION.md` (Not
-verified). Unverified is not working.
+See `docs/REFERENCE.md` (Limitations) 
 
 ## Upgrade
 

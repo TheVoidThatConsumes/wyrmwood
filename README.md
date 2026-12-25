@@ -72,18 +72,15 @@ needs your Wi-Fi password.
   typed actions only.
 - Same-LAN only: no public relay, no cloud dependency.
 - Not live-validated for 5 GHz/dual-band capture, cross-radio dedupe,
-  split-LAN roaming or every adapter/driver. See
-  [docs/VERIFICATION.md](docs/VERIFICATION.md) - unverified is not working.
+  split-LAN roaming or every adapter/driver.
 - No over-the-air containment: an nftables block only affects traffic that
   crosses the host.
 
 ## Documentation
 
 - [docs/REFERENCE.md](docs/REFERENCE.md) - complete command, config and feature reference
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) - package layout and data flow
-- [docs/VERIFICATION.md](docs/VERIFICATION.md) - what has been proven, and what hasn't
 - [SECURITY.md](SECURITY.md) - reporting and supported versions
-- [SUPPORT.md](SUPPORT.md), [RELEASING.md](RELEASING.md), [docs/QOL-CONTRACT.md](docs/QOL-CONTRACT.md)
+- [SUPPORT.md](SUPPORT.md), [RELEASING.md](RELEASING.md)
 
 ## Development
 

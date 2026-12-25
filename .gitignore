@@ -12,3 +12,13 @@ dist/
 eve.json
 !tests/fixtures/*.pcap
 !tests/corpus/tier1/pcaps/*.pcap
+
+# Internal docs (not for public distribution)
+docs/PRODUCT-DECISIONS.md
+docs/EDGE-CONSOLE-IA.md
+docs/SECURITY-REVIEW.md
+docs/VERIFICATION.md
+docs/QOL-CONTRACT.md
+docs/WIRELESS-API.md
+docs/ARCHITECTURE.md
+docs/EVIDENCE-0.3.0.md
