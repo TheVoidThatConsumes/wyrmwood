@@ -1,6 +1,5 @@
 <p align="center"><img src="docs/assets/wyrmwood-logo.png" alt="Wyrmwood" width="434"></p>
 
-# Wyrmwood
 
 [![CI](https://github.com/TheVoidThatConsumes/wyrmwood/actions/workflows/ci.yml/badge.svg)](https://github.com/TheVoidThatConsumes/wyrmwood/actions)
 
@@ -10,7 +9,7 @@ Wyrmwood puts a wireless adapter into monitor mode and watches 802.11
 management traffic for deauthentication floods, rogue access points, evil
 twins, PMF downgrades, WPS brute force, malformed frames and more. It is
 same-LAN and offline-first: alerts stay local as JSONL, or go to a local SIEM
-such as Oculi - no public relay, cloud dependency or cross-network forwarding.
+such as Oculi with no public relay, cloud dependency or cross-network forwarding.
 
 ## Requirements
 
