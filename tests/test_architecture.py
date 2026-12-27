@@ -35,10 +35,6 @@ CASES = [
         ROOT / "packages" / "wyrm-canary" / "src" / "wyrm_canary",
         {"wyrm_ids", "wyrm_vpn", "wyrm_pot", "wyrmtap"},
     ),
-    (
-        ROOT / "packages" / "wyrmtap" / "src" / "wyrmtap",
-        {"wyrm", "wyrm_ids", "wyrm_vpn", "wyrm_pot", "wyrm_uplink"},
-    ),
 ]
 
 

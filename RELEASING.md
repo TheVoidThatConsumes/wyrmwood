@@ -220,17 +220,17 @@ it. No PyPI API token is stored anywhere.
 
 `.github/workflows/release-pypi.yml` builds and publishes on two tag shapes:
 
-- `v<version>` — product release; publishes all eight distributions
-  (`wyrmwood` plus the seven components).
+- `v<version>` — product release; publishes all seven distributions
+  (`wyrmwood` plus the six components).
 - `<project>-v<version>` — component release; publishes one project (for
-  example `wyrmtap-v0.1.4`, `wyrm-common-v0.4.1`). Use this when a component
+  example `wyrm-common-v0.6.1`). Use this when a component
   patches independently of the product version.
 
 The workflow validates the tag against the relevant `pyproject.toml`
 version(s) and fails on a mismatch; unchanged projects are skipped at publish
 time with `skip-existing`.
 
-### One-time setup (eight trusted publishers + eight environments)
+### One-time setup (seven trusted publishers + seven environments)
 
 1. In the PyPI settings for each distribution, add a GitHub "Trusted
    Publisher" scoped to:
@@ -239,12 +239,13 @@ time with `skip-existing`.
    - workflow name `release-pypi.yml`
    - environment `<project name>`
 
-   The eight projects: `wyrmwood`, `wyrm-canary`, `wyrm-common`, `wyrm-ids`,
-   `wyrm-pot`, `wyrm-uplink`, `wyrm-vpn`, `wyrmtap`.
+   The seven projects: `wyrmwood`, `wyrm-canary`, `wyrm-common`, `wyrm-ids`,
+   `wyrm-pot`, `wyrm-uplink`, `wyrm-vpn`. (`wyrmtap` is published from its own
+   repository, `TheVoidThatConsumes/wyrmtap`.)
 
-2. In GitHub repo Settings → Environments, create those eight environments
+2. In GitHub repo Settings → Environments, create those seven environments
    (exact names as above) with no protection rules. The environment is the
-   OIDC `environment` claim that disambiguates the eight publishers.
+   OIDC `environment` claim that disambiguates the seven publishers.
 
 3. Only after both steps, push a tag. A `v*` or `*-v*` tag pushed before the
    setup is complete fails the publish job (missing publisher / environment).

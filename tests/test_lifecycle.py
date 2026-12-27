@@ -380,7 +380,6 @@ def test_workspace_dependencies_are_bounded():
     # `pip install --upgrade wyrmwood` leaves older components installed.
     for name, upper in (
         ("wyrm-common", "0.7"),
-        ("wyrmtap", "0.2"),
         ("wyrm-ids", "0.7"),
         ("wyrm-vpn", "0.7"),
         ("wyrm-pot", "0.7"),
@@ -393,6 +392,8 @@ def test_workspace_dependencies_are_bounded():
         version = re.search(r'^version = "([^"]+)"', project, re.MULTILINE)
         assert version, name
         assert f'"{name}>={version.group(1)},<{upper}"' in root, name
+    # wyrmtap is published from its own repository but remains a pinned dependency.
+    assert '"wyrmtap>=0.1.3,<0.2"' in root
     # Components keep compatible ranges for their own dependencies.
     assert '"wyrm-common~=0.6.0"' in ids
     assert '"wyrmtap~=0.1.3"' in ids

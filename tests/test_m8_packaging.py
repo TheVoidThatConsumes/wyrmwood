@@ -57,11 +57,8 @@ def test_component_versions_match_the_product():
         assert (
             metadata["project"]["version"].split(".")[:2] == version.split(".")[:2]
         ), package
-    # wyrmtap is versioned and released independently of the product.
-    metadata = tomllib.loads(
-        (ROOT / "packages" / "wyrmtap" / "pyproject.toml").read_text(encoding="utf-8")
-    )
-    assert metadata["project"]["name"] == "wyrmtap"
+    # wyrmtap is maintained and released from its own repository.
+    assert (ROOT / "packages" / "wyrmtap").is_dir() is False
 
 
 def test_packaging_manifest_has_no_secret_paths():

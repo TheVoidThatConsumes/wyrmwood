@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check that each Wyrmwood distribution installs and works in isolation.
 
-Builds wheels for the five workspace distributions plus the meta-package,
+Builds wheels for the six workspace distributions plus the meta-package,
 then creates a throwaway venv per case. Each case asserts the CLI commands it
 owns work and that modules from packages that were not installed cannot be
 imported. Third-party dependencies come from the configured pip index; the
@@ -24,7 +24,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 PROJECTS = {
-    "wyrmtap": ROOT / "packages" / "wyrmtap",
     "wyrm-common": ROOT / "packages" / "wyrm-common",
     "wyrm-ids": ROOT / "packages" / "wyrm-ids",
     "wyrm-vpn": ROOT / "packages" / "wyrm-vpn",

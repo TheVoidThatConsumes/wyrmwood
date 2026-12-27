@@ -15,7 +15,7 @@ from wyrm.config import Config, HoneypotListenerConfig
 ROOT = Path(__file__).resolve().parents[1]
 SRC = os.pathsep.join(
     str(ROOT / "packages" / name / "src")
-    for name in ("wyrmtap", "wyrm-common", "wyrm-ids", "wyrm-vpn", "wyrm-pot")
+    for name in ("wyrm-common", "wyrm-ids", "wyrm-vpn", "wyrm-pot")
 )
 
 

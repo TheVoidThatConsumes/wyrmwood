@@ -19,7 +19,6 @@ COPY packages ./packages
 # packages with --no-deps (their declared ranges resolve to the pinned set).
 RUN pip install --no-cache-dir --require-hashes -r requirements-hashes.txt \
  && pip install --no-cache-dir --no-deps \
-        ./packages/wyrmtap \
         ./packages/wyrm-common \
         ./packages/wyrm-ids \
         ./packages/wyrm-vpn \

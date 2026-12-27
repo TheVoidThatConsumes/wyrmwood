@@ -278,7 +278,6 @@ PIP_INSTALL=(--no-cache-dir --force-reinstall)
 if [ -n "$WHEELHOUSE" ]; then
   PIP_INSTALL+=(--no-index --find-links "$WHEELHOUSE")
   "$VENV/bin/pip" install "${PIP_INSTALL[@]}" \
-    "$SCRIPT_DIR/packages/wyrmtap" \
     "$SCRIPT_DIR/packages/wyrm-common" \
     "$SCRIPT_DIR/packages/wyrm-ids" \
     "$SCRIPT_DIR/packages/wyrm-vpn" \
@@ -293,7 +292,6 @@ else
   "$VENV/bin/pip" install --no-cache-dir --require-hashes \
     -r "$SCRIPT_DIR/requirements-hashes.txt"
   "$VENV/bin/pip" install "${PIP_INSTALL[@]}" --no-deps \
-    "$SCRIPT_DIR/packages/wyrmtap" \
     "$SCRIPT_DIR/packages/wyrm-common" \
     "$SCRIPT_DIR/packages/wyrm-ids" \
     "$SCRIPT_DIR/packages/wyrm-vpn" \

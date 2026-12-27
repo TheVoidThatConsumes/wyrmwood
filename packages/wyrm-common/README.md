@@ -1,7 +1,7 @@
 # wyrm-common
 
-The shared foundation for the Wyrmwood packages: `wyrmtap`, `wyrm-ids`,
-`wyrm-vpn` and `wyrm-pot`.
+The shared foundation for the Wyrmwood packages: `wyrm-ids`, `wyrm-vpn`,
+`wyrm-pot` and the other optional components.
 
 It provides:
 

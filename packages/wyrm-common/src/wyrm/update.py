@@ -65,7 +65,7 @@ def is_product_bundle(tarball: Path) -> bool:
         with tarfile.open(tarball, "r:gz") as archive:
             for member in archive:
                 name = member.name[2:] if member.name.startswith("./") else member.name
-                if name.startswith("packages/wyrmtap/"):
+                if name.startswith("packages/wyrm-common/"):
                     return True
     except (OSError, tarfile.TarError):
         return False

@@ -84,7 +84,7 @@ needs your Wi-Fi password.
 ## Development
 
 ```bash
-uv pip install -e packages/wyrmtap -e packages/wyrm-common -e packages/wyrm-ids \
+uv pip install -e packages/wyrm-common -e packages/wyrm-ids \
   -e packages/wyrm-vpn -e packages/wyrm-pot -e packages/wyrm-canary \
   -e packages/wyrm-uplink -e ".[test]"
 .venv/bin/python -m pytest -q

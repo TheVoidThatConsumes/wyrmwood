@@ -18,7 +18,7 @@ Some detections are opt-in and off by default (`detect_wps`, `detect_malformed_i
 
 | Package | Role |
 |---|---|
-| `wyrmtap` | zero-dependency 802.11 / radiotap / pcap / pcapng parser, usable standalone |
+| `wyrmtap` | zero-dependency 802.11 / radiotap / pcap / pcapng parser, usable standalone ([repo](https://github.com/TheVoidThatConsumes/wyrmtap)) |
 | `wyrm-common` | shared contracts, configuration and the `wyrm` CLI dispatcher |
 | `wyrm-ids` | capture, detection, outbox, health, device timelines, local control API and enforcer |
 | `wyrm-vpn` | optional same-LAN WireGuard / IKEv2 endpoint with per-device profiles |

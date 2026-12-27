@@ -7,15 +7,15 @@ name: release-pypi
 # OIDC + attestations anchor the PyPI artifacts to this public repo and commit.
 #
 # Two tag shapes trigger a release:
-#   v<version>            product release   -> all eight distributions
+#   v<version>            product release   -> all seven distributions
 #   <project>-v<version>  component release -> that one project only
-#                          (e.g. wyrmtap-v0.1.4, wyrm-common-v0.4.1)
+#                          (e.g. wyrm-common-v0.6.1)
 #
-# Wyrmwood is a monorepo of eight distributions. PyPI Trusted Publishing maps
+# Wyrmwood is a monorepo of seven distributions (wyrmtap lives in its own repo). PyPI Trusted Publishing maps
 # ONE publisher to ONE project, so each project needs its own Trusted
 # Publisher scoped to (this repo, this workflow, environment = <project>).
-# See RELEASING.md "PyPI Trusted Publishing" for the one-time setup (eight
-# PyPI trusted publishers + eight GitHub environments).
+# See RELEASING.md "PyPI Trusted Publishing" for the one-time setup (seven
+# PyPI trusted publishers + seven GitHub environments).
 on:
   push:
     tags: ["v*", "*-v*"]

@@ -64,7 +64,6 @@ packages = []
 members = ["packages/*"]
 
 [tool.uv.sources]
-wyrmtap = { workspace = true }
 wyrm-common = { workspace = true }
 wyrm-ids = { workspace = true }
 wyrm-vpn = { workspace = true }

@@ -72,7 +72,7 @@ _version_of() {
 _is_product_bundle() {
   _listing="$(tar -tzf "$1" 2>/dev/null)" || return 1
   case "$_listing" in
-    *packages/wyrmtap/*) return 0 ;;
+    *packages/wyrm-common/*) return 0 ;;
   esac
   return 1
 }
@@ -278,7 +278,7 @@ else
   git -C "$SRC_REPO" archive --format=tar "$REF" | tar -x -C "$STAGE"
 fi
 
-if [ ! -d "$STAGE/packages/wyrmtap" ]; then
+if [ ! -d "$STAGE/packages/wyrm-common" ]; then
   echo "wyrm: extracted release has no packages/; use the Wyrmwood product bundle (wyrm-<version>.tar.gz), not the PyPI sdist" >&2
   exit 2
 fi
@@ -321,7 +321,6 @@ rollback() {
 }
 if [ "$OFFLINE" = 1 ]; then
   "$VENV/bin/pip" install "${PIP_INSTALL[@]}" \
-    "$STAGE/packages/wyrmtap" \
     "$STAGE/packages/wyrm-common" \
     "$STAGE/packages/wyrm-ids" \
     "$STAGE/packages/wyrm-vpn" \
@@ -338,7 +337,6 @@ else
       -r "$STAGE/requirements-hashes.txt" || rollback
   fi
   "$VENV/bin/pip" install "${PIP_INSTALL[@]}" --no-deps \
-    "$STAGE/packages/wyrmtap" \
     "$STAGE/packages/wyrm-common" \
     "$STAGE/packages/wyrm-ids" \
     "$STAGE/packages/wyrm-vpn" \
@@ -348,7 +346,7 @@ else
     "$STAGE" || rollback
 fi
 rm -rf "$BACKUP"
-for project in "" packages/wyrmtap packages/wyrm-common packages/wyrm-ids \
+for project in "" packages/wyrm-common packages/wyrm-ids \
                packages/wyrm-vpn packages/wyrm-pot packages/wyrm-canary \
                packages/wyrm-uplink; do
   expected="$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["project"]["version"])' "$STAGE/$project/pyproject.toml")"

@@ -12,7 +12,7 @@ import pytest
 from wyrm import update
 
 
-def _product_tarball(path: Path, marker: str = "packages/wyrmtap/MARKER") -> None:
+def _product_tarball(path: Path, marker: str = "packages/wyrm-common/MARKER") -> None:
     with tarfile.open(path, "w:gz") as archive:
         data = b"x"
         info = tarfile.TarInfo(marker)

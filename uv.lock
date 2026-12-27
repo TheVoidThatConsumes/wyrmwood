@@ -15,7 +15,6 @@ members = [
     "wyrm-pot",
     "wyrm-uplink",
     "wyrm-vpn",
-    "wyrmtap",
     "wyrmwood",
 ]
 
@@ -495,7 +494,7 @@ requires-dist = [
     { name = "wyrm-common", editable = "packages/wyrm-common" },
     { name = "wyrm-pot", marker = "extra == 'pot'", editable = "packages/wyrm-pot" },
     { name = "wyrm-vpn", marker = "extra == 'vpn'", editable = "packages/wyrm-vpn" },
-    { name = "wyrmtap", editable = "packages/wyrmtap" },
+    { name = "wyrmtap", specifier = "~=0.1.3" },
 ]
 provides-extras = ["vpn", "pot"]
 
@@ -541,20 +540,11 @@ requires-dist = [
 [[package]]
 name = "wyrmtap"
 version = "0.1.3"
-source = { editable = "packages/wyrmtap" }
-
-[package.optional-dependencies]
-test = [
-    { name = "hypothesis" },
-    { name = "pytest" },
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/c4/35/29bddc944f8961497ea68b3c455a668f44a5a09c401cdf3af6d894ad3f3f/wyrmtap-0.1.3.tar.gz", hash = "sha256:79bd2e6ce53650d3741fb210f23cbf38f24562050a30e8b4add9202701a29423", size = 15865, upload-time = "2026-12-25T15:11:49.414Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a3/0b/e77c49310c9fed27888f1b2e279412018a1e203af4d3bcf7724f5c543181/wyrmtap-0.1.3-py3-none-any.whl", hash = "sha256:6cb3e1302cbc7c3d10fe1ac0b9522795db6eb99ccf369b7a76f4735d7642eab5", size = 15561, upload-time = "2026-12-25T15:11:42.352Z" },
 ]
-
-[package.metadata]
-requires-dist = [
-    { name = "hypothesis", marker = "extra == 'test'", specifier = ">=6" },
-    { name = "pytest", marker = "extra == 'test'", specifier = ">=8" },
-]
-provides-extras = ["test"]
 
 [[package]]
 name = "wyrmwood"
@@ -590,6 +580,6 @@ requires-dist = [
     { name = "wyrm-pot", editable = "packages/wyrm-pot" },
     { name = "wyrm-uplink", editable = "packages/wyrm-uplink" },
     { name = "wyrm-vpn", editable = "packages/wyrm-vpn" },
-    { name = "wyrmtap", editable = "packages/wyrmtap" },
+    { name = "wyrmtap", specifier = ">=0.1.3,<0.2" },
 ]
 provides-extras = ["test"]

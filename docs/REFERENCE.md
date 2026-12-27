@@ -1441,8 +1441,8 @@ Common causes:
 
 ```bash
 python3 -m venv .venv
-# install every workspace package plus the test extras
-.venv/bin/pip install -e packages/wyrmtap -e packages/wyrm-common \
+# install every local workspace package plus the test extras (wyrmtap comes from PyPI)
+.venv/bin/pip install -e packages/wyrm-common \
     -e packages/wyrm-ids -e packages/wyrm-vpn -e packages/wyrm-pot -e packages/wyrm-canary -e packages/wyrm-uplink -e '.[test]'
 # or, for reproducible pinned third-party dependencies:
 .venv/bin/pip install -r requirements-dev.lock   # then the -e packages above

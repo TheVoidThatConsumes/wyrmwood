@@ -437,7 +437,6 @@ def test_deploy_handles_control_plane_and_component_mode():
 def test_deploy_installs_and_verifies_every_distribution():
     deploy = (PACKAGING / "deploy-host.sh").read_text(encoding="utf-8")
     for package in (
-        "wyrmtap",
         "wyrm-common",
         "wyrm-ids",
         "wyrm-vpn",
@@ -468,7 +467,7 @@ def test_build_packages_script_builds_the_workspace():
 
 def test_deploy_refuses_a_non_product_bundle():
     deploy = (PACKAGING / "deploy-host.sh").read_text(encoding="utf-8")
-    assert 'if [ ! -d "$STAGE/packages/wyrmtap" ]' in deploy
+    assert 'if [ ! -d "$STAGE/packages/wyrm-common" ]' in deploy
     assert "not the PyPI sdist" in deploy
 
 

@@ -3,9 +3,9 @@
 
 Two tag shapes are accepted:
 
-  v<version>            product release   -> publish all eight distributions
+  v<version>            product release   -> publish all seven distributions
   <project>-v<version>  component release -> publish that one project only
-                          (e.g. wyrmtap-v0.1.4, wyrm-common-v0.4.1)
+                          (e.g. wyrm-common-v0.6.1)
 
 Output is a compact JSON array of {name, src} objects, consumed by the
 publish job's matrix via fromJSON. Exits non-zero with a clear message on a
