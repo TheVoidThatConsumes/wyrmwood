@@ -468,14 +468,22 @@ class _ControlHandler(BaseHTTPRequestHandler):
                 )
                 return
             if method == "DELETE" and not action:
+                was_revoked = bool(entry.get("revoked"))
                 try:
                     self.store.revoke(profile_id)
                 except ProfileError as exc:
                     self._json(_error_status(exc), {"error": str(exc)})
                     return
                 name = str(entry.get("name") or "")
-                if name:
-                    if str(entry.get("kind")) == "wireguard":
+                kind = str(entry.get("kind") or "")
+                still_active = any(
+                    str(row.get("name") or "") == name
+                    and str(row.get("kind") or "") == kind
+                    and not row.get("revoked")
+                    for row in self.store.list()
+                )
+                if name and not was_revoked and not still_active:
+                    if kind == "wireguard":
                         # Revoke the underlying WireGuard peer too: removing the
                         # artifact alone leaves the client connected.
                         if WireGuardProvider is not None:

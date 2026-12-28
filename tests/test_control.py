@@ -116,6 +116,93 @@ def test_profile_issue_list_artifact_rotate_delete(tmp_path, monkeypatch):
         server.stop()
 
 
+def test_revoking_old_same_name_profile_keeps_active_identity(tmp_path, monkeypatch):
+    server, base, _ = _start(tmp_path, monkeypatch)
+    token = "t" * 32
+    removed = []
+    monkeypatch.setattr(
+        control.ike_peers,
+        "remove",
+        lambda config, name: removed.append(name),
+    )
+    try:
+        ids = []
+        for _ in range(2):
+            status, _, body = _request(
+                base,
+                "POST",
+                "/vpn/profiles",
+                token,
+                {"name": "VOIDGATE", "kind": "ikev2-psk"},
+            )
+            assert status == 201
+            ids.append(json.loads(body)["profile"]["id"])
+        assert ids[0] != ids[1]
+        status, _, _ = _request(
+            base, "DELETE", f"/vpn/profiles/{ids[0]}", token
+        )
+        assert status == 200
+        # Another unrevoked profile with the same identity name still owns
+        # the underlying IKEv2 peer secret.
+        assert removed == []
+        status, _, _ = _request(
+            base, "DELETE", f"/vpn/profiles/{ids[1]}", token
+        )
+        assert status == 200
+        assert removed == ["VOIDGATE"]
+        status, _, _ = _request(
+            base, "DELETE", f"/vpn/profiles/{ids[0]}", token
+        )
+        assert status == 200
+        assert removed == ["VOIDGATE"]
+    finally:
+        server.stop()
+
+
+def test_deleting_rotated_old_profile_keeps_replacement_identity(
+    tmp_path, monkeypatch
+):
+    server, base, _ = _start(tmp_path, monkeypatch)
+    token = "t" * 32
+    removed = []
+    monkeypatch.setattr(
+        control.ike_peers,
+        "remove",
+        lambda config, name: removed.append(name),
+    )
+    try:
+        status, _, body = _request(
+            base,
+            "POST",
+            "/vpn/profiles",
+            token,
+            {"name": "VOIDGATE", "kind": "ikev2-psk"},
+        )
+        assert status == 201
+        old_id = json.loads(body)["profile"]["id"]
+        status, _, body = _request(
+            base,
+            "POST",
+            f"/vpn/profiles/{old_id}/rotate",
+            token,
+            {},
+        )
+        assert status == 201
+        new_id = json.loads(body)["profile"]["id"]
+        status, _, _ = _request(
+            base, "DELETE", f"/vpn/profiles/{old_id}", token
+        )
+        assert status == 200
+        assert removed == []
+        status, _, _ = _request(
+            base, "DELETE", f"/vpn/profiles/{new_id}", token
+        )
+        assert status == 200
+        assert removed == ["VOIDGATE"]
+    finally:
+        server.stop()
+
+
 def test_control_config_requires_token_and_private_bind(tmp_path):
     cfg = Config(state_dir=str(tmp_path / "state"))
     cfg.control.enabled = True

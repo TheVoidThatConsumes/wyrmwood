@@ -25,6 +25,9 @@ release for the VPN tools.
   VPN panel. Per-device IKEv2 identities are created on profile issue and
   synced into strongSwan by the root timer; `--peer`/`--public-key` are
   rejected in this mode.
+- **Safe profile revocation with duplicate device names.** Revoking an old
+  or rotated profile no longer removes the active WireGuard peer/IKEv2
+  identity when another unrevoked profile with the same name remains.
 - **Merged systemd lifecycle.** `wyrm-vpn.service` (ExecStart `vpn apply`,
   ExecStop `vpn down`) and `wyrm-vpn-watch.service` (handshake watch plus
   uplink reconcile every interval) replace the separate uplink apply/watch
