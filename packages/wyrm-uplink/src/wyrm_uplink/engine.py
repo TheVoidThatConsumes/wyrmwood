@@ -417,12 +417,28 @@ class UplinkEngine:
                 pid = int(Path(live["pidfile"]).read_text().strip())
                 if _pid_is_openvpn(pid, live.get("config")):
                     os.kill(pid, signal.SIGTERM)
-                    for _ in range(20):
+                    alive = True
+                    for _ in range(50):
                         try:
                             os.kill(pid, 0)
                         except OSError:
+                            alive = False
                             break
                         time.sleep(0.1)
+                    if alive and _pid_is_openvpn(pid, live.get("config")):
+                        # Do not delete a TUN device underneath a still-live
+                        # OpenVPN: that makes it spin on a bad fd and flood
+                        # the log. Escalate, then delete only after it exits.
+                        try:
+                            os.kill(pid, signal.SIGKILL)
+                        except OSError:
+                            pass
+                        for _ in range(20):
+                            try:
+                                os.kill(pid, 0)
+                            except OSError:
+                                break
+                            time.sleep(0.1)
             except (OSError, ValueError):
                 pass
         iface = live.get("interface")
