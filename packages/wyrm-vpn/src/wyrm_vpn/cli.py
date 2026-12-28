@@ -569,9 +569,7 @@ def ensure_uplink_profile(
 
     ensure_wireguard(install=True)
     print(
-        "wyrm: provisioning Cloudflare WARP via its unofficial client API "
-        "(best-effort free egress; traffic exits via Cloudflare and this is "
-        "not an anonymity service; host DNS is unchanged)",
+        "wyrm: provisioning Cloudflare WARP via its unofficial client API",
         file=sys.stderr,
     )
     provision_warp(store, name="warp", refresh=bool(refresh_warp))
@@ -2203,9 +2201,7 @@ def cmd_uplink(args) -> int:
                 ensure_wireguard(install=True)
                 provider = getattr(args, "name", None) or "warp"
                 print(
-                    "wyrm: provisioning Cloudflare WARP via its unofficial client API "
-                    "(best-effort free egress; traffic exits via Cloudflare and this is "
-                    "not an anonymity service; host DNS is unchanged)",
+                    "wyrm: provisioning Cloudflare WARP via its unofficial client API",
                     file=sys.stderr,
                 )
                 provision_warp(
@@ -2272,9 +2268,8 @@ def cmd_uplink(args) -> int:
             else:
                 ensure_wireguard(install=True)
                 print(
-                    "wyrm: registering a fresh Cloudflare WARP device via its unofficial "
-                    "client API (best-effort free egress; not an anonymity service; host "
-                    "DNS is unchanged)",
+                    "wyrm: registering a fresh Cloudflare WARP device via its "
+                    "unofficial client API",
                     file=sys.stderr,
                 )
                 result = provision_warp(
