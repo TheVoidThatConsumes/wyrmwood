@@ -179,6 +179,8 @@
   "spool_dir": "/var/lib/wyrm/spool",
   "state_dir": "/var/lib/wyrm/state",
   "uplink": {
+    "dns_policy": "unchanged",
+    "dns_servers": [],
     "enabled": false,
     "fwmark": 22349,
     "handshake_timeout": 180,

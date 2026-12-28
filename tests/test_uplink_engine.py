@@ -469,3 +469,168 @@ def test_openvpn_remote_spec_space_format_resolves_and_keeps_port(monkeypatch):
     monkeypatch.setattr(eng.socket, "getaddrinfo", fake_getaddrinfo)
     assert eng._resolve_host("203.0.113.77 1194") == ["203.0.113.77"]
     assert seen == [("203.0.113.77", 1194)]
+
+
+def _install_fake_dns(monkeypatch, tmp_path, *, resolved=False, route_line="1.1.1.1 dev wyrmup0 table 51820"):
+    cfg, store, rec, state = _install_fake(monkeypatch, tmp_path)
+    cfg.uplink.dns_policy = "tunnel"
+    resolv = tmp_path / "resolv.conf"
+    resolv.write_text("nameserver 192.168.1.1\nsearch lan\n")
+    monkeypatch.setattr(eng, "RESOLV_CONF", resolv)
+    monkeypatch.setattr(eng, "_resolved_active", lambda: resolved)
+
+    def fake_run(cmd, *, input_text=None, timeout=30, ignore_error=False):
+        if cmd[:1] == ["ip"] and "route" in cmd and "get" in cmd:
+            rec.calls.append((list(cmd), input_text))
+            return subprocess.CompletedProcess(cmd, 0, route_line + "\n", "")
+        return rec(cmd, input_text=input_text, timeout=timeout, ignore_error=ignore_error)
+
+    monkeypatch.setattr(eng, "_run", fake_run)
+    return cfg, store, rec, state, resolv
+
+
+def test_dns_policy_tunnel_rewrites_and_restores_resolv_conf(tmp_path, monkeypatch):
+    cfg, store, rec, state, resolv = _install_fake_dns(monkeypatch, tmp_path)
+    original = resolv.read_text()
+    result = UplinkEngine(cfg).apply()
+    assert result["dns_policy"] == "tunnel"
+    assert result["dns_servers"] == ["1.1.1.1"]
+    text = resolv.read_text()
+    assert "nameserver 1.1.1.1" in text
+    assert "nameserver 192.168.1.1" not in text
+    assert "search lan" in text
+    backup = store.base / eng.RESOLV_BACKUP_NAME
+    assert backup.read_text() == original
+    assert stat.S_IMODE(backup.stat().st_mode) == 0o600
+    saved = json.loads((store.base / "live.json").read_text())
+    assert saved["dns"]["backend"] == "resolv.conf"
+    assert saved["dns"]["servers"] == ["1.1.1.1"]
+    nft_script = next(
+        text for cmd, text in rec.calls if cmd[0].endswith("nft") and "-f" in cmd
+    )
+    assert "output { type filter hook output priority 0; policy accept; }" in nft_script
+    assert "output udp dport { 53, 853 } drop" in nft_script
+    assert "output tcp dport { 53, 853 } drop" in nft_script
+    assert ["ip", "-4", "route", "get", "1.1.1.1"] in [cmd for cmd, _ in rec.calls]
+    UplinkEngine(cfg).down()
+    assert resolv.read_text() == original
+    assert not backup.exists()
+
+
+def test_dns_policy_tunnel_uses_systemd_resolved_per_link(tmp_path, monkeypatch):
+    cfg, store, rec, state, resolv = _install_fake_dns(
+        monkeypatch, tmp_path, resolved=True
+    )
+    original = resolv.read_text()
+    result = UplinkEngine(cfg).apply()
+    assert result["dns_policy"] == "tunnel"
+    cmds = [cmd for cmd, _ in rec.calls]
+    assert ["resolvectl", "dns", "wyrmup0", "1.1.1.1"] in cmds
+    assert ["resolvectl", "domain", "wyrmup0", "~."] in cmds
+    assert resolv.read_text() == original
+    assert not (store.base / eng.RESOLV_BACKUP_NAME).exists()
+    UplinkEngine(cfg).down()
+    assert ["resolvectl", "revert", "wyrmup0"] in [cmd for cmd, _ in rec.calls]
+
+
+def test_dns_policy_tunnel_rejects_resolver_not_routed_via_uplink(tmp_path, monkeypatch):
+    cfg, store, rec, state, resolv = _install_fake_dns(
+        monkeypatch, tmp_path, route_line="1.1.1.1 dev wlan0 src 192.168.1.2"
+    )
+    original = resolv.read_text()
+    with pytest.raises(UplinkError, match="not routed through uplink"):
+        UplinkEngine(cfg).apply()
+    assert resolv.read_text() == original
+    assert not (store.base / "live.json").exists()
+    assert not (store.base / eng.RESOLV_BACKUP_NAME).exists()
+    cmds = [cmd for cmd, _ in rec.calls]
+    assert any("link" in cmd and "del" in cmd for cmd in cmds)
+
+
+def test_dns_policy_tunnel_restores_on_post_dns_failure(tmp_path, monkeypatch):
+    cfg, store, rec, state, resolv = _install_fake_dns(monkeypatch, tmp_path)
+    original = resolv.read_text()
+    monkeypatch.setattr(
+        UplinkEngine,
+        "_write_live",
+        lambda self, data: (_ for _ in ()).throw(OSError("disk full")),
+    )
+    with pytest.raises(UplinkError, match="disk full"):
+        UplinkEngine(cfg).apply()
+    assert resolv.read_text() == original
+    assert not (store.base / eng.RESOLV_BACKUP_NAME).exists()
+
+
+def test_dns_policy_tunnel_refuses_symlink_resolv_conf(tmp_path, monkeypatch):
+    cfg, store, rec, state, resolv = _install_fake_dns(monkeypatch, tmp_path)
+    target = tmp_path / "real-resolv.conf"
+    target.write_text("nameserver 192.168.1.1\n")
+    resolv.unlink()
+    resolv.symlink_to(target)
+    with pytest.raises(UplinkError, match="regular file|symlink"):
+        UplinkEngine(cfg).apply()
+    assert target.read_text() == "nameserver 192.168.1.1\n"
+
+
+def test_dns_policy_tunnel_requires_dns_servers_and_nft(tmp_path, monkeypatch):
+    cfg, store, rec, state, resolv = _install_fake_dns(monkeypatch, tmp_path)
+    engine = UplinkEngine(cfg)
+    with pytest.raises(UplinkError, match="requires uplink.dns_servers"):
+        engine._dns_servers({"dns": []})
+    assert engine._dns_servers({"dns": ["9.9.9.9"]}) == ["9.9.9.9"]
+    monkeypatch.setattr(
+        eng.shutil,
+        "which",
+        lambda name: None if name == "nft" else name,
+    )
+    original = resolv.read_text()
+    with pytest.raises(UplinkError, match="requires nftables"):
+        engine.apply()
+    assert resolv.read_text() == original
+
+
+def test_openvpn_dns_policy_uses_profile_dns_metadata(tmp_path, monkeypatch):
+    from wyrm_uplink.openvpn import OpenVpnStore
+
+    cfg = _config(tmp_path)
+    cfg.uplink.dns_policy = "tunnel"
+    auth = tmp_path / "auth.txt"
+    auth.write_text("u\np\n")
+    auth.chmod(0o600)
+    ovpn = OpenVpnStore(cfg)
+    rec_meta = ovpn.import_profile(
+        "client\ndev tun\nproto udp\nremote 203.0.113.77 1194\n"
+        "remote-cert-tls server\ntls-client\nauth-user-pass\n"
+        "dhcp-option DNS 1.1.1.1\n",
+        name="proton",
+        base_dir=tmp_path,
+        auth_file=auth,
+    )
+    assert rec_meta["dns"] == ["1.1.1.1"]
+    ovpn.use("proton")
+    monkeypatch.setattr(eng, "_euid", lambda: 0)
+    monkeypatch.setattr(eng.shutil, "which", lambda name: name)
+    monkeypatch.setattr(eng, "ensure_openvpn", lambda **k: "/usr/bin/openvpn")
+    monkeypatch.setattr(eng, "_openvpn_privdrop", lambda: ("nobody", "nogroup"))
+    monkeypatch.setattr(eng, "_resolved_active", lambda: True)
+    state = {"present": False, "up": False}
+    monkeypatch.setattr(eng, "interface_state", lambda name: (state["present"], state["up"]))
+    monkeypatch.setattr(eng, "_resolve_host", lambda spec: [spec.split()[0]])
+    calls = []
+
+    def fake_run(cmd, *, input_text=None, timeout=30, ignore_error=False):
+        calls.append(list(cmd))
+        if cmd[0].endswith("openvpn"):
+            state["present"] = True
+            state["up"] = True
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        if cmd[:1] == ["ip"] and "route" in cmd and "get" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, "1.1.1.1 dev wyrmup0 table 51820\n", "")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(eng, "_run", fake_run)
+    result = UplinkEngine(cfg).apply()
+    assert result["dns_policy"] == "tunnel"
+    assert result["dns_servers"] == ["1.1.1.1"]
+    assert ["resolvectl", "dns", "wyrmup0", "1.1.1.1"] in calls
+    assert ["resolvectl", "domain", "wyrmup0", "~."] in calls

@@ -1342,26 +1342,45 @@ a status file used by `verify`. Auth passwords are never passed in argv.
 `uplink.*` config: `enabled` (default `false`), `interface` (`wyrmup0`),
 `fwmark` (`0x574d`), `route_table` (`51820`), `rule_priority` (`1000`),
 `handshake_timeout` (`180`), `nft_table` (`wyrmuplink`), `kill_switch`
-(`false`). WireGuard routing installs `table main suppress_prefixlength 0` at
-priority N then `not fwmark <mark> lookup <table>` at N+1, plus an owned nft
-conntrack-mark table and `src_valid_mark=1`. OpenVPN installs host-route rules
-to all configured remotes, the main-suppress rule, then the uplink table
-lookup. Only address families present in AllowedIPs are routed (WireGuard
-AllowedIPs can therefore select split-tunnel destinations); imported OpenVPN
-profiles are full-tunnel by design (`route-nopull`).
+(`false`), `dns_policy` (`unchanged`), `dns_servers` (`[]`). WireGuard routing
+installs `table main suppress_prefixlength 0` at priority N then
+`not fwmark <mark> lookup <table>` at N+1, plus an owned nft conntrack-mark
+table and `src_valid_mark=1`. OpenVPN installs host-route rules to all
+configured remotes, the main-suppress rule, then the uplink table lookup. Only
+address families present in AllowedIPs are routed (WireGuard AllowedIPs can
+therefore select split-tunnel destinations); imported OpenVPN profiles are
+full-tunnel by design (`route-nopull`).
 
 `kill_switch=true` adds fail-closed nftables output/forward rules: only
 loopback, the tunnel interface, marked WireGuard traffic, configured OpenVPN
 remotes, connected main-table networks, and tunnel-forwarded traffic through
 the uplink are accepted. It requires `nft`; apply fails if the firewall cannot
-be installed. Host DNS is not modified; imported DNS entries (e.g. WARP's
-`1.1.1.1`) remain metadata-only. No automatic DNS leak protection is claimed.
-In practice, the main-suppress rule and kill-switch connected-network allows
-mean a resolver on a connected LAN subnet (for example a router at
-`192.168.1.1`) is reached directly over the physical interface even when the
-uplink is active; a non-local resolver is routed through the uplink table.
-Operators who need DNS egress through the tunnel must configure the host
-resolver and routing policy explicitly.
+be installed.
+
+Host DNS is unchanged by default (`dns_policy="unchanged"`); imported DNS
+metadata (for example WARP's `1.1.1.1` or OpenVPN `dhcp-option DNS`) is
+descriptive only. With that default, the main-suppress rule and connected
+network allows mean a resolver on a connected LAN subnet (for example
+`192.168.1.1`) goes directly out the physical interface even while the uplink
+is active; a non-local resolver follows the uplink table. No automatic DNS
+leak protection is claimed in unchanged mode.
+
+Set `uplink.dns_policy="tunnel"` (opt-in) to route host DNS through the uplink:
+`dns_servers` must be explicit IP addresses or the selected profile must carry
+DNS IP metadata (WARP does; OpenVPN imports `dhcp-option DNS` as metadata).
+Each resolver must resolve to the uplink interface; apply aborts and rolls back
+if a server is still reachable over a main-table route. The resolver is
+configured per-link with `resolvectl dns <iface> ...` and
+`resolvectl domain <iface> ~.` when systemd-resolved is active; otherwise a
+regular `/etc/resolv.conf` is backed up under
+`/var/lib/wyrm/wyrm-uplink/resolv.conf.orig` (0600) and rewritten in place,
+then restored by `uplink down`, failed apply, service stop or uninstall.
+Symlinked `/etc/resolv.conf` requires systemd-resolved and is refused otherwise.
+Tunnel mode also creates the owned nft output chain (even with
+`kill_switch=false`) and drops UDP/TCP port 53 and 853 that would leave via any
+non-loopback, non-tunnel interface; this closes the LAN-resolver bypass while
+leaving DNS-over-HTTPS on 443 outside this claim. `uplink verify`/health report
+the active `dns_policy` and configured servers.
 
 Uplink state lives under `/var/lib/wyrm/wyrm-uplink` (`0700`, root-owned),
 outside the group-writable service state directory. Failed applies roll back

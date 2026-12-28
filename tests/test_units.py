@@ -588,7 +588,8 @@ def test_uplink_watch_units_capabilities_and_uninstall_cleanup():
     watch = (PACKAGING / "wyrm-uplink-watch.service").read_text()
     timer = (PACKAGING / "wyrm-uplink-watch.timer").read_text()
     assert "CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_SETUID CAP_SETGID CAP_SETPCAP" in unit
-    assert "ReadWritePaths=/var/lib/wyrm /run/wyrm" in unit
+    assert "ReadWritePaths=/var/lib/wyrm /run/wyrm /etc/resolv.conf" in unit
+    assert "ReadWritePaths=/var/lib/wyrm /run/wyrm /etc/resolv.conf" in watch
     assert "Restart=on-failure" in unit
     assert "uplink reconcile" in watch
     assert "wyrm-uplink-watch.service" in timer

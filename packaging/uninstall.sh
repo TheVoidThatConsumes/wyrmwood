@@ -55,6 +55,12 @@ if [ -x /usr/local/bin/wyrm ] && [ -f /etc/wyrm/config.json ]; then
   /usr/local/bin/wyrm vpn down >/dev/null 2>&1 || true
   /usr/local/bin/wyrm uplink down >/dev/null 2>&1 || true
 fi
+# If uplink down could not restore a managed resolv.conf, restore its raw
+# backup before deleting /var/lib/wyrm so uninstall never leaves DNS pinned
+# at an unreachable tunnel resolver.
+if [ -f /var/lib/wyrm/wyrm-uplink/resolv.conf.orig ] && [ -f /etc/resolv.conf ] && [ ! -L /etc/resolv.conf ]; then
+  cp /var/lib/wyrm/wyrm-uplink/resolv.conf.orig /etc/resolv.conf
+fi
 
 systemctl disable --now "${UNITS[@]}" 2>/dev/null || true
 for unit in "${UNITS[@]}"; do

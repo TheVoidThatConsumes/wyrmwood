@@ -23,7 +23,8 @@ MemoryMax=768M
 TasksMax=128
 RuntimeDirectory=wyrm
 RuntimeDirectoryMode=0700
-ReadWritePaths=/var/lib/wyrm /run/wyrm
+# dns_policy=tunnel may edit a regular /etc/resolv.conf in place.
+ReadWritePaths=/var/lib/wyrm /run/wyrm /etc/resolv.conf
 Environment=PYTHONDONTWRITEBYTECODE=1
 TimeoutStartSec=120
 TimeoutStopSec=30

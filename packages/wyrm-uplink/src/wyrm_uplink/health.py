@@ -41,6 +41,8 @@ def collect_uplink_health(config: Config) -> dict:
             "up": False,
             "handshake_age_s": None,
             "kill_switch": bool(cfg.kill_switch),
+            "dns_policy": cfg.dns_policy,
+            "dns_servers": [],
         }
     snapshot: dict = {}
     try:
@@ -68,5 +70,7 @@ def collect_uplink_health(config: Config) -> dict:
         "rx_bytes": snapshot.get("rx_bytes"),
         "tx_bytes": snapshot.get("tx_bytes"),
         "kill_switch": bool(cfg.kill_switch),
+        "dns_policy": snapshot.get("dns_policy") or cfg.dns_policy,
+        "dns_servers": snapshot.get("dns_servers") or [],
         "updated_at": snapshot.get("updated_at"),
     }

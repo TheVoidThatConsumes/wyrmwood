@@ -108,10 +108,14 @@ The zero-input default upstream is Cloudflare WARP through its **unofficial**
 client API. Cloudflare does not officially support third-party WireGuard
 clients, may rate-limit or change the API, and describes WARP as not designed
 to hide identity. WARP is therefore a convenience/free egress default, not an
-anonymity or availability guarantee. Host DNS is not modified unless an
-operator configures DNS separately; `uplink.kill_switch=true` adds fail-closed
-nftables output/forward rules (requires nftables) but does not constitute a
-DNS-leak-prevention claim. See `docs/REFERENCE.md` for details.
+anonymity or availability guarantee. Host DNS is unchanged by default
+(`uplink.dns_policy="unchanged"`); an operator can explicitly opt into
+`dns_policy="tunnel"`, which configures systemd-resolved per-link or backs up
+and rewrites a regular `/etc/resolv.conf` (restored on down/failure/uninstall)
+and drops non-loopback/non-tunnel DNS and DoT in the owned nftables output
+chain. This protects port 53/853 resolver paths but is not a claim about
+DNS-over-HTTPS on 443. `uplink.kill_switch=true` adds fail-closed nftables
+output/forward rules (requires nftables). See `docs/REFERENCE.md` for details.
 
 ### Cyber Resilience Act (EU) readiness
 

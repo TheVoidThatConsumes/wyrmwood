@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "product": "wyrmwood",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "event_schema": 1,
   "sigma": "2.1",
   "python": {
@@ -80,7 +80,7 @@
         "dates": null,
         "notes": "No LTS program or LTS dates have been announced; do not infer an LTS commitment from this file."
       },
-      "review": "0.7.0"
+      "review": "0.7.1"
     },
     "notice_period": {
       "status": "ratified",
@@ -139,6 +139,13 @@
     "state_dir": "/var/lib/wyrm/wyrm-uplink",
     "kill_switch_default": false,
     "host_dns_modified": false,
-    "post_quantum": "WireGuard PresharedKey supported; no native hybrid PQ handshake"
+    "post_quantum": "WireGuard PresharedKey supported; no native hybrid PQ handshake",
+    "host_dns_modified_by_default": false,
+    "dns_policy_default": "unchanged",
+    "dns_policy_values": [
+      "unchanged",
+      "tunnel"
+    ],
+    "dns_policy_tunnel_modifies_host_resolver": true
   }
 }

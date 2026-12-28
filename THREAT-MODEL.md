@@ -126,7 +126,10 @@ local (JSONL) or go to a local SIEM such as Oculi; no public relay.
   OpenVPN runs with privilege drop and fixed argv; the optional kill switch is
   fail-closed when enabled.
 - WARP is an unofficial convenience upstream and is not described as anonymity
-  or availability-guaranteed; host DNS is never silently modified.
+  or availability-guaranteed; host DNS is never silently modified. The opt-in
+  `uplink.dns_policy=tunnel` saves and restores a regular `/etc/resolv.conf` or
+  uses systemd-resolved per-link config, and its nft output chain rejects
+  non-loopback/non-tunnel port 53/853 egress.
 - Active response only affects traffic crossing this host (no over-the-air
   containment).
 - Deployment follows the supported compatibility boundary and disclosure

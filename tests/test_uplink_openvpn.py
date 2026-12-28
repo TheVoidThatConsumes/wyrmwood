@@ -80,6 +80,35 @@ def test_parse_rejects_traversal_and_bad_values(tmp_path):
         parse_ovpn(OVPN + "ca link.pem\n", tmp_path)
 
 
+def test_parse_ovpn_imports_dhcp_dns_metadata_without_rendering(tmp_path):
+    text = OVPN.replace("verb 3\n", "verb 3\ndhcp-option DNS 1.1.1.1 2606:4700:4700::1111\n")
+    parsed = parse_ovpn(text, tmp_path)
+    assert parsed["dns"] == ["1.1.1.1", "2606:4700:4700::1111"]
+    assert not any(d[0] == "dhcp-option" for d in parsed["directives"])
+    auth = tmp_path / "auth.txt"
+    auth.write_text("user\npass\n")
+    auth.chmod(0o600)
+    rendered = render_ovpn(
+        parsed, target_dir=tmp_path / "out", interface="wyrmup0", auth_file=auth
+    ).read_text()
+    assert not any(line.startswith("dhcp-option") for line in rendered.splitlines())
+    cfg = Config(
+        state_dir=str(tmp_path / "state"),
+        spool_dir=str(tmp_path / "s"),
+        alert_file=str(tmp_path / "a"),
+    )
+    store = OpenVpnStore(cfg)
+    rec = store.import_profile(text, name="proton", base_dir=tmp_path, auth_file=auth)
+    assert rec["dns"] == ["1.1.1.1", "2606:4700:4700::1111"]
+    for bad in (
+        "dhcp-option DOMAIN example.com",
+        "dhcp-option DNS not-an-ip",
+        "dhcp-option DNS 127.0.0.1",
+    ):
+        with pytest.raises(UplinkError):
+            parse_ovpn(OVPN + bad + "\n", tmp_path)
+
+
 def test_openvpn_store_import_and_remove(tmp_path):
     cfg = Config(state_dir=str(tmp_path / "state"), spool_dir=str(tmp_path / "s"), alert_file=str(tmp_path / "a"))
     store = OpenVpnStore(cfg)

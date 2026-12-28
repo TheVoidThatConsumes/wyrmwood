@@ -18,7 +18,12 @@ from pathlib import Path
 
 from wyrm.util import write_private_atomic
 
-from .uplink import UplinkError, ensure_private_dir, uplink_base
+from .uplink import (
+    UplinkError,
+    ensure_private_dir,
+    uplink_base,
+    validate_dns_servers,
+)
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$")
 INLINE_TAGS = {"ca", "cert", "key", "tls-auth", "tls-crypt", "tls-crypt-v2"}
@@ -89,6 +94,7 @@ def parse_ovpn(text: str, base_dir: str | os.PathLike[str]) -> dict:
     files: dict[str, bytes] = {}
     auth_user_pass = False
     auth_path: str | None = None
+    dns_servers: list[str] = []
     lines = str(text).splitlines()
     index = 0
     while index < len(lines):
@@ -129,6 +135,17 @@ def parse_ovpn(text: str, base_dir: str | os.PathLike[str]) -> dict:
         args = parts[1:]
         if key in FORBIDDEN:
             raise UplinkError(f"OpenVPN directive {key!r} is not allowed")
+        if key == "dhcp-option":
+            # Keep only DNS metadata for dns_policy=tunnel; never render the
+            # server-pushed DHCP option (pull-filter ignores those too).
+            if len(args) < 2 or args[0].lower() != "dns":
+                raise UplinkError(
+                    "OpenVPN dhcp-option is only supported for DNS metadata"
+                )
+            for server in validate_dns_servers(args[1:], label="OpenVPN DNS"):
+                if server not in dns_servers:
+                    dns_servers.append(server)
+            continue
         if key not in ALLOWED:
             raise UplinkError(f"unsupported OpenVPN directive: {key}")
         if not args and key not in {"client", "nobind", "persist-key", "persist-tun", "auth-nocache", "tls-client", "pull", "auth-user-pass", "disable-dco"}:
@@ -239,6 +256,7 @@ def parse_ovpn(text: str, base_dir: str | os.PathLike[str]) -> dict:
         "files": files,
         "auth_user_pass": auth_user_pass,
         "auth_path": auth_path,
+        "dns": dns_servers,
     }
 
 
@@ -476,6 +494,7 @@ class OpenVpnStore:
             "remote": remote,
             "remotes": remotes,
             "proto": proto,
+            "dns": list(parsed.get("dns") or []),
             "config": str(config_path.relative_to(self.base)),
             "config_sha256": config_sha256,
             "created_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),

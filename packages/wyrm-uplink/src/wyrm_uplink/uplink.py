@@ -113,6 +113,25 @@ def ensure_private_dir(path: str | os.PathLike[str]) -> Path:
     return target
 
 
+def validate_dns_servers(values, *, label: str = "DNS server") -> list[str]:
+    """Validate resolver IPs for uplink.dns_policy=tunnel (no hostnames)."""
+    servers: list[str] = []
+    for raw in values:
+        text = str(raw).strip()
+        try:
+            addr = ipaddress.ip_address(text)
+        except ValueError as exc:
+            raise UplinkError(f"invalid {label}: {text}") from exc
+        if addr.is_unspecified or addr.is_multicast or addr.is_loopback:
+            raise UplinkError(
+                f"{label} must be a unicast non-loopback address: {text}"
+            )
+        normalized = str(addr)
+        if normalized not in servers:
+            servers.append(normalized)
+    return servers
+
+
 def _key(value: str, label: str) -> str:
     try:
         raw = base64.b64decode(value, validate=True)

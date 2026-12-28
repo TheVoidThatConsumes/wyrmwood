@@ -68,11 +68,13 @@ def test_compatibility_identity_and_support_matrix():
     data = load(COMPATIBILITY)
     assert data["schema_version"] == 1
     assert data["product"] == "wyrmwood"
-    assert data["version"] == "0.7.0"
+    assert data["version"] == "0.7.1"
     assert data["event_schema"] == 1
     assert data["sigma"] == "2.1"
     assert data["uplink"]["warp_anonymity"] is False
     assert data["uplink"]["state_dir"] == "/var/lib/wyrm/wyrm-uplink"
+    assert data["uplink"]["dns_policy_default"] == "unchanged"
+    assert data["uplink"]["dns_policy_tunnel_modifies_host_resolver"] is True
     assert data["python"]["minimum"] == "3.11"
     assert set(data["python"]["supported"]) == {"3.11", "3.12", "3.13", "3.14"}
     platforms = {item["name"]: item for item in data["platforms"]}

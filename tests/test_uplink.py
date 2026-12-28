@@ -203,9 +203,22 @@ def test_uplink_config_defaults_and_validation():
     assert cfg.uplink.handshake_timeout == 180
     assert cfg.uplink.nft_table == "wyrmuplink"
     assert cfg.uplink.kill_switch is False
+    assert cfg.uplink.dns_policy == "unchanged"
+    assert cfg.uplink.dns_servers == []
     loaded = Config.from_dict({"uplink": {"enabled": True, "route_table": 44444}})
     assert loaded.uplink.enabled is True
     assert loaded.uplink.route_table == 44444
+    loaded = Config.from_dict(
+        {
+            "uplink": {
+                "dns_policy": "tunnel",
+                "dns_servers": ["1.1.1.1", "2606:4700:4700::1111"],
+            }
+        }
+    )
+    assert loaded.uplink.dns_policy == "tunnel"
+    assert loaded.uplink.dns_servers == ["1.1.1.1", "2606:4700:4700::1111"]
+    loaded.validate()
     for payload, match in (
         ({"interface": "bad iface"}, "uplink.interface"),
         ({"interface": "wlan1"}, "uplink.interface"),
@@ -215,6 +228,11 @@ def test_uplink_config_defaults_and_validation():
         ({"handshake_timeout": 10}, "uplink.handshake_timeout"),
         ({"nft_table": "bad name"}, "uplink.nft_table"),
         ({"kill_switch": "yes"}, "uplink.kill_switch"),
+        ({"dns_policy": "hijack"}, "uplink.dns_policy"),
+        ({"dns_servers": "1.1.1.1"}, "uplink.dns_servers"),
+        ({"dns_servers": ["dns.example.com"]}, "uplink.dns_servers"),
+        ({"dns_servers": ["127.0.0.1"]}, "uplink.dns_servers"),
+        ({"dns_servers": ["0.0.0.0"]}, "uplink.dns_servers"),
         ({"enabled": "yes"}, "uplink.enabled"),
     ):
         c = Config.from_dict({"uplink": payload})

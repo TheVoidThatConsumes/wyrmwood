@@ -24,7 +24,7 @@ Some detections are opt-in and off by default (`detect_wps`, `detect_malformed_i
 | `wyrm-vpn` | optional same-LAN WireGuard / IKEv2 endpoint with per-device profiles |
 | `wyrm-pot` | optional passive honeypot listeners with connection and rate caps |
 | `wyrm-canary` | URL/DNS/file tripwires with a local callback listener |
-| `wyrm-uplink` | outbound WireGuard uplink profiles with sticky country selection |
+| `wyrm-uplink` | outbound VPN uplink manager: Cloudflare WARP default plus WireGuard/OpenVPN profile imports |
 | `wyrmwood` | this meta-package: all of the above |
 
 ## Install

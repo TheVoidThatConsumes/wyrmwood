@@ -8,6 +8,7 @@ Records live state so teardown only removes what Wyrmwood created.
 from __future__ import annotations
 
 import grp
+import ipaddress
 import json
 import os
 import pwd
@@ -29,9 +30,17 @@ from wyrm.wireguard_runtime import (
 )
 
 from .openvpn import OpenVpnStore
-from .uplink import UplinkError, UplinkStore, ensure_private_dir, render_config
+from .uplink import (
+    UplinkError,
+    UplinkStore,
+    ensure_private_dir,
+    render_config,
+    validate_dns_servers,
+)
 
 LIVE_NAME = "live.json"
+RESOLV_CONF = Path("/etc/resolv.conf")
+RESOLV_BACKUP_NAME = "resolv.conf.orig"
 
 
 def _euid() -> int:
@@ -257,6 +266,105 @@ def _local_cidrs() -> list[tuple[int, str]]:
     return result
 
 
+def _resolved_active() -> bool:
+    """Whether systemd-resolved is the active host resolver."""
+    if not shutil.which("resolvectl") or not shutil.which("systemctl"):
+        return False
+    try:
+        proc = _run(
+            ["systemctl", "is-active", "--quiet", "systemd-resolved"],
+            ignore_error=True,
+        )
+    except UplinkError:
+        return False
+    return proc.returncode == 0
+
+
+def _read_resolv_file(
+    path: Path | None = None,
+) -> tuple[bytes | None, int, int | None, int | None]:
+    target = path or RESOLV_CONF
+    try:
+        info = os.lstat(target)
+    except FileNotFoundError:
+        return None, 0o644, None, None
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+        raise UplinkError(
+            f"{target} must be a regular file, not a symlink; enable "
+            "systemd-resolved or manage DNS with the system resolver"
+        )
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(target, flags)
+    except OSError as exc:
+        raise UplinkError(f"cannot read {target}: {exc}") from exc
+    try:
+        with os.fdopen(fd, "rb") as fh:
+            data = fh.read()
+    except OSError as exc:
+        raise UplinkError(f"cannot read {target}: {exc}") from exc
+    return data, stat.S_IMODE(info.st_mode), info.st_uid, info.st_gid
+
+
+def _write_resolv_file(
+    path: Path | None,
+    data: bytes,
+    *,
+    mode: int = 0o644,
+    uid: int | None = None,
+    gid: int | None = None,
+    create: bool = False,
+) -> None:
+    """Write the managed resolv.conf in place (unit only grants file access)."""
+    target = path or RESOLV_CONF
+    flags = os.O_WRONLY | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    if create:
+        flags |= os.O_CREAT
+    try:
+        fd = os.open(target, flags, mode)
+    except OSError as exc:
+        raise UplinkError(f"cannot write {target}: {exc}") from exc
+    try:
+        if os.geteuid() == 0:
+            os.fchmod(fd, mode)
+            if uid is not None and gid is not None:
+                os.fchown(fd, uid, gid)
+        else:
+            try:
+                os.fchmod(fd, mode)
+            except OSError:
+                pass
+        with os.fdopen(fd, "wb") as fh:
+            fd = -1
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+    except OSError as exc:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        raise UplinkError(f"cannot write {target}: {exc}") from exc
+
+
+def _render_managed_resolv(servers: list[str], original: bytes | None) -> bytes:
+    lines = [
+        "# Managed by wyrm-uplink (dns_policy=tunnel); restored by `wyrm uplink down`"
+    ]
+    lines.extend(f"nameserver {server}" for server in servers)
+    if original:
+        preserved: list[str] = []
+        for line in original.decode("utf-8", "replace").splitlines():
+            stripped = line.strip()
+            if stripped.startswith(("search ", "domain ", "options ")):
+                preserved.append(line)
+        if preserved:
+            lines.append("")
+            lines.extend(preserved)
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
 class UplinkEngine:
     def __init__(self, config: Config) -> None:
         self.config = config
@@ -291,6 +399,12 @@ class UplinkEngine:
             "rx_bytes": data.get("rx_bytes"),
             "tx_bytes": data.get("tx_bytes"),
             "kill_switch": bool(self.config.uplink.kill_switch),
+            "dns_policy": (data.get("dns") or {}).get("policy", self.config.uplink.dns_policy)
+            if isinstance(data.get("dns"), dict)
+            else self.config.uplink.dns_policy,
+            "dns_servers": (data.get("dns") or {}).get("servers", [])
+            if isinstance(data.get("dns"), dict)
+            else [],
             "updated_at": now_iso(),
         }
         try:
@@ -337,9 +451,12 @@ class UplinkEngine:
         downstream_iface: str | None = None,
     ) -> None:
         nft = shutil.which("nft")
+        dns_tunnel = self.config.uplink.dns_policy == "tunnel"
         if not nft:
             if self.config.uplink.kill_switch:
                 raise UplinkError("uplink.kill_switch requires nftables (nft)")
+            if dns_tunnel:
+                raise UplinkError("uplink.dns_policy=tunnel requires nftables (nft)")
             return
         table = self.config.uplink.nft_table
         _run([nft, "delete", "table", "inet", table], ignore_error=True)
@@ -350,40 +467,53 @@ class UplinkEngine:
             f"add rule inet {table} postmangle meta l4proto udp meta mark 0x{mark:x} ct mark set meta mark",
             f"add rule inet {table} premangle meta l4proto udp meta mark set ct mark",
         ]
-        if self.config.uplink.kill_switch:
+        if self.config.uplink.kill_switch or dns_tunnel:
+            output_policy = "drop" if self.config.uplink.kill_switch else "accept"
             lines.extend(
                 [
-                    f'add chain inet {table} output {{ type filter hook output priority 0; policy drop; }}',
+                    f'add chain inet {table} output {{ type filter hook output priority 0; policy {output_policy}; }}',
                     f'add rule inet {table} output oifname "lo" accept',
                     f'add rule inet {table} output oifname "{iface}" accept',
                 ]
             )
-            if kind == "wireguard":
-                lines.append(
-                    f"add rule inet {table} output meta mark 0x{mark:x} accept"
-                )
-            else:
-                proto = remote_proto if remote_proto in {"udp", "tcp"} else "udp"
-                endpoints = remote_endpoints
-                if endpoints is None:
-                    endpoints = [
-                        (addr, int(remote_port or 1194))
-                        for addr in (remote_ips or [])
-                    ]
-                for addr, port_no in endpoints:
-                    family = "ip6" if ":" in addr else "ip"
+            if self.config.uplink.kill_switch:
+                if kind == "wireguard":
                     lines.append(
-                        f"add rule inet {table} output {family} daddr {addr} {proto} dport {int(port_no)} accept"
+                        f"add rule inet {table} output meta mark 0x{mark:x} accept"
                     )
-            for family, cidr in _local_cidrs():
-                lines.append(f"add rule inet {table} output ip daddr {cidr} accept" if family == 4 else f"add rule inet {table} output ip6 daddr {cidr} accept")
-            if downstream_iface:
+                else:
+                    proto = remote_proto if remote_proto in {"udp", "tcp"} else "udp"
+                    endpoints = remote_endpoints
+                    if endpoints is None:
+                        endpoints = [
+                            (addr, int(remote_port or 1194))
+                            for addr in (remote_ips or [])
+                        ]
+                    for addr, port_no in endpoints:
+                        family = "ip6" if ":" in addr else "ip"
+                        lines.append(
+                            f"add rule inet {table} output {family} daddr {addr} {proto} dport {int(port_no)} accept"
+                        )
+            if dns_tunnel:
+                # Reject DNS/DoT that would otherwise leave via a physical
+                # interface, even when the resolver or an app targets a LAN
+                # server. Loopback and the tunnel interface were accepted above.
                 lines.extend(
                     [
-                        f"add chain inet {table} forward {{ type filter hook forward priority 0; policy accept; }}",
-                        f'add rule inet {table} forward iifname "{downstream_iface}" oifname != "{iface}" drop',
+                        f"add rule inet {table} output udp dport {{ 53, 853 }} drop",
+                        f"add rule inet {table} output tcp dport {{ 53, 853 }} drop",
                     ]
                 )
+            if self.config.uplink.kill_switch:
+                for family, cidr in _local_cidrs():
+                    lines.append(f"add rule inet {table} output ip daddr {cidr} accept" if family == 4 else f"add rule inet {table} output ip6 daddr {cidr} accept")
+                if downstream_iface:
+                    lines.extend(
+                        [
+                            f"add chain inet {table} forward {{ type filter hook forward priority 0; policy accept; }}",
+                            f'add rule inet {table} forward iifname "{downstream_iface}" oifname != "{iface}" drop',
+                        ]
+                    )
         script = "\n".join(lines) + "\n"
         _run([nft, "-f", "-"], input_text=script)
 
@@ -432,6 +562,139 @@ class UplinkEngine:
         _run([ip, "-4", "rule", "del", "lookup", str(table), "priority", str(prio + 2)], ignore_error=True)
         _run([ip, "-4", "rule", "add", "lookup", str(table), "priority", str(prio + 2)])
 
+    def _dns_servers(self, profile: dict) -> list[str]:
+        cfg = self.config.uplink
+        if cfg.dns_policy == "unchanged":
+            return []
+        raw = list(cfg.dns_servers) if cfg.dns_servers else list(profile.get("dns") or [])
+        if not raw:
+            raise UplinkError(
+                "uplink.dns_policy=tunnel requires uplink.dns_servers or "
+                "profile DNS IP metadata (WARP provides 1.1.1.1)"
+            )
+        servers = validate_dns_servers(raw, label="uplink DNS server")
+        if not servers:
+            raise UplinkError("uplink.dns_policy=tunnel requires at least one DNS server")
+        return servers
+
+    def _require_dns_via_uplink(self, server: str, iface: str) -> None:
+        ip = shutil.which("ip")
+        if not ip:
+            raise UplinkError("iproute2 (ip) is required for uplink.dns_policy=tunnel")
+        flag = "-6" if ":" in server else "-4"
+        proc = _run([ip, flag, "route", "get", server], ignore_error=True)
+        if proc.returncode != 0 or f"dev {iface}" not in (proc.stdout or ""):
+            raise UplinkError(
+                f"DNS server {server} is not routed through uplink interface "
+                f"{iface}; choose a resolver reachable through the tunnel"
+            )
+
+    def _apply_dns(self, profile: dict, iface: str) -> dict:
+        cfg = self.config.uplink
+        if cfg.dns_policy == "unchanged":
+            return {"policy": "unchanged", "servers": []}
+        servers = self._dns_servers(profile)
+        for server in servers:
+            self._require_dns_via_uplink(server, iface)
+        if _resolved_active():
+            try:
+                _run(["resolvectl", "dns", iface, *servers])
+                _run(["resolvectl", "domain", iface, "~."])
+            except Exception:
+                _run(["resolvectl", "revert", iface], ignore_error=True)
+                raise
+            return {
+                "policy": "tunnel",
+                "servers": servers,
+                "backend": "systemd-resolved",
+                "interface": iface,
+            }
+        original, mode, uid, gid = _read_resolv_file(RESOLV_CONF)
+        existed = original is not None
+        ensure_private_dir(self.store.base)
+        backup_path = self.store.base / RESOLV_BACKUP_NAME
+        if existed:
+            write_private_atomic(backup_path, original or b"")
+        content = _render_managed_resolv(servers, original)
+        try:
+            _write_resolv_file(
+                RESOLV_CONF,
+                content,
+                mode=mode,
+                uid=uid,
+                gid=gid,
+                create=not existed,
+            )
+        except Exception:
+            if existed:
+                try:
+                    _write_resolv_file(
+                        RESOLV_CONF,
+                        original or b"",
+                        mode=mode,
+                        uid=uid,
+                        gid=gid,
+                    )
+                except UplinkError:
+                    pass
+            else:
+                try:
+                    Path(RESOLV_CONF).unlink()
+                except OSError:
+                    pass
+            try:
+                backup_path.unlink()
+            except OSError:
+                pass
+            raise
+        return {
+            "policy": "tunnel",
+            "servers": servers,
+            "backend": "resolv.conf",
+            "path": str(RESOLV_CONF),
+            "backup": str(backup_path),
+            "existed": existed,
+            "mode": mode,
+            "uid": uid,
+            "gid": gid,
+        }
+
+    def _restore_dns(self, live: dict) -> None:
+        dns = live.get("dns")
+        if not isinstance(dns, dict) or dns.get("policy") != "tunnel":
+            return
+        backend = dns.get("backend")
+        if backend == "systemd-resolved":
+            iface = dns.get("interface") or live.get("interface")
+            if iface:
+                _run(["resolvectl", "revert", str(iface)], ignore_error=True)
+            return
+        if backend != "resolv.conf":
+            return
+        path = Path(str(dns.get("path") or RESOLV_CONF))
+        backup = Path(str(dns.get("backup") or ""))
+        if bool(dns.get("existed", True)):
+            try:
+                raw = backup.read_bytes()
+            except OSError as exc:
+                raise UplinkError(f"cannot restore resolver backup: {exc}") from exc
+            _write_resolv_file(
+                path,
+                raw,
+                mode=int(dns.get("mode") or 0o644),
+                uid=dns.get("uid"),
+                gid=dns.get("gid"),
+            )
+            try:
+                backup.unlink()
+            except OSError:
+                pass
+        else:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as exc:
+                raise UplinkError(f"cannot remove managed {path}: {exc}") from exc
+
     def _downstream_iface(self) -> str | None:
         vpn = self.config.vpn
         if not vpn.enabled:
@@ -443,6 +706,7 @@ class UplinkEngine:
         return vpn.interface
 
     def _cleanup_live(self, live: dict) -> None:
+        self._restore_dns(live)
         ip = shutil.which("ip")
         table = live.get("route_table")
         prio = live.get("rule_priority")
@@ -594,10 +858,13 @@ class UplinkEngine:
                 "allowed_ips": allowed,
                 "public_key": str(profile["public_key"]),
                 "created_interface": created,
+                "dns": {"policy": cfg.dns_policy, "servers": []},
                 "applied_at": now_iso(),
             }
+            live["dns"] = self._apply_dns(profile, iface)
             self._write_live(live)
             self._write_public_status({"state": "applied", **live})
+            dns_state = live["dns"]
             return {
                 "status": "applied",
                 "kind": "wireguard",
@@ -610,7 +877,8 @@ class UplinkEngine:
                 "rules": families,
                 "nft_table": cfg.nft_table,
                 "kill_switch": bool(cfg.kill_switch),
-                "dns_policy": "unchanged",
+                "dns_policy": dns_state.get("policy", "unchanged"),
+                "dns_servers": dns_state.get("servers", []),
                 "created_interface": created,
             }
         except Exception as exc:
@@ -627,6 +895,7 @@ class UplinkEngine:
                     "families": ["4", "6"] if any(":" in c for c in allowed) else ["4"],
                     "created_interface": created,
                     "daemon_pid": daemon_pid,
+                    "dns": {"policy": "unchanged", "servers": []},
                 }
                 self._cleanup_live(cleanup)
             self._clear_live()
@@ -680,6 +949,7 @@ class UplinkEngine:
             "config": str(config_path),
             "config_sha256": profile.get("config_sha256"),
             "created_interface": True,
+            "dns": {"policy": cfg.dns_policy, "servers": []},
             "applied_at": now_iso(),
         }
         cmd = [
@@ -731,8 +1001,10 @@ class UplinkEngine:
                 downstream_iface=self._downstream_iface(),
             )
             _write_rp_filter(iface)
+            live["dns"] = self._apply_dns(profile, iface)
             self._write_live(live)
             self._write_public_status({"state": "applied", **live})
+            dns_state = live["dns"]
             return {
                 "status": "applied",
                 "kind": "openvpn",
@@ -742,7 +1014,8 @@ class UplinkEngine:
                 "rule_priority": cfg.rule_priority,
                 "remote_ips": remote_ips,
                 "kill_switch": bool(cfg.kill_switch),
-                "dns_policy": "unchanged",
+                "dns_policy": dns_state.get("policy", "unchanged"),
+                "dns_servers": dns_state.get("servers", []),
                 "created_interface": True,
             }
         except Exception as exc:
@@ -787,9 +1060,12 @@ class UplinkEngine:
                 "rx_bytes": None,
                 "tx_bytes": None,
                 "peer_fingerprint": None,
+                "dns_policy": self.config.uplink.dns_policy,
+                "dns_servers": [],
             }
         iface = str(live.get("interface") or "")
         present, up = interface_state(iface)
+        dns = live.get("dns") if isinstance(live.get("dns"), dict) else {}
         base = {
             "kind": live.get("kind"),
             "name": live.get("name"),
@@ -800,6 +1076,8 @@ class UplinkEngine:
             "rx_bytes": None,
             "tx_bytes": None,
             "peer_fingerprint": None,
+            "dns_policy": dns.get("policy", self.config.uplink.dns_policy),
+            "dns_servers": dns.get("servers", []),
         }
         if not present:
             return {"state": "absent", **base}
@@ -876,6 +1154,7 @@ class UplinkEngine:
         if live is None:
             raise UplinkError("uplink service did not write live state")
         cfg = self.config.uplink
+        dns = live.get("dns") if isinstance(live.get("dns"), dict) else {}
         result = {
             "status": "applied",
             "kind": live.get("kind"),
@@ -884,7 +1163,8 @@ class UplinkEngine:
             "route_table": live.get("route_table"),
             "rule_priority": live.get("rule_priority"),
             "kill_switch": bool(cfg.kill_switch),
-            "dns_policy": "unchanged",
+            "dns_policy": dns.get("policy", cfg.dns_policy),
+            "dns_servers": dns.get("servers", []),
             "created_interface": bool(live.get("created_interface", True)),
         }
         if live.get("kind") == "wireguard":

@@ -388,6 +388,11 @@ class UplinkConfig:
     handshake_timeout: int = 180
     nft_table: str = "wyrmuplink"
     kill_switch: bool = False
+    # Opt-in resolver policy: "unchanged" preserves the host resolver;
+    # "tunnel" points the host resolver at upstream-routed servers and makes
+    # the nft output chain reject non-tunnel DNS/DoT.
+    dns_policy: str = "unchanged"
+    dns_servers: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -1185,6 +1190,28 @@ class Config:
             "uplink.nft_table is invalid",
         )
         check(isinstance(uplink.kill_switch, bool), "uplink.kill_switch must be boolean")
+        check(
+            uplink.dns_policy in {"unchanged", "tunnel"},
+            "uplink.dns_policy must be one of: unchanged, tunnel",
+        )
+        check(
+            isinstance(uplink.dns_servers, list)
+            and all(isinstance(server, str) and bool(server.strip()) for server in uplink.dns_servers),
+            "uplink.dns_servers must be a list of IP addresses",
+        )
+        if isinstance(uplink.dns_servers, list):
+            for server in uplink.dns_servers:
+                if not isinstance(server, str):
+                    continue
+                try:
+                    parsed = ipaddress.ip_address(server.strip())
+                except ValueError:
+                    errors.append(f"uplink.dns_servers entry is not an IP address: {server!r}")
+                    continue
+                if parsed.is_unspecified or parsed.is_multicast or parsed.is_loopback:
+                    errors.append(
+                        f"uplink.dns_servers entry must be a unicast non-loopback address: {server!r}"
+                    )
 
         if vpn.provider == "strongswan":
             strong = vpn.strongswan

@@ -91,6 +91,8 @@ except ImportError:  # pragma: no cover - exercised by the package matrix
             "up": False,
             "handshake_age_s": None,
             "kill_switch": False,
+            "dns_policy": "unchanged",
+            "dns_servers": [],
         }
 
 
