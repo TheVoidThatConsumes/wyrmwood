@@ -1028,6 +1028,24 @@ directions; `wyrm vpn down` tears down/stops both. `wyrm vpn status --json`
 and `wyrm vpn verify --json` include an `uplink` health field. Advanced
 upstream-only lifecycle remains under `wyrm vpn uplink ...`.
 
+For Oculi-managed enrollment, add `--oculi`:
+
+```bash
+sudo wyrm vpn up --oculi
+```
+
+This brings up the uplink and downstream server with **no local peer/QR**,
+pairs the local control API with Oculi (the same token/pairing flow as
+`wyrm control`), starts `wyrm-enforcer`/`wyrm-control` plus the verify and
+(strongSwan) per-device secrets timers, and tells the operator to issue the
+device profile from the **Oculi VPN panel**. On strongSwan, issuing an IKEv2
+PSK profile in Oculi creates that device's per-device identity; the root
+`wyrm-vpn-secrets` timer syncs it into swanctl, so the client connects to the
+ready downlink without any host-side peer command. `--peer`/`--public-key`
+are rejected with `--oculi`; optional `--oculi-config PATH` and
+`--oculi-token-file PATH` override Oculi's config/token locations. `--json`
+reports the pairing and next-step message without printing it.
+
 - Peer private keys are `0600` inside a `0700` directory. They are never
   printed, passed in argv, sent to Oculi, or included in events.
 - Each WireGuard peer gets a 256-bit `PresharedKey` by default, embedded in the

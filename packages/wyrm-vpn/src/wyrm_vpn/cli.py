@@ -230,6 +230,24 @@ def register(sub) -> None:
         action="store_true",
         help="advanced: register a fresh Cloudflare WARP device",
     )
+    vup.add_argument(
+        "--oculi",
+        action="store_true",
+        help="pair with Oculi and skip creating a local peer; issue device "
+        "profiles from the Oculi VPN panel",
+    )
+    vup.add_argument(
+        "--oculi-config",
+        default=None,
+        metavar="PATH",
+        help="advanced: Oculi server.json path for --oculi pairing",
+    )
+    vup.add_argument(
+        "--oculi-token-file",
+        default=None,
+        metavar="PATH",
+        help="advanced: token file path for --oculi pairing",
+    )
     vup.add_argument("--json", action="store_true")
     # QOL short verbs: `wyrm vpn android phone` is the happy path; the
     # explicit `profile issue --kind ...` form remains for compatibility.
@@ -685,6 +703,84 @@ def _enable_vpn_service(config: Config) -> bool:
     run_cmd(["systemctl", "restart", "wyrm-vpn.service"], timeout=150)
     run_cmd(["systemctl", "start", "wyrm-vpn-watch.service"], timeout=30)
     return True
+
+
+def _ensure_oculi_pairing(
+    config: Config,
+    config_path: str,
+    *,
+    oculi_config: str | None = None,
+    oculi_token_file: str | None = None,
+) -> dict:
+    """Reuse an existing Oculi pairing or create a fresh one."""
+    token_present = bool(config.control.token) or bool(
+        config.control.token_file
+        and Path(config.control.token_file).is_file()
+    )
+    if (
+        config.control.enabled
+        and token_present
+        and not oculi_config
+        and not oculi_token_file
+    ):
+        return {
+            "control_enabled": True,
+            "bind": config.control.bind,
+            "port": config.control.port,
+            "oculi_config": None,
+            "oculi_token_file": config.control.token_file,
+            "oculi_url": config.outputs.oculi_url,
+            "oculi_user_uid": None,
+            "reused": True,
+        }
+    from wyrm.pairing import pair_oculi
+
+    return pair_oculi(
+        config,
+        config_path,
+        oculi_config=oculi_config,
+        oculi_token_file=oculi_token_file,
+    )
+
+
+def _start_oculi_services(config: Config) -> dict:
+    """Enable/start the control API and timers used by Oculi profile issuance."""
+    if not shutil.which("systemctl"):
+        return {"control_started": False, "error": "systemctl not available"}
+    commands = [
+        ["systemctl", "enable", "--now", "wyrm-enforcer.service"],
+        ["systemctl", "enable", "wyrm-control.service"],
+        ["systemctl", "restart", "wyrm-control.service"],
+        ["systemctl", "enable", "--now", "wyrm-vpn-verify.timer"],
+    ]
+    if config.vpn.provider == "strongswan":
+        # Per-device IKEv2 profiles are written by the control API; the root
+        # timer syncs them into swanctl and triggers the downlink SAs.
+        commands.append(
+            ["systemctl", "enable", "--now", "wyrm-vpn-secrets.timer"]
+        )
+    for cmd in commands:
+        try:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return {
+                "control_started": False,
+                "error": f"{' '.join(cmd)} failed: {type(exc).__name__}",
+            }
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout or "").strip().splitlines()
+            tail = detail[-1][:200] if detail else f"exit {proc.returncode}"
+            return {
+                "control_started": False,
+                "error": f"{' '.join(cmd)} failed: {tail}",
+            }
+    return {"control_started": True}
 
 
 def _stop_vpn_services() -> bool:
@@ -1315,6 +1411,14 @@ def cmd_vpn(args) -> int:
         return 2
     if args.action == "up":
         config = _load(args)
+        oculi_mode = bool(getattr(args, "oculi", False))
+        if oculi_mode and (getattr(args, "peer", None) or getattr(args, "public_key", None)):
+            print(
+                "wyrm: --oculi does not create local peers; issue device "
+                "profiles from the Oculi VPN panel",
+                file=sys.stderr,
+            )
+            return 2
         if args.interface:
             config.vpn.interface = args.interface
         config.vpn.enabled = True
@@ -1325,6 +1429,7 @@ def cmd_vpn(args) -> int:
 
         peer = None
         profile = None
+        oculi_result = None
         try:
             profile = ensure_uplink_profile(
                 config,
@@ -1332,7 +1437,7 @@ def cmd_vpn(args) -> int:
                 auth_file=getattr(args, "auth_file", None),
                 refresh_warp=bool(getattr(args, "refresh_warp", False)),
             )
-            if config.vpn.provider == "wireguard":
+            if config.vpn.provider == "wireguard" and not oculi_mode:
                 from wyrm_vpn.vpn import get_provider as _get_provider
 
                 provider = _get_provider(config)
@@ -1351,6 +1456,19 @@ def cmd_vpn(args) -> int:
                             (item for item in active if item.name == "phone"),
                             active[0],
                         )
+            if oculi_mode:
+                from wyrm.pairing import PairingError
+
+                try:
+                    oculi_result = _ensure_oculi_pairing(
+                        config,
+                        args.config,
+                        oculi_config=getattr(args, "oculi_config", None),
+                        oculi_token_file=getattr(args, "oculi_token_file", None),
+                    )
+                except PairingError as exc:
+                    print(f"wyrm: {exc}", file=sys.stderr)
+                    return 2
             config.save(args.config)
         except Exception as exc:
             if isinstance(exc, (UplinkError, OSError)) or exc.__class__.__name__ == "WireguardRuntimeError":
@@ -1416,6 +1534,32 @@ def cmd_vpn(args) -> int:
             print(f"wyrm: vpn up failed: {exc}", file=sys.stderr)
             return 1
 
+        if oculi_mode:
+            from wyrm.pairing import oculi_running
+
+            services = _start_oculi_services(config)
+            if not services.get("control_started"):
+                try:
+                    down_all(config)
+                except Exception:
+                    pass
+                print(
+                    "wyrm: vpn up failed: "
+                    + str(services.get("error") or "control service start failed"),
+                    file=sys.stderr,
+                )
+                return 1
+            oculi_result = dict(oculi_result or {})
+            oculi_result["paired"] = True
+            oculi_result["control_started"] = True
+            oculi_result["panel"] = "VPN"
+            oculi_result["next"] = (
+                "open the Oculi VPN panel to issue a device profile"
+            )
+            oculi_result["oculi_restart_required"] = oculi_running(
+                oculi_result.get("oculi_user_uid")
+            )
+
         if peer is not None and not args.json:
             _print_peer_setup(config, peer)
 
@@ -1433,6 +1577,12 @@ def cmd_vpn(args) -> int:
                         "service": "wyrm-vpn.service" if used_service else None,
                         "peer": peer.to_dict() if peer is not None else None,
                         "profile": (profile or {}).get("name"),
+                        "mode": (
+                            "oculi"
+                            if oculi_mode
+                            else ("peer" if peer is not None else "uplink")
+                        ),
+                        "oculi": oculi_result if oculi_mode else None,
                         "vpn": vpn_result,
                         "uplink": uplink_result,
                     },
@@ -1461,6 +1611,24 @@ def cmd_vpn(args) -> int:
                     f"{uplink_result.get('name')} "
                     f"on {uplink_result.get('interface')}"
                 )
+            if oculi_mode:
+                print(
+                    "vpn: no local peer created; downlink server ready for "
+                    "Oculi-issued profiles"
+                )
+                print(
+                    f"oculi: paired"
+                    + (
+                        f" on 127.0.0.1:{oculi_result.get('port')}"
+                        if oculi_result.get("port")
+                        else ""
+                    )
+                )
+                print(
+                    "next: open the Oculi VPN panel to issue a device profile"
+                )
+                if oculi_result.get("oculi_restart_required"):
+                    print("Oculi: restart required to load the new token")
             if peer is not None:
                 print(f"peer {peer.name}: public key {peer.public_key}")
                 print(f"  allowed ips: {', '.join(peer.allowed_ips)}")

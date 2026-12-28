@@ -19,6 +19,12 @@ release for the VPN tools.
   `sudo wyrm vpn down` tears both directions down. Advanced options:
   `--peer NAME`, `--public-key`, `--uplink-profile FILE`, `--auth-file PATH`,
   `--refresh-warp`, `--l7`, `--interface`, `--json`.
+- **Oculi-managed enrollment.** `wyrm vpn up --oculi` brings up the uplink
+  and downstream server with no local peer/QR, pairs the control API with
+  Oculi, and directs the operator to issue the device profile from the Oculi
+  VPN panel. Per-device IKEv2 identities are created on profile issue and
+  synced into strongSwan by the root timer; `--peer`/`--public-key` are
+  rejected in this mode.
 - **Merged systemd lifecycle.** `wyrm-vpn.service` (ExecStart `vpn apply`,
   ExecStop `vpn down`) and `wyrm-vpn-watch.service` (handshake watch plus
   uplink reconcile every interval) replace the separate uplink apply/watch
