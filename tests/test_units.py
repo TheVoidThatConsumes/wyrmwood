@@ -237,6 +237,9 @@ def test_build_deb_wraps_installer():
     assert "--skip-packages" in build
     assert "packaging/install.sh" in build
     assert "Package: wyrmwood" in build
+    assert "userdel wyrm-openvpn" in build
+    assert "groupdel wyrm-openvpn" in build
+    assert "/etc/suricata/suricata-xfrmi.yaml" in build
     installer = (PACKAGING / "install.sh").read_text(encoding="utf-8")
     assert "--skip-packages" in installer
     assert "--oculi-ca" in installer

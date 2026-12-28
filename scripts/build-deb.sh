@@ -107,16 +107,14 @@ cat > "$STAGE/DEBIAN/prerm" <<'EOF'
 set -e
 # On upgrade the new package's postinst reinstalls and restarts everything;
 # running the uninstaller here would destroy deployment secrets (sealed PSK
-# credential, service drop-in, runtime secrets). Only clean up on remove.
+# credential, service drop-in, runtime secrets). On remove/purge, the
+# uninstaller stops services and removes installed files; dpkg calls postrm
+# with "purge" afterwards to remove config, state and service users.
 if [ "$1" = "upgrade" ]; then
   exit 0
 fi
 if [ -x /opt/wyrm/wyrm-src/packaging/uninstall.sh ]; then
-  if [ "$1" = "purge" ]; then
-    bash /opt/wyrm/wyrm-src/packaging/uninstall.sh --purge || true
-  else
-    bash /opt/wyrm/wyrm-src/packaging/uninstall.sh || true
-  fi
+  bash /opt/wyrm/wyrm-src/packaging/uninstall.sh || true
 fi
 exit 0
 EOF
@@ -126,8 +124,9 @@ cat > "$STAGE/DEBIAN/postrm" <<'EOF'
 #!/bin/sh
 set -e
 if [ "$1" = "purge" ]; then
-  systemctl disable --now wyrmd.service wyrm-vpn-verify.timer 2>/dev/null || true
-  rm -rf /opt/wyrm /etc/wyrm /var/lib/wyrm /var/log/wyrm
+  systemctl disable --now wyrmd.service wyrm-vpn-verify.timer wyrm-uplink.service wyrm-uplink-watch.timer 2>/dev/null || true
+  rm -rf /opt/wyrm /etc/wyrm /var/lib/wyrm /var/log/wyrm /run/wyrm
+  rm -f /usr/local/bin/wyrm
   rm -f /etc/systemd/system/wyrm*.service /etc/systemd/system/wyrm*.timer
   rm -f /etc/systemd/system/wyrm-vpn.service.d/10-wyrm-psk.conf
   rmdir /etc/systemd/system/wyrm-vpn.service.d 2>/dev/null || true
@@ -135,10 +134,16 @@ if [ "$1" = "purge" ]; then
   rm -f /etc/sysctl.d/99-wyrm-capture.conf
   rm -f /etc/modules-load.d/wyrm-wireguard.conf
   rm -f /etc/logrotate.d/wyrm
+  rm -f /etc/suricata/suricata-xfrmi.yaml /etc/suricata/suricata-wg0.yaml
   rm -f /etc/swanctl/wyrm.conf /etc/swanctl/wyrm-secrets.conf
+  rm -f /etc/swanctl/conf.d/wyrm.conf /etc/swanctl/private/wyrm.psk
+  rm -f /etc/credstore.encrypted/wyrm-psk.cred
+  rm -f /var/lib/systemd/timers/stamp-wyrm-*.timer /var/lib/systemd/timers/stamp-wyrm-*.service
   systemctl daemon-reload 2>/dev/null || true
   userdel wyrm 2>/dev/null || true
   groupdel wyrm 2>/dev/null || true
+  userdel wyrm-openvpn 2>/dev/null || true
+  groupdel wyrm-openvpn 2>/dev/null || true
 fi
 exit 0
 EOF
