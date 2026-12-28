@@ -57,6 +57,65 @@ class VpnError(ValueError):
     """Invalid VPN configuration or peer operation."""
 
 
+class UnifiedVpnError(VpnError):
+    """Failure while coordinating outbound uplink and downstream VPN."""
+
+
+def apply_all(config: Config) -> dict:
+    """Apply the enabled outbound uplink then the downstream VPN.
+
+    Uplink first (devices need egress); downstream second. If downstream apply
+    fails after an uplink was applied, tear the uplink back down before raising.
+    """
+    if not config.uplink.enabled and not config.vpn.enabled:
+        raise UnifiedVpnError(
+            "both VPN and uplink are disabled; set vpn.enabled or uplink.enabled"
+        )
+    uplink_result = None
+    if config.uplink.enabled:
+        from .engine import UplinkEngine
+        from .store import UplinkError
+
+        try:
+            uplink_result = UplinkEngine(config).apply()
+        except UplinkError as exc:
+            raise UnifiedVpnError(f"uplink apply failed: {exc}") from exc
+    vpn_result = None
+    if config.vpn.enabled:
+        try:
+            vpn_result = get_provider(config).apply()
+        except Exception as exc:
+            if uplink_result is not None:
+                from .engine import UplinkEngine
+
+                try:
+                    UplinkEngine(config).down()
+                except Exception:
+                    pass
+            raise UnifiedVpnError(f"downstream VPN apply failed: {exc}") from exc
+    return {"status": "applied", "vpn": vpn_result, "uplink": uplink_result}
+
+
+def down_all(config: Config) -> dict:
+    """Tear down downstream first, then outbound uplink; attempt both."""
+    errors: list[str] = []
+    vpn_result = None
+    try:
+        vpn_result = get_provider(config).down()
+    except Exception as exc:
+        errors.append(f"downstream VPN teardown failed: {exc}")
+    uplink_result = None
+    from .engine import UplinkEngine
+
+    try:
+        uplink_result = UplinkEngine(config).down()
+    except Exception as exc:
+        errors.append(f"uplink teardown failed: {exc}")
+    if errors:
+        raise UnifiedVpnError("; ".join(errors))
+    return {"status": "down", "vpn": vpn_result, "uplink": uplink_result}
+
+
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
