@@ -339,7 +339,6 @@ def test_cli_up_with_proton_wireguard_config(tmp_path, monkeypatch, capsys):
             "wireguard_go": None, "installed": [], "module_loaded": True,
         },
     )
-    monkeypatch.setattr(cli_mod, "_enable_uplink_service", lambda: None)
     monkeypatch.setattr(cli_mod, "_euid", lambda: 0)
     monkeypatch.setattr(
         engine_mod.UplinkEngine,
@@ -359,7 +358,7 @@ def test_cli_up_with_proton_wireguard_config(tmp_path, monkeypatch, capsys):
     assert "applied" in capsys.readouterr().out
 
 
-def test_cli_up_delegates_to_systemd_service_once(tmp_path, monkeypatch, capsys):
+def test_cli_up_with_proton_wireguard_config_json(tmp_path, monkeypatch, capsys):
     from types import SimpleNamespace
 
     from wyrm_vpn import cli as cli_mod
@@ -381,18 +380,12 @@ def test_cli_up_delegates_to_systemd_service_once(tmp_path, monkeypatch, capsys)
             "wireguard_go": None, "installed": [], "module_loaded": True,
         },
     )
-    monkeypatch.setattr(cli_mod, "_enable_uplink_service", lambda: True)
     monkeypatch.setattr(cli_mod, "_euid", lambda: 0)
-    monkeypatch.setattr(
-        engine_mod.UplinkEngine,
-        "apply",
-        lambda self: (_ for _ in ()).throw(AssertionError("must not double-apply")),
-    )
-    monkeypatch.setattr(
-        engine_mod.UplinkEngine,
-        "applied_result",
-        lambda self: {"status": "applied", "kind": "wireguard", "name": "proton", "interface": "wyrmup0"},
-    )
+    applied = {}
+    def fake_apply(self):
+        applied["ran"] = True
+        return {"status": "applied", "kind": "wireguard", "name": "proton", "interface": "wyrmup0"}
+    monkeypatch.setattr(engine_mod.UplinkEngine, "apply", fake_apply)
     rc = cmd_uplink(
         SimpleNamespace(
             config=str(config_path), action="up", file=str(source),
@@ -400,6 +393,7 @@ def test_cli_up_delegates_to_systemd_service_once(tmp_path, monkeypatch, capsys)
         )
     )
     assert rc == 0
+    assert applied["ran"] is True
     assert json.loads(capsys.readouterr().out)["status"] == "applied"
 
 
@@ -431,7 +425,6 @@ def test_cli_up_without_file_provisions_warp(tmp_path, monkeypatch, capsys):
         return store.selected()
 
     monkeypatch.setattr(warp_mod, "provision_warp", fake_provision)
-    monkeypatch.setattr(cli_mod, "_enable_uplink_service", lambda: None)
     monkeypatch.setattr(cli_mod, "_euid", lambda: 0)
     monkeypatch.setattr(
         engine_mod.UplinkEngine,
@@ -568,3 +561,88 @@ def test_cli_reconcile_and_warp_actions(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(warp_mod, "delete_warp", lambda store, name="warp": {"status": "deleted", "name": name})
     assert cmd_uplink(SimpleNamespace(config=str(config_path), action="warp", warp_action="delete", name=None, json=True)) == 0
     assert json.loads(capsys.readouterr().out)["status"] == "deleted"
+
+
+def test_ensure_uplink_profile_provisions_warp_by_default(tmp_path, monkeypatch):
+    from wyrm_vpn import cli as cli_mod
+    from wyrm_vpn import warp as warp_mod
+
+    monkeypatch.setattr(uplink.socket, "getaddrinfo", lambda *a, **k: [])
+    cfg = _config(tmp_path)
+    import wyrm.wireguard_runtime as wrt
+
+    monkeypatch.setattr(wrt, "ensure_wireguard", lambda **k: {"available": True})
+    calls = {}
+
+    def fake_provision(store, *, name="warp", refresh=False):
+        calls.update(name=name, refresh=refresh)
+        store.import_config(SAMPLE, name=name, provider="cloudflare-warp")
+        return store.selected()
+
+    monkeypatch.setattr(warp_mod, "provision_warp", fake_provision)
+    result = cli_mod.ensure_uplink_profile(cfg)
+    assert result["name"] == "warp"
+    assert calls == {"name": "warp", "refresh": False}
+
+
+def test_ensure_uplink_profile_reuses_selected_profile(tmp_path, monkeypatch):
+    from wyrm_vpn import cli as cli_mod
+    from wyrm_vpn import warp as warp_mod
+
+    monkeypatch.setattr(uplink.socket, "getaddrinfo", lambda *a, **k: [])
+    cfg = _config(tmp_path)
+    store = uplink.UplinkStore(cfg)
+    store.import_config(SAMPLE, name="existing")
+    store.use("existing")
+    monkeypatch.setattr(
+        warp_mod,
+        "provision_warp",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not provision WARP")),
+    )
+    result = cli_mod.ensure_uplink_profile(cfg)
+    assert result["name"] == "existing"
+
+
+def test_ensure_uplink_profile_refresh_warp_provisions_fresh(tmp_path, monkeypatch):
+    from wyrm_vpn import cli as cli_mod
+    from wyrm_vpn import warp as warp_mod
+
+    monkeypatch.setattr(uplink.socket, "getaddrinfo", lambda *a, **k: [])
+    cfg = _config(tmp_path)
+    store = uplink.UplinkStore(cfg)
+    store.import_config(SAMPLE, name="warp", provider="cloudflare-warp")
+    store.use("warp")
+    import wyrm.wireguard_runtime as wrt
+
+    monkeypatch.setattr(wrt, "ensure_wireguard", lambda **k: {"available": True})
+    calls = {}
+
+    def fake_provision(store, *, name="warp", refresh=False):
+        calls.update(name=name, refresh=refresh)
+        return store.selected()
+
+    monkeypatch.setattr(warp_mod, "provision_warp", fake_provision)
+    result = cli_mod.ensure_uplink_profile(cfg, refresh_warp=True)
+    assert result["name"] == "warp"
+    assert calls == {"name": "warp", "refresh": True}
+
+
+def test_ensure_uplink_profile_imports_explicit_profile(tmp_path, monkeypatch):
+    from wyrm_vpn import cli as cli_mod
+    from wyrm_vpn import warp as warp_mod
+
+    monkeypatch.setattr(uplink.socket, "getaddrinfo", lambda *a, **k: [])
+    cfg = _config(tmp_path)
+    source = tmp_path / "explicit.conf"
+    source.write_text(SAMPLE)
+    import wyrm.wireguard_runtime as wrt
+
+    monkeypatch.setattr(wrt, "ensure_wireguard", lambda **k: {"available": True})
+    monkeypatch.setattr(
+        warp_mod,
+        "provision_warp",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not provision WARP")),
+    )
+    result = cli_mod.ensure_uplink_profile(cfg, profile_file=str(source))
+    assert result["name"] == "explicit"
+    assert uplink.UplinkStore(cfg).selected()["name"] == "explicit"

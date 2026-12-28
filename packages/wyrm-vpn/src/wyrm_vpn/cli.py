@@ -210,6 +210,26 @@ def register(sub) -> None:
         help="use this client-generated public key for --peer "
         "(no private key is stored on this host)",
     )
+    vup.add_argument(
+        "--uplink-profile",
+        dest="uplink_profile",
+        default=None,
+        metavar="FILE",
+        help="advanced: import this WireGuard/OpenVPN uplink profile "
+        "(default: provision Cloudflare WARP with no input)",
+    )
+    vup.add_argument(
+        "--auth-file",
+        dest="auth_file",
+        default=None,
+        metavar="PATH",
+        help="advanced: credentials file for an imported OpenVPN profile",
+    )
+    vup.add_argument(
+        "--refresh-warp",
+        action="store_true",
+        help="advanced: register a fresh Cloudflare WARP device",
+    )
     vup.add_argument("--json", action="store_true")
     # QOL short verbs: `wyrm vpn android phone` is the happy path; the
     # explicit `profile issue --kind ...` form remains for compatibility.
@@ -498,6 +518,198 @@ def _write_vpn_setup(content: str, qr: bool) -> Path | None:
         except OSError:
             continue
     return None
+
+def ensure_uplink_profile(
+    config: Config,
+    *,
+    profile_file: str | None = None,
+    auth_file: str | None = None,
+    refresh_warp: bool = False,
+) -> dict:
+    """Ensure an outbound uplink profile is selected.
+
+    Explicit ``profile_file`` imports and selects that profile. Otherwise an
+    existing selection is reused; when none exists (or ``refresh_warp`` is
+    requested) a zero-input Cloudflare WARP profile is provisioned.
+    """
+    store = UplinkStore(config)
+    ovpn = OpenVpnStore(config)
+    if profile_file:
+        _kind, row = _import_file(
+            config,
+            store,
+            ovpn,
+            Path(profile_file),
+            auth_file=auth_file,
+        )
+        return row
+    selected = store.selected() or ovpn.selected()
+    if selected is not None and not refresh_warp:
+        return selected
+    from .warp import provision_warp
+    from wyrm.wireguard_runtime import ensure_wireguard
+
+    ensure_wireguard(install=True)
+    print(
+        "wyrm: provisioning Cloudflare WARP via its unofficial client API "
+        "(best-effort free egress; traffic exits via Cloudflare and this is "
+        "not an anonymity service; host DNS is unchanged)",
+        file=sys.stderr,
+    )
+    provision_warp(store, name="warp", refresh=bool(refresh_warp))
+    store.use("warp")
+    ovpn.clear_selected()
+    return store.selected() or {}
+
+
+def _print_peer_setup(
+    config: Config,
+    peer,
+    *,
+    endpoint_override: str | None = None,
+    full_tunnel: bool = False,
+) -> int:
+    """Print one WireGuard peer's config and terminal QR."""
+    from wyrm_vpn.vpn import (
+        build_peer_conf,
+        endpoint_for_client,
+        print_peer_qr,
+        record_profile,
+        server_public_key,
+    )
+
+    pubkey = server_public_key(config)
+    if not pubkey:
+        print(
+            "wyrm: cannot read server public key (wg not installed?)",
+            file=sys.stderr,
+        )
+        return 2
+    endpoint = endpoint_for_client(config, endpoint_override, with_port=True)
+    if not endpoint:
+        print(
+            "wyrm: no stable VPN endpoint; set vpn.endpoint_name (DNS name) "
+            "or vpn.public_endpoint, or pass --endpoint. Refusing to embed "
+            "a LAN IP in the profile.",
+            file=sys.stderr,
+        )
+        return 2
+    conf = build_peer_conf(
+        config, peer, pubkey, endpoint=endpoint, full_tunnel=full_tunnel
+    )
+    if conf is None:
+        print(
+            "wyrm: peer uses a client-generated key (nothing private is "
+            "stored here); create the tunnel in the app and use its "
+            f"public key:\n  peer public key: {peer.public_key}\n"
+            f"  endpoint: {endpoint}\n"
+            f"  allowed ips: {', '.join(peer.allowed_ips)}",
+            file=sys.stderr,
+        )
+        return 1
+    record_profile(config, kind="wireguard", endpoint=endpoint, content=conf)
+    if not print_peer_qr(conf):
+        print(
+            "wyrm: qrcode package missing; here is the config text "
+            "(pip install qrcode for the QR):\n",
+            file=sys.stderr,
+        )
+        print(conf)
+        return 1
+    print(conf)
+    print("scan with the WireGuard app: + -> Scan from QR code")
+    return 0
+
+
+def _collect_uplink_health(config: Config) -> dict:
+    try:
+        from .vpn import collect_uplink_health
+
+        return collect_uplink_health(config)
+    except Exception:
+        return {}
+
+
+def _ensure_strongswan_daemon(config: Config) -> None:
+    """Start charon when strongSwan is the selected provider (not enabled)."""
+    if config.vpn.provider != "strongswan" or not which("systemctl"):
+        return
+    active = run(["systemctl", "is-active", "strongswan.service"], timeout=15)
+    if active.returncode == 0:
+        return
+    start = run(["systemctl", "start", "strongswan.service"], timeout=30)
+    if start.returncode != 0:
+        from .vpn import VpnError
+
+        raise VpnError(
+            "strongSwan could not be started; install it first "
+            "(installer flag --with-ikev2)"
+        )
+
+
+def _enable_vpn_service(config: Config) -> bool:
+    """Enable the merged units and restart wyrm-vpn.service for one apply.
+
+    Returns False when the merged systemd unit is not installed (direct apply).
+    Raises VpnError when systemctl commands fail.
+    """
+    unit = Path("/etc/systemd/system/wyrm-vpn.service")
+    if not shutil.which("systemctl") or not unit.exists():
+        return False
+    from .vpn import VpnError
+
+    _ensure_strongswan_daemon(config)
+
+    def run_cmd(cmd: list[str], timeout: int) -> None:
+        try:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise VpnError(f"{' '.join(cmd)} failed: {type(exc).__name__}") from exc
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout or "").strip().splitlines()
+            tail = detail[-1][:200] if detail else f"exit {proc.returncode}"
+            raise VpnError(f"{' '.join(cmd)} failed: {tail}")
+
+    run_cmd(
+        ["systemctl", "enable", "wyrm-vpn.service", "wyrm-vpn-watch.service"],
+        timeout=30,
+    )
+    # Restart (not enable --now) guarantees a single apply pass, including
+    # when switching profiles while the service is already active.
+    run_cmd(["systemctl", "restart", "wyrm-vpn.service"], timeout=150)
+    run_cmd(["systemctl", "start", "wyrm-vpn-watch.service"], timeout=30)
+    return True
+
+
+def _stop_vpn_services() -> bool:
+    """Stop the merged units from outside systemd; ExecStop owns teardown."""
+    if os.environ.get("INVOCATION_ID") or not is_root():
+        return False
+    unit = Path("/etc/systemd/system/wyrm-vpn.service")
+    if not shutil.which("systemctl") or not unit.exists():
+        return False
+    from .vpn import VpnError
+
+    cmd = ["systemctl", "stop", "wyrm-vpn-watch.service", "wyrm-vpn.service"]
+    try:
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=60, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise VpnError(f"{' '.join(cmd)} failed: {type(exc).__name__}") from exc
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip().splitlines()
+        tail = detail[-1][:200] if detail else f"exit {proc.returncode}"
+        raise VpnError(f"{' '.join(cmd)} failed: {tail}")
+    return True
+
+
 def cmd_vpn_profile(args) -> int:
     from pathlib import Path
 
@@ -682,6 +894,7 @@ def cmd_vpn(args) -> int:
                 "error": str(exc)[:200],
             }
             rc = 1
+        result["uplink"] = _collect_uplink_health(config)
         if args.write_state:
             write_vpn_live_state(config, result)
             rc = 0
@@ -689,7 +902,7 @@ def cmd_vpn(args) -> int:
         return rc
 
     if args.action == "qr":
-        from wyrm_vpn.vpn import VpnError, WireGuardPeerStore, build_peer_conf, endpoint_for_client, print_peer_qr, record_profile, server_public_key
+        from wyrm_vpn.vpn import VpnError, WireGuardPeerStore
 
         if not is_root():
             print("wyrm: vpn qr requires root (wg show + peer key read)", file=sys.stderr)
@@ -710,44 +923,12 @@ def cmd_vpn(args) -> int:
         if not peer.active:
             print(f"wyrm: peer {args.peer} is revoked", file=sys.stderr)
             return 1
-        pubkey = server_public_key(config)
-        if not pubkey:
-            print("wyrm: cannot read server public key (wg not installed?)", file=sys.stderr)
-            return 2
-        endpoint = endpoint_for_client(config, args.endpoint, with_port=True)
-        if not endpoint:
-            print(
-                "wyrm: no stable VPN endpoint; set vpn.endpoint_name (DNS name) "
-                "or vpn.public_endpoint, or pass --endpoint. Refusing to embed "
-                "a LAN IP in the profile.",
-                file=sys.stderr,
-            )
-            return 2
-        conf = build_peer_conf(
-            config, peer, pubkey, endpoint=endpoint, full_tunnel=args.full_tunnel
+        return _print_peer_setup(
+            config,
+            peer,
+            endpoint_override=args.endpoint,
+            full_tunnel=args.full_tunnel,
         )
-        if conf is None:
-            print(
-                "wyrm: peer uses a client-generated key (nothing private is "
-                "stored here); create the tunnel in the app and use its "
-                f"public key:\n  peer public key: {pubkey}\n"
-                f"  endpoint: {endpoint}\n"
-                f"  allowed ips: {', '.join(peer.allowed_ips)}",
-                file=sys.stderr,
-            )
-            return 1
-        record_profile(config, kind="wireguard", endpoint=endpoint, content=conf)
-        if not print_peer_qr(conf):
-            print(
-                "wyrm: qrcode package missing; here is the config text "
-                "(pip install qrcode for the QR):\n",
-                file=sys.stderr,
-            )
-            print(conf)
-            return 1
-        print(conf)
-        print("scan with the WireGuard app: + -> Scan from QR code")
-        return 0
 
     if args.action == "enable-ikev2":
         import secrets
@@ -1133,62 +1314,153 @@ def cmd_vpn(args) -> int:
         print("  service start failed; run: sudo systemctl enable --now wyrm-vpn.service")
         return 2
     if args.action == "up":
-        from wyrm.config import Config as _Config
-
         config = _load(args)
         if args.interface:
             config.vpn.interface = args.interface
         config.vpn.enabled = True
+        config.vpn.nat = True
+        config.uplink.enabled = True
         if args.l7:
             config.vpn.suricata_interface = config.vpn.interface
-        config.save(args.config)
 
-        from wyrm_vpn.vpn import get_provider
-
-        provider = get_provider(config)
         peer = None
-        if args.peer:
-            peer, _created = provider.add_peer(args.peer, public_key=args.public_key)
-
-        # Reload so apply() sees the enabled flag written to disk.
-        config = _Config.load(args.config)
-        provider = get_provider(config)
-        result = provider.apply()
-
-        units_ok = True
-        if which("systemctl"):
-            proc = run(
-                [
-                    "systemctl",
-                    "enable",
-                    "--now",
-                    "wyrm-vpn.service",
-                    "wyrm-vpn-watch.service",
-                ],
-                timeout=30,
+        profile = None
+        try:
+            profile = ensure_uplink_profile(
+                config,
+                profile_file=getattr(args, "uplink_profile", None),
+                auth_file=getattr(args, "auth_file", None),
+                refresh_warp=bool(getattr(args, "refresh_warp", False)),
             )
-            units_ok = proc.returncode == 0
+            if config.vpn.provider == "wireguard":
+                from wyrm_vpn.vpn import get_provider as _get_provider
+
+                provider = _get_provider(config)
+                if args.peer:
+                    peer, _created = provider.add_peer(
+                        args.peer, public_key=args.public_key
+                    )
+                else:
+                    active = provider.list_peers()
+                    if not active:
+                        peer, _created = provider.add_peer(
+                            "phone", public_key=args.public_key
+                        )
+                    else:
+                        peer = next(
+                            (item for item in active if item.name == "phone"),
+                            active[0],
+                        )
+            config.save(args.config)
+        except Exception as exc:
+            if isinstance(exc, (UplinkError, OSError)) or exc.__class__.__name__ == "WireguardRuntimeError":
+                print(f"wyrm: {exc}", file=sys.stderr)
+                return 2
+            raise
+
+        from wyrm_vpn.vpn import apply_all, down_all
+
+        used_service = False
+        try:
+            _ensure_strongswan_daemon(config)
+            if _enable_vpn_service(config):
+                used_service = True
+                vpn_result = {
+                    "status": "applied",
+                    "provider": config.vpn.provider,
+                    "interface": (
+                        config.vpn.interface
+                        if config.vpn.provider == "wireguard"
+                        else None
+                    ),
+                    "address": (
+                        config.vpn.address
+                        if config.vpn.provider == "wireguard"
+                        else None
+                    ),
+                    "listen_port": (
+                        config.vpn.listen_port
+                        if config.vpn.provider == "wireguard"
+                        else None
+                    ),
+                }
+                if config.vpn.provider == "strongswan":
+                    vpn_result.update(
+                        {
+                            "connection": config.vpn.strongswan.connection,
+                            "psk": bool(
+                                config.vpn.strongswan.psk_file
+                                or config.vpn.strongswan.psk_credential
+                            ),
+                            "eap": config.vpn.strongswan.eap_username,
+                        }
+                    )
+                try:
+                    from .engine import UplinkEngine
+
+                    uplink_result = UplinkEngine(config).applied_result()
+                except Exception:
+                    uplink_result = {"status": "applied"}
+                result = {
+                    "status": "applied",
+                    "vpn": vpn_result,
+                    "uplink": uplink_result,
+                }
+            else:
+                result = apply_all(config)
+        except Exception as exc:
+            try:
+                down_all(config)
+            except Exception:
+                pass
+            print(f"wyrm: vpn up failed: {exc}", file=sys.stderr)
+            return 1
+
+        if peer is not None and not args.json:
+            _print_peer_setup(config, peer)
+
+        vpn_result = result.get("vpn") or {}
+        uplink_result = result.get("uplink") or {}
         if args.json:
             print(
                 json.dumps(
                     {
                         "status": result.get("status"),
-                        "interface": result.get("interface"),
-                        "address": result.get("address"),
-                        "listen_port": result.get("listen_port"),
-                        "units_enabled": units_ok,
+                        "interface": vpn_result.get("interface"),
+                        "address": vpn_result.get("address"),
+                        "listen_port": vpn_result.get("listen_port"),
+                        "units_enabled": used_service,
+                        "service": "wyrm-vpn.service" if used_service else None,
                         "peer": peer.to_dict() if peer is not None else None,
+                        "profile": (profile or {}).get("name"),
+                        "vpn": vpn_result,
+                        "uplink": uplink_result,
                     },
                     indent=2,
                     sort_keys=True,
                 )
             )
-        else:
-            print(
-                f"vpn up: {result.get('interface')} {result.get('address')} "
-                f"listen={result.get('listen_port')}, "
-                f"units={'enabled' if units_ok else 'systemctl failed'}"
-            )
+        elif result.get("status") == "applied":
+            if vpn_result:
+                if vpn_result.get("provider") == "strongswan":
+                    print(
+                        f"vpn up: {vpn_result.get('connection')} "
+                        f"(provider=strongswan), "
+                        f"units={'enabled' if used_service else 'direct'}"
+                    )
+                else:
+                    print(
+                        f"vpn up: {vpn_result.get('interface')} "
+                        f"{vpn_result.get('address')} "
+                        f"listen={vpn_result.get('listen_port')}, "
+                        f"units={'enabled' if used_service else 'direct'}"
+                    )
+            if uplink_result:
+                print(
+                    f"uplink: applied {uplink_result.get('kind', 'wireguard')} "
+                    f"{uplink_result.get('name')} "
+                    f"on {uplink_result.get('interface')}"
+                )
             if peer is not None:
                 print(f"peer {peer.name}: public key {peer.public_key}")
                 print(f"  allowed ips: {', '.join(peer.allowed_ips)}")
@@ -1198,8 +1470,11 @@ def cmd_vpn(args) -> int:
                     print("  client-supplied key: no private key stored on this host")
                 else:
                     print(
-                        f"  client private key file: {config.vpn.peer_dir}/{peer.name}.key (0600)"
+                        f"  client private key file: "
+                        f"{config.vpn.peer_dir}/{peer.name}.key (0600)"
                     )
+        else:
+            print(f"vpn up: {result.get('status')}")
         return 0 if result.get("status") == "applied" else 1
 
     if args.action == "enable-l7":
@@ -1251,6 +1526,7 @@ def cmd_vpn(args) -> int:
 
     if args.action == "status":
         data = provider.status()
+        data["uplink"] = _collect_uplink_health(config)
         if args.json:
             print(json.dumps(data, indent=2, sort_keys=True))
         else:
@@ -1294,6 +1570,13 @@ def cmd_vpn(args) -> int:
                             )
                 except Exception:
                     pass
+            uplink_state = data.get("uplink") or {}
+            if uplink_state:
+                print(
+                    f"uplink: {uplink_state.get('state')} "
+                    f"{(uplink_state.get('kind') or '')} "
+                    f"{(uplink_state.get('interface') or '')}".rstrip()
+                )
         return 0
 
     if args.action == "add-peer":
@@ -1406,9 +1689,12 @@ def cmd_vpn(args) -> int:
         return 0
 
     if args.action == "apply":
-        result = provider.apply()
+        from wyrm_vpn.vpn import apply_all
+
+        result = apply_all(config)
+        vpn_result = result.get("vpn")
         event = None
-        if result.get("server_key_generated"):
+        if isinstance(vpn_result, dict) and vpn_result.get("server_key_generated"):
             try:
                 event = _queue_vpn_event(
                     config,
@@ -1417,63 +1703,107 @@ def cmd_vpn(args) -> int:
                 )
             except Exception as exc:
                 event = {"status": "error", "reason": str(exc)}
-        result["event"] = event
+            vpn_result["event"] = event
+            result["event"] = event
         if args.json:
             print(json.dumps(result, indent=2, sort_keys=True))
-        elif result.get("provider") == "strongswan":
-            extras = []
-            if result.get("eap"):
-                extras.append(f"eap={result['eap']}")
-            if result.get("psk"):
-                extras.append("psk")
-            print(
-                f"vpn applied: {result.get('connection')} "
-                f"(provider=strongswan{', ' + ', '.join(extras) if extras else ''})"
-            )
-            nat = result.get("nat")
-            if nat:
-                print(
-                    "nat: forwarding enabled, MSS clamped, masqueraded "
-                    + ", ".join(nat.get("masqueraded_subnets", []))
-                )
-            else:
-                print("no routes, NAT, forwarding, DNS, or firewall rules changed")
-            firewall = result.get("firewall")
-            if firewall:
-                print(f"firewall: {firewall}")
         else:
-            print(
-                f"vpn applied: {result['interface']} {result['address']} "
-                f"listen={result['listen_port']}, {result['peers']} peer(s)"
-            )
-            nat = result.get("nat")
-            if nat:
+            if isinstance(vpn_result, dict):
+                if vpn_result.get("provider") == "strongswan":
+                    extras = []
+                    if vpn_result.get("eap"):
+                        extras.append(f"eap={vpn_result['eap']}")
+                    if vpn_result.get("psk"):
+                        extras.append("psk")
+                    print(
+                        f"vpn applied: {vpn_result.get('connection')} "
+                        f"(provider=strongswan"
+                        f"{', ' + ', '.join(extras) if extras else ''})"
+                    )
+                    nat = vpn_result.get("nat")
+                    if nat:
+                        print(
+                            "nat: forwarding enabled, MSS clamped, masqueraded "
+                            + ", ".join(nat.get("masqueraded_subnets", []))
+                        )
+                    else:
+                        print(
+                            "no routes, NAT, forwarding, DNS, or firewall rules changed"
+                        )
+                    firewall = vpn_result.get("firewall")
+                    if firewall:
+                        print(f"firewall: {firewall}")
+                elif "interface" in vpn_result:
+                    print(
+                        f"vpn applied: {vpn_result['interface']} "
+                        f"{vpn_result['address']} "
+                        f"listen={vpn_result['listen_port']}, "
+                        f"{vpn_result['peers']} peer(s)"
+                    )
+                    nat = vpn_result.get("nat")
+                    if nat:
+                        print(
+                            "nat: forwarding enabled, MSS clamped, masqueraded "
+                            + ", ".join(nat.get("masqueraded_subnets", []))
+                        )
+                    else:
+                        print(
+                            "no routes, NAT, forwarding, DNS, or firewall rules changed"
+                        )
+                    if event:
+                        detail = event.get("id") or event.get("reason", "")
+                        print(f"event: {event.get('status')} {detail}".rstrip())
+            uplink_result = result.get("uplink")
+            if isinstance(uplink_result, dict):
                 print(
-                    "nat: forwarding enabled, MSS clamped, masqueraded "
-                    + ", ".join(nat.get("masqueraded_subnets", []))
+                    f"uplink: applied {uplink_result.get('kind', 'wireguard')} "
+                    f"{uplink_result.get('name')} "
+                    f"on {uplink_result.get('interface')}"
                 )
-            else:
-                print("no routes, NAT, forwarding, DNS, or firewall rules changed")
-            if event:
-                detail = event.get("id") or event.get("reason", "")
-                print(f"event: {event.get('status')} {detail}".rstrip())
         _report_event_failure(event)
         return 0
 
     if args.action == "down":
-        result = provider.down()
+        if _stop_vpn_services():
+            result = {"status": "down", "service": "wyrm-vpn.service"}
+            if args.json:
+                print(json.dumps(result, indent=2, sort_keys=True))
+            else:
+                print(
+                    "vpn down: wyrm-vpn.service stopped "
+                    "(uplink + tunnel torn down)"
+                )
+            return 0
+        from wyrm_vpn.vpn import down_all
+
+        result = down_all(config)
         if args.json:
             print(json.dumps(result, indent=2, sort_keys=True))
-        elif result["status"] == "down":
-            if "interface" in result:
-                print(f"vpn down: {result['interface']} removed")
-            else:
-                print(f"vpn down: {result.get('connection')} (strongswan) terminated")
         else:
-            if "interface" in result:
-                print(f"vpn down: {result['interface']} already absent")
-            else:
-                print("vpn down: already absent (strongswan)")
+            vpn_result = result.get("vpn") or {}
+            if vpn_result:
+                if vpn_result.get("status") == "down":
+                    if "interface" in vpn_result:
+                        print(f"vpn down: {vpn_result['interface']} removed")
+                    else:
+                        print(
+                            f"vpn down: {vpn_result.get('connection')} "
+                            "(strongswan) terminated"
+                        )
+                else:
+                    if "interface" in vpn_result:
+                        print(
+                            f"vpn down: {vpn_result['interface']} already absent"
+                        )
+                    else:
+                        print("vpn down: already absent (strongswan)")
+            uplink_result = result.get("uplink") or {}
+            if uplink_result:
+                label = uplink_result.get("name") or uplink_result.get("interface")
+                if uplink_result.get("status") == "down":
+                    print(f"uplink down: {label} removed")
+                else:
+                    print(f"uplink down: {uplink_result.get('status')}")
         return 0
 
     if args.action == "watch":
@@ -1633,48 +1963,6 @@ def _import_file(config, store: UplinkStore, ovpn: OpenVpnStore, path: Path, *, 
     return "wireguard", endpoint.public()
 
 
-def _enable_uplink_service() -> bool:
-    """Enable and restart the systemd uplink owner for one apply pass."""
-    import shutil
-    import subprocess
-
-    unit = Path("/etc/systemd/system/wyrm-uplink.service")
-    if not shutil.which("systemctl") or not unit.exists():
-        return False
-
-    def run(cmd: list[str], timeout: int) -> int:
-        try:
-            proc = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise UplinkError(f"{' '.join(cmd)} failed: {type(exc).__name__}") from exc
-        if proc.returncode != 0:
-            detail = (proc.stderr or proc.stdout or "").strip().splitlines()
-            tail = detail[-1][:200] if detail else f"exit {proc.returncode}"
-            raise UplinkError(f"{' '.join(cmd)} failed: {tail}")
-        return proc.returncode
-
-    run(
-        [
-            "systemctl",
-            "enable",
-            "wyrm-uplink.service",
-            "wyrm-uplink-watch.timer",
-        ],
-        timeout=30,
-    )
-    # Restart (not `enable --now`) guarantees a single apply pass, including
-    # when switching profiles while the service is already active.
-    run(["systemctl", "restart", "wyrm-uplink.service"], timeout=150)
-    run(["systemctl", "start", "wyrm-uplink-watch.timer"], timeout=30)
-    return True
-
-
 def cmd_uplink(args) -> int:
     config = _load(args)
     store = UplinkStore(config)
@@ -1762,10 +2050,7 @@ def cmd_uplink(args) -> int:
             config.uplink.enabled = True
             config.save(args.config)
             engine = UplinkEngine(config)
-            if _enable_uplink_service():
-                result = engine.applied_result()
-            else:
-                result = engine.apply()
+            result = engine.apply()
             if as_json:
                 print(json.dumps(result, indent=2, sort_keys=True))
             else:

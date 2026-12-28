@@ -271,3 +271,86 @@ def test_strongswan_watch_missing_log_is_best_effort(tmp_path):
     assert result["status"] == "ok"
     assert result["events"] == 0
     assert result["queued"] == 0
+
+
+def test_vpn_watch_reconciles_enabled_uplink(tmp_path, monkeypatch):
+    from wyrm_vpn import engine as engine_mod
+
+    cfg = make_config(tmp_path)
+    cfg.uplink.enabled = True
+    path = cfg.save(tmp_path / "config.json")
+    monkeypatch.setattr(watch_mod, "read_wg_peers", lambda interface: {})
+    calls = []
+
+    class FakeEngine:
+        def __init__(self, config):
+            self.config = config
+
+        def reconcile(self):
+            calls.append(self.config.uplink.enabled)
+            return {"status": "ok"}
+
+    monkeypatch.setattr(engine_mod, "UplinkEngine", FakeEngine)
+    sleeps = []
+
+    def fake_sleep(seconds):
+        sleeps.append(seconds)
+        cfg.vpn.enabled = False
+        cfg.save(path)
+
+    monkeypatch.setattr(watch_mod.time, "sleep", fake_sleep)
+    result = run_watch(cfg, interval=1, config_path=str(path))
+    assert result["status"] == "stopped"
+    assert sleeps == [1]
+    assert calls == [True]
+
+
+def test_vpn_watch_reconcile_error_does_not_stop_watcher(tmp_path, monkeypatch):
+    from wyrm_vpn import engine as engine_mod
+
+    cfg = make_config(tmp_path)
+    cfg.uplink.enabled = True
+    path = cfg.save(tmp_path / "config.json")
+    monkeypatch.setattr(watch_mod, "read_wg_peers", lambda interface: {})
+    calls = []
+
+    class FailingEngine:
+        def __init__(self, config):
+            pass
+
+        def reconcile(self):
+            calls.append("called")
+            raise RuntimeError("uplink engine exploded")
+
+    monkeypatch.setattr(engine_mod, "UplinkEngine", FailingEngine)
+    sleeps = []
+
+    def fake_sleep(seconds):
+        sleeps.append(seconds)
+        cfg.vpn.enabled = False
+        cfg.save(path)
+
+    monkeypatch.setattr(watch_mod.time, "sleep", fake_sleep)
+    result = run_watch(cfg, interval=1, config_path=str(path))
+    assert result["status"] == "stopped"
+    assert sleeps == [1]
+    assert calls == ["called"]
+
+
+def test_vpn_watch_once_does_not_reconcile_uplink(tmp_path, monkeypatch):
+    from wyrm_vpn import engine as engine_mod
+
+    cfg = make_config(tmp_path)
+    cfg.uplink.enabled = True
+    monkeypatch.setattr(watch_mod, "read_wg_peers", lambda interface: {})
+
+    class ForbiddenEngine:
+        def __init__(self, config):
+            pass
+
+        def reconcile(self):
+            raise AssertionError("--once watcher must be side-effect free")
+
+    monkeypatch.setattr(engine_mod, "UplinkEngine", ForbiddenEngine)
+    result = run_watch(cfg, once=True)
+    assert result["status"] == "ok"

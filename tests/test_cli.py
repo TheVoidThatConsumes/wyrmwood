@@ -256,8 +256,307 @@ def test_vpn_enable_l7_applies_by_default(tmp_path, monkeypatch):
     assert applied.get("ran") is True
 
 
-def test_vpn_up_is_one_command(tmp_path, monkeypatch):
-    import subprocess
+def _unified_vpn_config(tmp_path, *, provider="wireguard"):
+    cfg = Config(
+        state_dir=str(tmp_path / "state"),
+        spool_dir=str(tmp_path / "spool"),
+        alert_file=str(tmp_path / "alerts.jsonl"),
+    )
+    cfg.vpn.provider = provider
+    cfg.vpn.peer_dir = str(tmp_path / "peers")
+    cfg.vpn.private_key_file = str(tmp_path / "wg.key")
+    cfg.vpn.endpoint_name = "wyrm.test"
+    if provider == "strongswan":
+        cfg.vpn.strongswan.per_device_psk = True
+    return cfg
+
+
+def test_vpn_up_defaults_to_warp_and_creates_phone_peer(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from wyrm_vpn import cli as cli_module
+    from wyrm_vpn import vpn as vpn_module
+    from wyrm_vpn.cli import cmd_vpn
+
+    path = tmp_path / "config.json"
+    _unified_vpn_config(tmp_path).save(path)
+    calls = {}
+
+    def fake_ensure(config, *, profile_file=None, auth_file=None, refresh_warp=False):
+        calls.update(
+            profile_file=profile_file,
+            auth_file=auth_file,
+            refresh_warp=refresh_warp,
+        )
+        return {"name": "warp", "provider": "cloudflare-warp"}
+
+    applied = {}
+
+    def fake_apply_all(config):
+        applied["peers"] = [
+            peer.name for peer in vpn_module.WireGuardProvider(config).list_peers()
+        ]
+        return {
+            "status": "applied",
+            "vpn": {
+                "status": "applied",
+                "interface": config.vpn.interface,
+                "address": config.vpn.address,
+                "listen_port": config.vpn.listen_port,
+            },
+            "uplink": {
+                "status": "applied",
+                "kind": "wireguard",
+                "name": "warp",
+                "interface": config.uplink.interface,
+            },
+        }
+
+    monkeypatch.setattr(cli_module, "ensure_uplink_profile", fake_ensure)
+    monkeypatch.setattr(cli_module, "_enable_vpn_service", lambda config: False)
+    monkeypatch.setattr(cli_module, "_ensure_strongswan_daemon", lambda config: None)
+    monkeypatch.setattr(vpn_module, "apply_all", fake_apply_all)
+    monkeypatch.setattr(vpn_module, "server_public_key", lambda config: "SERVERKEY")
+    monkeypatch.setattr(vpn_module, "print_peer_qr", lambda conf: True)
+
+    rc = cmd_vpn(
+        SimpleNamespace(
+            action="up",
+            config=str(path),
+            interface="wg7",
+            l7=True,
+            peer=None,
+            public_key=None,
+            uplink_profile=None,
+            auth_file=None,
+            refresh_warp=False,
+            json=False,
+        )
+    )
+    assert rc == 0
+    cfg = Config.load(path)
+    assert cfg.uplink.enabled is True
+    assert cfg.vpn.enabled is True
+    assert cfg.vpn.nat is True
+    assert cfg.vpn.interface == "wg7"
+    assert cfg.vpn.suricata_interface == "wg7"
+    assert calls == {"profile_file": None, "auth_file": None, "refresh_warp": False}
+    assert applied["peers"] == ["phone"]
+    out = capsys.readouterr().out
+    assert "uplink: applied" in out
+    assert "scan with the WireGuard app" in out
+    assert "phone" in out
+
+
+def test_vpn_up_is_idempotent_with_existing_peer(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from wyrm_vpn import cli as cli_module
+    from wyrm_vpn import vpn as vpn_module
+    from wyrm_vpn.cli import cmd_vpn
+
+    path = tmp_path / "config.json"
+    cfg = _unified_vpn_config(tmp_path)
+    cfg.save(path)
+    existing, created = vpn_module.WireGuardProvider(cfg).add_peer("phone")
+    assert created is True
+
+    ensure_calls = []
+    monkeypatch.setattr(
+        cli_module,
+        "ensure_uplink_profile",
+        lambda config, **kwargs: ensure_calls.append(kwargs) or {"name": "warp"},
+    )
+    monkeypatch.setattr(cli_module, "_enable_vpn_service", lambda config: False)
+    monkeypatch.setattr(cli_module, "_ensure_strongswan_daemon", lambda config: None)
+    monkeypatch.setattr(
+        vpn_module,
+        "apply_all",
+        lambda config: {
+            "status": "applied",
+            "vpn": {"status": "applied", "interface": config.vpn.interface},
+            "uplink": {"status": "applied", "name": "warp", "interface": "wyrmup0"},
+        },
+    )
+    monkeypatch.setattr(vpn_module, "server_public_key", lambda config: "SERVERKEY")
+    monkeypatch.setattr(vpn_module, "print_peer_qr", lambda conf: True)
+    args = SimpleNamespace(
+        action="up",
+        config=str(path),
+        interface=None,
+        l7=False,
+        peer=None,
+        public_key=None,
+        uplink_profile=None,
+        auth_file=None,
+        refresh_warp=False,
+        json=True,
+    )
+    assert cmd_vpn(args) == 0
+    assert cmd_vpn(args) == 0
+    peers = vpn_module.WireGuardProvider(Config.load(path)).list_peers()
+    assert [peer.name for peer in peers] == ["phone"]
+    assert peers[0].public_key == existing.public_key
+    assert ensure_calls and all(call["refresh_warp"] is False for call in ensure_calls)
+
+
+def test_vpn_up_strongswan_does_not_create_wireguard_peer(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from wyrm_vpn import cli as cli_module
+    from wyrm_vpn import vpn as vpn_module
+    from wyrm_vpn.cli import cmd_vpn
+
+    path = tmp_path / "config.json"
+    _unified_vpn_config(tmp_path, provider="strongswan").save(path)
+    applied = {}
+
+    def fake_apply_all(config):
+        applied["called"] = True
+        return {
+            "status": "applied",
+            "vpn": {
+                "status": "applied",
+                "provider": "strongswan",
+                "connection": "wyrm",
+                "psk": True,
+            },
+            "uplink": {
+                "status": "applied",
+                "kind": "wireguard",
+                "name": "warp",
+                "interface": "wyrmup0",
+            },
+        }
+
+    monkeypatch.setattr(
+        cli_module, "ensure_uplink_profile", lambda config, **kwargs: {"name": "warp"}
+    )
+    monkeypatch.setattr(cli_module, "_enable_vpn_service", lambda config: False)
+    monkeypatch.setattr(cli_module, "_ensure_strongswan_daemon", lambda config: None)
+    monkeypatch.setattr(vpn_module, "apply_all", fake_apply_all)
+
+    rc = cmd_vpn(
+        SimpleNamespace(
+            action="up",
+            config=str(path),
+            interface=None,
+            l7=False,
+            peer=None,
+            public_key=None,
+            uplink_profile=None,
+            auth_file=None,
+            refresh_warp=False,
+            json=False,
+        )
+    )
+    assert rc == 0
+    assert applied["called"] is True
+    peer_dir = tmp_path / "peers"
+    assert not peer_dir.exists() or not list(peer_dir.glob("*.json"))
+    out = capsys.readouterr().out
+    assert "uplink: applied" in out
+    assert "scan with the WireGuard app" not in out
+
+
+def test_vpn_up_uses_merged_service_without_double_apply(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from wyrm_vpn import cli as cli_module
+    from wyrm_vpn import engine as engine_mod
+    from wyrm_vpn import vpn as vpn_module
+    from wyrm_vpn.cli import cmd_vpn
+
+    path = tmp_path / "config.json"
+    _unified_vpn_config(tmp_path).save(path)
+    monkeypatch.setattr(
+        cli_module, "ensure_uplink_profile", lambda config, **kwargs: {"name": "warp"}
+    )
+    monkeypatch.setattr(cli_module, "_ensure_strongswan_daemon", lambda config: None)
+    monkeypatch.setattr(cli_module, "_enable_vpn_service", lambda config: True)
+    monkeypatch.setattr(
+        vpn_module,
+        "apply_all",
+        lambda config: (_ for _ in ()).throw(
+            AssertionError("service restart owns the single apply pass")
+        ),
+    )
+    monkeypatch.setattr(
+        engine_mod.UplinkEngine,
+        "applied_result",
+        lambda self: {
+            "status": "applied",
+            "kind": "wireguard",
+            "name": "warp",
+            "interface": "wyrmup0",
+        },
+    )
+    monkeypatch.setattr(vpn_module, "server_public_key", lambda config: "SERVERKEY")
+    monkeypatch.setattr(vpn_module, "print_peer_qr", lambda conf: True)
+    rc = cmd_vpn(
+        SimpleNamespace(
+            action="up",
+            config=str(path),
+            interface=None,
+            l7=False,
+            peer=None,
+            public_key=None,
+            uplink_profile=None,
+            auth_file=None,
+            refresh_warp=False,
+            json=True,
+        )
+    )
+    assert rc == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["status"] == "applied"
+    assert data["units_enabled"] is True
+    assert data["service"] == "wyrm-vpn.service"
+    assert data["uplink"]["interface"] == "wyrmup0"
+    assert data["peer"]["name"] == "phone"
+
+
+def test_vpn_apply_uses_unified_apply_and_reports_both(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from wyrm_vpn import vpn as vpn_module
+    from wyrm_vpn.cli import cmd_vpn
+
+    path = tmp_path / "config.json"
+    Config().save(path)
+    called = {}
+
+    def fake_apply_all(config):
+        called["ran"] = True
+        return {
+            "status": "applied",
+            "vpn": {
+                "status": "applied",
+                "engine": "wireguard",
+                "interface": "wg0",
+                "address": "10.8.0.1/24",
+                "listen_port": 42069,
+                "peers": 1,
+            },
+            "uplink": {
+                "status": "applied",
+                "kind": "wireguard",
+                "name": "warp",
+                "interface": "wyrmup0",
+            },
+        }
+
+    monkeypatch.setattr(vpn_module, "apply_all", fake_apply_all)
+    rc = cmd_vpn(SimpleNamespace(action="apply", config=str(path), json=True))
+    assert rc == 0
+    assert called["ran"] is True
+    data = json.loads(capsys.readouterr().out)
+    assert data["status"] == "applied"
+    assert data["vpn"]["interface"] == "wg0"
+    assert data["uplink"]["name"] == "warp"
+
+
+def test_vpn_down_tears_down_both(tmp_path, monkeypatch, capsys):
     from types import SimpleNamespace
 
     from wyrm_vpn import cli as cli_module
@@ -266,54 +565,119 @@ def test_vpn_up_is_one_command(tmp_path, monkeypatch):
 
     path = tmp_path / "config.json"
     Config().save(path)
+    called = {}
+
+    def fake_down_all(config):
+        called["ran"] = True
+        return {
+            "status": "down",
+            "vpn": {"status": "down", "interface": "wg0"},
+            "uplink": {"status": "down", "interface": "wyrmup0"},
+        }
+
+    monkeypatch.setattr(cli_module, "_stop_vpn_services", lambda: False)
+    monkeypatch.setattr(vpn_module, "down_all", fake_down_all)
+    rc = cmd_vpn(SimpleNamespace(action="down", config=str(path), json=True))
+    assert rc == 0
+    assert called["ran"] is True
+    data = json.loads(capsys.readouterr().out)
+    assert data["vpn"]["interface"] == "wg0"
+    assert data["uplink"]["interface"] == "wyrmup0"
+
+
+def test_vpn_down_stops_merged_service_instead_of_double_teardown(
+    tmp_path, monkeypatch, capsys
+):
+    from types import SimpleNamespace
+
+    from wyrm_vpn import cli as cli_module
+    from wyrm_vpn import vpn as vpn_module
+    from wyrm_vpn.cli import cmd_vpn
+
+    path = tmp_path / "config.json"
+    Config().save(path)
+    monkeypatch.setattr(cli_module, "_stop_vpn_services", lambda: True)
+    monkeypatch.setattr(
+        vpn_module,
+        "down_all",
+        lambda config: (_ for _ in ()).throw(
+            AssertionError("unit ExecStop owns teardown")
+        ),
+    )
+    rc = cmd_vpn(SimpleNamespace(action="down", config=str(path), json=True))
+    assert rc == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["status"] == "down"
+    assert data["service"] == "wyrm-vpn.service"
+
+
+def test_vpn_status_and_verify_include_uplink(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from wyrm_vpn import vpn as vpn_module
+    from wyrm_vpn.cli import cmd_vpn
+
+    path = tmp_path / "config.json"
+    Config().save(path)
+    uplink_health = {
+        "enabled": True,
+        "state": "up",
+        "kind": "wireguard",
+        "name": "warp",
+        "interface": "wyrmup0",
+    }
 
     class FakeProvider:
-        def __init__(self, config):
-            self.config = config
-
-        def add_peer(self, name, public_key=None):
-            from wyrm_vpn.vpn import Peer
-
-            return (
-                Peer(
-                    name=name,
-                    public_key="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-                    allowed_ips=("10.8.0.2/32",),
-                    created_at="2026-12-03T18:00:00Z",
-                ),
-                True,
-            )
-
-        def apply(self):
+        def status(self):
             return {
-                "status": "applied",
-                "interface": self.config.vpn.interface,
-                "address": self.config.vpn.address,
-                "listen_port": self.config.vpn.listen_port,
+                "enabled": True,
+                "provider": "wireguard",
+                "engine": "wireguard",
+                "interface": "wg0",
+                "state": "down",
+                "applied": False,
+                "listening": False,
             }
 
-    monkeypatch.setattr(vpn_module, "get_provider", lambda config: FakeProvider(config))
+    monkeypatch.setattr(vpn_module, "get_provider", lambda config: FakeProvider())
     monkeypatch.setattr(
-        cli_module, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "", "")
+        vpn_module, "collect_uplink_health", lambda config: uplink_health
     )
-    monkeypatch.setattr(cli_module, "which", lambda name: f"/usr/bin/{name}")
+    assert cmd_vpn(SimpleNamespace(action="status", config=str(path), json=True)) == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["uplink"] == uplink_health
 
-    rc = cmd_vpn(
-        SimpleNamespace(
-            action="up",
-            config=str(path),
-            interface="wg0",
-            l7=True,
-            peer="phone",
-            public_key=None,
-            json=False,
-        )
+    monkeypatch.setattr(
+        vpn_module,
+        "verify_vpn_live",
+        lambda config: {
+            "state": "up",
+            "live_state": "up",
+            "provider": "wireguard",
+            "peer_count": 1,
+            "connected_peer_count": 1,
+            "sa_count": None,
+            "checked_at": "2026-12-28T00:00:00Z",
+            "error": None,
+        },
     )
-    assert rc == 0
-    cfg = Config.load(path)
-    assert cfg.vpn.enabled is True
-    assert cfg.vpn.interface == "wg0"
-    assert cfg.vpn.suricata_interface == "wg0"  # --l7
+    written = {}
+    monkeypatch.setattr(
+        vpn_module,
+        "write_vpn_live_state",
+        lambda config, payload: written.update(payload),
+    )
+    assert (
+        cmd_vpn(
+            SimpleNamespace(
+                action="verify", config=str(path), json=True, write_state=True
+            )
+        )
+        == 0
+    )
+    verified = json.loads(capsys.readouterr().out)
+    assert verified["uplink"] == uplink_health
+    assert written["uplink"] == uplink_health
 
 
 def test_vpn_enable_ikev2_one_shot(tmp_path, monkeypatch):
@@ -457,7 +821,9 @@ def test_vpn_apply_prints_strongswan_result(monkeypatch, tmp_path, capsys):
     from wyrm_vpn.cli import cmd_vpn
 
     path = tmp_path / "config.json"
-    Config().save(path)
+    cfg = Config()
+    cfg.vpn.enabled = True
+    cfg.save(path)
 
     class FakeStrongSwan:
         engine = "strongswan"

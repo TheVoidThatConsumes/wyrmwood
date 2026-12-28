@@ -1871,6 +1871,8 @@ def read_vpn_live_state(config: Config) -> dict | None:
         "connected_peer_count", "sa_count", "checked_at", "error",
     )
     result = {field: data.get(field) for field in fields}
+    if isinstance(data.get("uplink"), dict):
+        result["uplink"] = data["uplink"]
     peers = data.get("connected_peers")
     if isinstance(peers, list):
         # Metadata only, bounded like the producer contract.

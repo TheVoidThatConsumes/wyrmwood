@@ -329,6 +329,18 @@ def _enqueue(config: Config, events: list[dict]) -> int:
     return publish(events, config)
 
 
+def _reconcile_uplink(config: Config) -> None:
+    """Keep the enabled outbound uplink healthy without killing the watcher."""
+    if not config.uplink.enabled:
+        return
+    try:
+        from .engine import UplinkEngine
+
+        UplinkEngine(config).reconcile()
+    except Exception as exc:
+        LOG.warning("vpn watch: uplink reconcile failed: %s", exc)
+
+
 def run_strongswan_watch(
     config: Config,
     *,
@@ -379,10 +391,12 @@ def run_strongswan_watch(
         return {"status": "ok", "events": len(events), "queued": queued}
 
     enabled = config.vpn.enabled
+    active_config = config
     while True:
         if config_path is not None:
             try:
-                enabled = Config.load(config_path).vpn.enabled
+                active_config = Config.load(config_path)
+                enabled = active_config.vpn.enabled
             except Exception as exc:
                 LOG.warning(
                     "vpn watch (strongswan): cannot reload config (%s); keeping enabled=%s",
@@ -404,6 +418,7 @@ def run_strongswan_watch(
                 "queued": 0,
             }
 
+        _reconcile_uplink(active_config)
         try:
             events = poll()
         except OSError as exc:
@@ -481,10 +496,12 @@ def run_watch(
         }
 
     enabled = config.vpn.enabled
+    active_config = config
     while True:
         if config_path is not None:
             try:
-                enabled = Config.load(config_path).vpn.enabled
+                active_config = Config.load(config_path)
+                enabled = active_config.vpn.enabled
             except Exception as exc:
                 # Never kill the watcher over an unreadable config (e.g.
                 # version-skew mid-deploy); keep the previous state.
@@ -506,6 +523,7 @@ def run_watch(
                 "auth_failure": AUTH_FAILURE_LIMITATION,
             }
 
+        _reconcile_uplink(active_config)
         try:
             events = watcher.poll()
         except VpnError as exc:

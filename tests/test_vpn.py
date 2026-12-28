@@ -1200,3 +1200,22 @@ def test_queue_vpn_event_labels_active_provider(tmp_path, monkeypatch):
     result = cli_module._queue_vpn_event(cfg, "key_added", peer="phone")
     assert result["status"] == "queued"
     assert captured[0]["data"]["vpn"]["provider"] == "strongswan"
+
+
+def test_live_snapshot_preserves_uplink_health_field(tmp_path):
+    from wyrm_vpn.vpn import read_vpn_live_state, write_vpn_live_state
+
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    uplink = {"enabled": True, "state": "up", "interface": "wyrmup0"}
+    write_vpn_live_state(
+        cfg,
+        {
+            "state": "up",
+            "live_state": "up",
+            "provider": "wireguard",
+            "checked_at": "2099-01-01T00:00:00Z",
+            "error": None,
+            "uplink": uplink,
+        },
+    )
+    assert read_vpn_live_state(cfg)["uplink"] == uplink
