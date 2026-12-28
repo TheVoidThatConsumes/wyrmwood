@@ -510,3 +510,113 @@ def test_nids_cli_status_enable_run_and_disable(tmp_path, capsys):
     rc = cmd_nids(SimpleNamespace(action="disable", config=str(path)))
     assert rc == 0
     assert Config.load(path).nids.enabled is False
+
+
+def _enable_source_args(path: Path, source: str, **overrides):
+    values = dict(
+        action="enable",
+        config=str(path),
+        suricata_eve=None,
+        zeek_log_dir=None,
+        include_flows=False,
+        max_events_per_pass=None,
+        source=source,
+    )
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+def test_nids_enable_source_vpn_wireguard_wires_eve_and_flows(tmp_path, capsys):
+    path = tmp_path / "config.json"
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.outputs.oculi_url = "https://127.0.0.1:8443"
+    cfg.vpn.enabled = True
+    cfg.save(path)
+
+    rc = cmd_nids(_enable_source_args(path, "vpn"))
+    assert rc == 0
+    loaded = Config.load(path)
+    assert loaded.nids.enabled is True
+    assert loaded.nids.suricata_eve_paths == ["/var/log/suricata/wg0-eve.json"]
+    assert loaded.nids.include_flows is True
+    assert loaded.vpn.suricata_interface == "wg0"
+    assert "source vpn" in capsys.readouterr().out
+
+
+def test_nids_enable_source_vpn_strongswan_uses_xfrmi_eve(tmp_path, capsys):
+    path = tmp_path / "config.json"
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.outputs.oculi_url = "https://127.0.0.1:8443"
+    cfg.vpn.provider = "strongswan"
+    cfg.vpn.enabled = True
+    cfg.vpn.strongswan.remote_gateway = "192.168.1.240"
+    cfg.vpn.strongswan.local_ts = ["0.0.0.0/0"]
+    cfg.vpn.strongswan.remote_ts = ["10.10.0.0/24"]
+    psk = tmp_path / "wyrm.psk"
+    psk.write_text("secret")
+    psk.chmod(0o600)
+    cfg.vpn.strongswan.psk_file = str(psk)
+    cfg.save(path)
+
+    rc = cmd_nids(_enable_source_args(path, "vpn"))
+    assert rc == 0
+    loaded = Config.load(path)
+    assert loaded.nids.suricata_eve_paths == ["/var/log/suricata/xfrmi-eve.json"]
+    assert loaded.vpn.suricata_interface == "xfrmi42"
+    capsys.readouterr()
+
+
+def test_nids_enable_source_vpn_requires_enabled_vpn(tmp_path, capsys):
+    path = tmp_path / "config.json"
+    Config(state_dir=str(tmp_path / "state")).save(path)
+
+    rc = cmd_nids(_enable_source_args(path, "vpn"))
+    assert rc == 2
+    assert "VPN" in capsys.readouterr().err
+    loaded = Config.load(path)
+    assert loaded.nids.enabled is False
+    assert loaded.nids.suricata_eve_paths == []
+
+
+def test_nids_enable_source_mirror_requires_mirror(tmp_path, capsys):
+    path = tmp_path / "config.json"
+    Config(state_dir=str(tmp_path / "state")).save(path)
+
+    rc = cmd_nids(_enable_source_args(path, "mirror"))
+    assert rc == 2
+    assert "mirror" in capsys.readouterr().err.lower()
+    assert Config.load(path).nids.enabled is False
+
+
+def test_nids_enable_source_mirror_resolves_standard_eve(tmp_path, capsys):
+    path = tmp_path / "config.json"
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.outputs.oculi_url = "https://127.0.0.1:8443"
+    cfg.mirror.enabled = True
+    cfg.mirror.interface = "eth1"
+    cfg.save(path)
+
+    rc = cmd_nids(_enable_source_args(path, "mirror"))
+    assert rc == 0
+    loaded = Config.load(path)
+    assert loaded.nids.enabled is True
+    assert loaded.nids.suricata_eve_paths == ["/var/log/suricata/eve.json"]
+    assert loaded.nids.include_flows is True
+    assert "source mirror" in capsys.readouterr().out
+
+
+def test_nids_enable_source_explicit_eve_overrides_preset(tmp_path, capsys):
+    path = tmp_path / "config.json"
+    cfg = Config(state_dir=str(tmp_path / "state"))
+    cfg.outputs.oculi_url = "https://127.0.0.1:8443"
+    cfg.vpn.enabled = True
+    cfg.save(path)
+    custom = str(tmp_path / "custom-eve.json")
+
+    rc = cmd_nids(
+        _enable_source_args(path, "vpn", suricata_eve=[custom])
+    )
+    assert rc == 0
+    loaded = Config.load(path)
+    assert loaded.nids.suricata_eve_paths == [custom]
+    capsys.readouterr()

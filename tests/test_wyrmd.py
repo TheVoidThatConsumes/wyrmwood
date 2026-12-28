@@ -393,3 +393,15 @@ def test_non_capture_spawn_drops_ambient_capabilities(monkeypatch):
         "/usr/bin/setpriv", "--ambient-caps=-all", "--inh-caps=-all"
     ]
     assert argv[-2:] == ["wyrm", "watchdog"]
+
+
+def test_default_components_include_nids_when_enabled(tmp_path):
+    from wyrm.config import Config
+    from wyrm_ids.wyrmd import default_components
+
+    cfg = Config()
+    cfg.nids.enabled = True
+    names = [c.name for c in default_components(str(tmp_path / "c.json"), config=cfg)]
+    assert names == ["outbox", "nids", "detector", "capture"]
+    by_name = {c.name: c for c in default_components(str(tmp_path / "c.json"), config=cfg)}
+    assert by_name["nids"].argv[-2:] == ("nids", "run")

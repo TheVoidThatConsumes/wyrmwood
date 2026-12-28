@@ -63,6 +63,13 @@ def uplink_interface() -> str | None:
     return None
 
 
+def vpn_suricata_unit(config: Config) -> str:
+    """Systemd unit supervised for the VPN-concentrator Suricata instance."""
+    if config.vpn.provider == "strongswan":
+        return "suricata-xfrmi.service"
+    return "suricata-wg0.service"
+
+
 def expected_monitor_channel(config: Config) -> int | None:
     """Channel the monitor should use.
 

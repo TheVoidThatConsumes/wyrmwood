@@ -129,6 +129,75 @@ def _fingerprint_fields(payload: dict[str, Any]) -> dict[str, str]:
     return fields
 
 
+# Suricata EVE files written by the packaged plaintext-chokepoint instances
+# (packaging/suricata-wg0.yaml and suricata-xfrmi.yaml). The mirror preset
+# expects a normal Suricata instance on the SPAN NIC writing the standard EVE
+# path; --suricata-eve overrides either preset.
+SURICATA_VPN_EVE = {
+    "wireguard": "/var/log/suricata/wg0-eve.json",
+    "strongswan": "/var/log/suricata/xfrmi-eve.json",
+}
+SURICATA_MIRROR_EVE = "/var/log/suricata/eve.json"
+
+
+class NidsSourceError(ValueError):
+    """A chokepoint preset cannot be resolved from the current config."""
+
+
+def resolve_source_preset(
+    config: Config,
+    source: str,
+    explicit_eve_paths: list[str] | None = None,
+) -> list[str]:
+    """Resolve and apply one plaintext-chokepoint NIDS preset in memory.
+
+    ``vpn`` requires an enabled VPN and records the tunnel Suricata interface
+    when unset; ``mirror`` requires an enabled mirror capture with a NIC.
+    Returns the final Suricata EVE path list (explicit paths replace the
+    preset default). Flow metadata is enabled because that is the point of a
+    chokepoint preset.
+    """
+    if source == "vpn":
+        if not config.vpn.enabled:
+            raise NidsSourceError(
+                "VPN chokepoint is not enabled; run `wyrm vpn enable-l7` "
+                "(or `wyrm vpn up --l7`) first"
+            )
+        provider = config.vpn.provider
+        default_path = SURICATA_VPN_EVE.get(provider)
+        if default_path is None:
+            raise NidsSourceError(f"unsupported VPN provider: {provider}")
+        if not config.vpn.suricata_interface:
+            if provider == "strongswan":
+                if config.vpn.strongswan.xfrm_if_id is None:
+                    config.vpn.strongswan.xfrm_if_id = 42
+                config.vpn.suricata_interface = (
+                    f"xfrmi{config.vpn.strongswan.xfrm_if_id}"
+                )
+            else:
+                config.vpn.suricata_interface = config.vpn.interface
+        paths = [default_path]
+    elif source == "mirror":
+        if not config.mirror.enabled or not config.mirror.interface:
+            raise NidsSourceError(
+                "mirror chokepoint is not enabled; run "
+                "`wyrm mirror enable --interface <iface>` first"
+            )
+        paths = [SURICATA_MIRROR_EVE]
+    else:
+        raise NidsSourceError(f"unknown chokepoint source: {source}")
+
+    if explicit_eve_paths:
+        final = list(explicit_eve_paths)
+    else:
+        final = []
+        for path in [*config.nids.suricata_eve_paths, *paths]:
+            if path and path not in final:
+                final.append(path)
+    config.nids.include_flows = True
+    return final
+
+
 def _source_entries(config: Config) -> list[tuple[Path, str]]:
     """Enabled log files in tail order, with their engine label."""
     if not config.nids.enabled:

@@ -660,3 +660,27 @@ def test_firewall_matches_lan_without_state_is_unknown():
 
     assert health._firewall_covers_lan(None, "192.168.1.0/24") is None
     assert health._firewall_covers_lan({"lan_cidr": None}, "192.168.1.0/24") is False
+
+
+def test_vpn_suricata_state_checks_provider_unit(monkeypatch):
+    seen = []
+
+    class Proc:
+        stdout = "active\n"
+
+    def fake_run(cmd, *a, **k):
+        seen.append(cmd)
+        return Proc()
+
+    monkeypatch.setattr(health, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(health, "run", fake_run)
+    cfg = Config()
+    cfg.vpn.provider = "wireguard"
+    cfg.vpn.suricata_interface = "wg0"
+    state = health._vpn_suricata_state(cfg)
+    assert state["suricata_active"] is True
+    cfg.vpn.provider = "strongswan"
+    cfg.vpn.suricata_interface = "xfrmi42"
+    health._vpn_suricata_state(cfg)
+    assert seen[0][-1] == "suricata-wg0.service"
+    assert seen[1][-1] == "suricata-xfrmi.service"

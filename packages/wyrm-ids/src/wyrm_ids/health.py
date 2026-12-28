@@ -20,7 +20,7 @@ from wyrm.config import Config
 from wyrm.contracts import HEALTH_INTERVAL_SECONDS, HEALTH_STALE_AFTER_SECONDS, health_event
 from .fleet import fleet_status
 from .outbox import Outbox
-from .system import capture_interfaces, hop_plan_for, mirror_status
+from .system import capture_interfaces, hop_plan_for, mirror_status, vpn_suricata_unit
 from wyrm.util import run, which
 from .wyrmd import component_states as daemon_component_states
 
@@ -341,7 +341,7 @@ def _vpn_suricata_state(config: Config) -> dict:
     suricata_active = False
     if which("systemctl"):
         try:
-            proc = run(["systemctl", "is-active", "suricata.service"])
+            proc = run(["systemctl", "is-active", vpn_suricata_unit(config)])
             suricata_active = proc.stdout.strip() == "active"
         except Exception:
             pass

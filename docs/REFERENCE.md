@@ -976,6 +976,25 @@ sudo wyrm nids status --json
   failed enqueue replays safely because event ids are stable.
 - Zeek must log JSON (`LogAscii::use_json=T`).
 
+Plaintext-chokepoint presets resolve the Suricata EVE path and turn on flow
+metadata in one step:
+
+```bash
+sudo wyrm nids enable --source vpn     # wg0-eve.json (strongSwan: xfrmi-eve.json)
+sudo wyrm nids enable --source mirror  # /var/log/suricata/eve.json
+```
+
+`--source vpn` requires an enabled VPN and fills `vpn.suricata_interface` when
+unset; `--source mirror` requires `mirror.enabled` with an interface. An
+explicit `--suricata-eve PATH` overrides the preset path. While
+`nids.enabled` is true, `wyrmd` supervises `wyrm nids run` as a child; restart
+`wyrmd.service` after enabling or disabling.
+
+`packaging/deploy-host.sh --with-vpn-suricata` runs `wyrm nids enable --source
+vpn` after installing the tunnel units and warns when
+`/var/lib/suricata/rules/suricata.rules` is missing (run `sudo suricata-update`);
+it does not download rulesets itself.
+
 ## WireGuard VPN (opt-in)
 
 WireGuard is **off by default**. With `vpn.enabled=false`, Wyrm does not create
@@ -1175,6 +1194,16 @@ The Suricata instances load rules from `/var/lib/suricata/rules/suricata.rules`.
 The package does not ship a ruleset; install and refresh one with
 `sudo suricata-update` (ET Open is the usual source) before enabling these
 opt-in units, or Suricata exits because no rule file matches.
+
+`sudo wyrm vpn enable-l7` (or `wyrm vpn up --l7`) prints the provider-specific
+tunnel unit — `suricata-wg0.service` for WireGuard, `suricata-xfrmi.service`
+for strongSwan — and the follow-up `sudo wyrm nids enable --source vpn`.
+`wyrm doctor` and the health heartbeat check that provider-specific unit.
+
+Wyrmwood's own NIDS producer tails the tunnel EVE file and ships `wyrm-nids`
+metadata through the outbox, so with that path no Oculi agent config change is
+needed. If you prefer the Oculi agent to tail it directly instead, add the EVE
+path as shown below.
 
 The wg0 instance writes its own `/var/log/suricata/wg0-eve.json`
 (never the main instance's eve.json) with community-id, event-time
@@ -1393,6 +1422,15 @@ detector never parses:
 sudo wyrm mirror enable --interface eth1   # one command instead of two config sets
 sudo systemctl restart wyrmd.service       # supervises mirror capture as a child
 wyrm mirror check                          # verify the feed end to end
+```
+
+Once a Suricata instance is writing EVE JSON on the mirror NIC (the standard
+`/var/log/suricata/eve.json`, or pass `--suricata-eve PATH`), enable the
+producer and restart the supervisor:
+
+```bash
+sudo wyrm nids enable --source mirror
+sudo systemctl restart wyrmd.service
 ```
 
 The mirror NIC must have **no IP, no default route, no DHCP/IPv6 RA, no

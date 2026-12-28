@@ -281,11 +281,18 @@ def register(sub) -> None:
     nenable = nsub.add_parser("enable", help="enable NIDS log tailing")
     _add_config(nenable)
     nenable.add_argument(
+        "--source",
+        choices=("vpn", "mirror"),
+        default=None,
+        help="wire a plaintext chokepoint preset (VPN tunnel or AP mirror): "
+        "resolves the Suricata EVE path and enables flow metadata",
+    )
+    nenable.add_argument(
         "--suricata-eve",
         action="append",
         default=None,
         metavar="PATH",
-        help="Suricata eve.json path (repeatable)",
+        help="Suricata eve.json path (repeatable; overrides a --source default)",
     )
     nenable.add_argument(
         "--zeek-log-dir",
@@ -1105,8 +1112,19 @@ def cmd_nids(args) -> int:
         return 0
 
     if args.action == "enable":
+        source = getattr(args, "source", None)
         eve_paths = getattr(args, "suricata_eve", None)
-        if eve_paths is not None:
+        if source:
+            from .nids import resolve_source_preset
+
+            try:
+                config.nids.suricata_eve_paths = resolve_source_preset(
+                    config, source, explicit_eve_paths=eve_paths
+                )
+            except ValueError as exc:
+                print(f"wyrm: {exc}", file=sys.stderr)
+                return 2
+        elif eve_paths is not None:
             config.nids.suricata_eve_paths = list(eve_paths)
         zeek_dir = getattr(args, "zeek_log_dir", None)
         if zeek_dir is not None:
@@ -1119,7 +1137,7 @@ def cmd_nids(args) -> int:
         if not config.nids.suricata_eve_paths and not config.nids.zeek_log_dir.strip():
             print(
                 "wyrm: nids enable requires a source: "
-                "--suricata-eve PATH or --zeek-log-dir DIR",
+                "--source vpn|mirror, --suricata-eve PATH or --zeek-log-dir DIR",
                 file=sys.stderr,
             )
             return 2
@@ -1129,18 +1147,31 @@ def cmd_nids(args) -> int:
         except ValueError as exc:
             print(f"wyrm: {exc}", file=sys.stderr)
             return 2
+        label = f"source {source}, " if source else ""
+        flows = ", flows on" if config.nids.include_flows else ""
         print(
             "wyrm: NIDS tailing enabled "
-            f"({len(config.nids.suricata_eve_paths)} Suricata path(s), "
-            f"{'1' if config.nids.zeek_log_dir else '0'} Zeek log dir); "
-            "run the producer: wyrm nids run"
+            f"({label}{len(config.nids.suricata_eve_paths)} Suricata path(s), "
+            f"{'1' if config.nids.zeek_log_dir else '0'} Zeek log dir{flows}); "
+            "wyrmd supervises the producer (restart wyrmd if running)"
         )
+        for path in config.nids.suricata_eve_paths:
+            print(f"  tailing: {path}")
+        if not config.outputs.oculi_url:
+            print(
+                "wyrm: warning: outputs.oculi_url is not set; NIDS events "
+                "stay in the local outbox until Oculi is configured",
+                file=sys.stderr,
+            )
         return 0
 
     if args.action == "disable":
         config.nids.enabled = False
         config.save(args.config)
-        print("wyrm: NIDS tailing disabled")
+        print(
+            "wyrm: NIDS tailing disabled "
+            "(restart wyrmd to stop the producer: sudo systemctl restart wyrmd.service)"
+        )
         return 0
 
     if args.action == "run":
@@ -1459,6 +1490,10 @@ def cmd_mirror(args) -> int:
         print(
             f"wyrm: mirror capture enabled on {args.interface}; "
             "restart the supervisor: sudo systemctl restart wyrmd.service"
+        )
+        print(
+            "  next: sudo wyrm nids enable --source mirror  "
+            "# ship Suricata EVE events from the mirror NIC"
         )
         return 0
     if args.action == "disable":

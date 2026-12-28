@@ -1215,10 +1215,13 @@ def cmd_vpn(args) -> int:
             f"wyrm: L7 path enabled on {interface} "
             f"(vpn {result.get('status', 'applied')})"
         )
-        print(
-            "  next: sudo systemctl enable --now suricata-xfrmi.service "
-            "# when the xfrmi Suricata instance is installed"
+        unit = (
+            "suricata-xfrmi.service"
+            if config.vpn.provider == "strongswan"
+            else "suricata-wg0.service"
         )
+        print(f"  next: sudo systemctl enable --now {unit}")
+        print("        sudo wyrm nids enable --source vpn")
         return 0
     if args.action == "disable-l7":
         config = _load(args)

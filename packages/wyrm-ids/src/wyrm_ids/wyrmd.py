@@ -97,6 +97,12 @@ def default_components(
     base = _base_argv(config_path, python=python)
     components: list[Component] = [
         Component("outbox", base + ("outbox", "run", "--interval", "2")),
+    ]
+    if config is not None and config.nids.enabled:
+        components.append(
+            Component("nids", base + ("nids", "run"), restart=True)
+        )
+    components += [
         Component("detector", base + ("watchdog", "--interval", "2")),
         Component("capture", base + ("capture",)),
     ]

@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 
 from wyrm.config import Config
 from .outbox import Outbox
-from .system import expected_monitor_channel
+from .system import expected_monitor_channel, vpn_suricata_unit
 from wyrm.util import human_age, parse_link_flags, run, which
 
 try:  # wyrm-vpn is an optional add-on
@@ -421,6 +421,8 @@ def _check_services(config: Config) -> list[Check]:
             children_names = ["capture", "detector", "outbox"]
             if config.mirror.enabled:
                 children_names.append("mirror")
+            if config.nids.enabled:
+                children_names.append("nids")
             children = ", ".join(
                 f"{name}={states.get(name, 'unknown')}" for name in children_names
             )
@@ -1468,7 +1470,8 @@ def _check_vpn_suricata(config: Config) -> Check:
             "not configured (vpn.suricata_interface unset)",
         )
     present = Path(f"/sys/class/net/{iface}").exists()
-    active = _service_state("suricata.service")[0] == "PASS"
+    unit = vpn_suricata_unit(config)
+    active = _service_state(unit)[0] == "PASS"
     if cfg.enabled and not present:
         return Check(
             "vpn L7 suricata",
@@ -1480,8 +1483,8 @@ def _check_vpn_suricata(config: Config) -> Check:
         return Check(
             "vpn L7 suricata",
             "WARN",
-            f"{iface} present but suricata.service inactive",
-            f"point a Suricata instance at {iface} and start suricata.service",
+            f"{iface} present but {unit} inactive",
+            f"enable the tunnel Suricata instance: sudo systemctl enable --now {unit}",
         )
     if not cfg.enabled and present:
         return Check(
@@ -1491,7 +1494,7 @@ def _check_vpn_suricata(config: Config) -> Check:
             "sudo wyrm vpn down",
         )
     if cfg.enabled:
-        return Check("vpn L7 suricata", "PASS", f"{iface} up, suricata active")
+        return Check("vpn L7 suricata", "PASS", f"{iface} up, suricata active ({unit})")
     return Check("vpn L7 suricata", "PASS", "disabled (vpn.enabled=false)")
 
 

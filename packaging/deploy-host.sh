@@ -426,6 +426,19 @@ if ! "$VENV/bin/wyrm" config-migrate --config "$CONFIG"; then
   exit 2
 fi
 
+if [ "$WITH_VPN_SURICATA" = "1" ]; then
+  # Wire Wyrmwood's NIDS producer to the VPN-concentrator Suricata EVE path
+  # so flow/DNS/TLS/HTTP metadata reaches Oculi through the normal outbox.
+  if "$VENV/bin/wyrm" --config "$CONFIG" nids enable --source vpn >/dev/null 2>&1; then
+    echo "  nids: wired to the VPN-concentrator Suricata EVE path"
+  else
+    echo "  warning: nids producer not wired; run 'wyrm vpn enable-l7' then 'wyrm nids enable --source vpn'" >&2
+  fi
+  if [ ! -s /var/lib/suricata/rules/suricata.rules ]; then
+    echo "  warning: no Suricata rules at /var/lib/suricata/rules/suricata.rules; run: sudo suricata-update" >&2
+  fi
+fi
+
 echo "[6/6] restarting services and verifying"
 if [ -f /etc/wyrm/component-mode ]; then
   echo "  component mode marker present; restarting separate capture/detector/outbox units"

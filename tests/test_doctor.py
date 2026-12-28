@@ -754,3 +754,24 @@ def test_no_systemd_reports_one_honest_warning(monkeypatch):
     assert len(checks) == 1
     assert checks[0].status == "WARN"
     assert "systemctl not available" in checks[0].detail
+
+
+def test_vpn_suricata_check_selects_provider_unit(monkeypatch):
+    from pathlib import Path
+
+    from wyrm_ids import doctor as doctor_module
+
+    seen = []
+    monkeypatch.setattr(Path, "exists", lambda self: True)
+    monkeypatch.setattr(
+        doctor_module, "_service_state", lambda unit: (seen.append(unit) or ("PASS", "active"))
+    )
+    cfg = Config()
+    cfg.vpn.enabled = True
+    cfg.vpn.provider = "wireguard"
+    cfg.vpn.suricata_interface = "wg0"
+    assert doctor_module._check_vpn_suricata(cfg).status == "PASS"
+    cfg.vpn.provider = "strongswan"
+    cfg.vpn.suricata_interface = "xfrmi42"
+    assert doctor_module._check_vpn_suricata(cfg).status == "PASS"
+    assert seen == ["suricata-wg0.service", "suricata-xfrmi.service"]

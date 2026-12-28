@@ -558,3 +558,9 @@ def test_sysinstall_installs_bundled_units_idempotently(tmp_path, monkeypatch):
     assert len(actions) == len(sysinstall.bundled_units())
     assert (tmp_path / "systemd" / "wyrmd.service").is_file()
     assert sysinstall.install_units() == []
+
+
+def test_deploy_script_wires_nids_producer_for_vpn_suricata():
+    deploy = (PACKAGING / "deploy-host.sh").read_text(encoding="utf-8")
+    assert "nids enable --source vpn" in deploy
+    assert "suricata-update" in deploy
