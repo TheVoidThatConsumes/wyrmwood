@@ -48,7 +48,8 @@
     "cross_network": false,
     "notes": [
       "Wyrm emits the versioned event envelope in src/wyrm/contracts.py; Oculi consumes that envelope and the Sigma content pack.",
-      "Transport is direct to a local or same-LAN Oculi endpoint. Wyrm ships no public relay and does not forward between networks; an operator-provided VPN endpoint is not a product default."
+      "Transport is direct to a local or same-LAN Oculi endpoint. Wyrm ships no public relay and does not forward between networks; an operator-provided VPN endpoint is not a product default.",
+      "An operator-enabled wyrm-uplink provides outbound VPN egress; it is not an Oculi relay or a cross-network sensor path."
     ]
   },
   "content_pack": {
@@ -67,11 +68,11 @@
     "support_window": {
       "status": "ratified",
       "decided": true,
-      "decided_on": "2026-12-07",
+      "decided_on": "2026-12-28",
       "policy": "current_minor_full_plus_previous_minor_security",
-      "current_minor": "0.5",
-      "previous_minor": "0.4",
-      "previous_minor_security_until": "2027-06-22",
+      "current_minor": "0.6",
+      "previous_minor": "0.5",
+      "previous_minor_security_until": "2027-06-25",
       "minimum_security_window_months": 6,
       "details": "The latest minor receives full support. When a new minor ships, the previous minor moves to security-only support for six months, then to end of life. Patch releases within a minor do not restart the clock.",
       "lts": {
@@ -126,5 +127,18 @@
       "legacy": "minisign verification for <= 0.2.x artifacts only; new releases do not create .minisig files",
       "container_attestation": "Ed25519 over the JSON attestation via OpenSSL"
     }
+  },
+  "uplink": {
+    "default_upstream": "cloudflare-warp",
+    "warp_api": "unofficial-client-api",
+    "warp_anonymity": false,
+    "imports": [
+      "wireguard",
+      "openvpn"
+    ],
+    "state_dir": "/var/lib/wyrm/wyrm-uplink",
+    "kill_switch_default": false,
+    "host_dns_modified": false,
+    "post_quantum": "WireGuard PresharedKey supported; no native hybrid PQ handshake"
   }
 }

@@ -147,6 +147,11 @@ fi
 tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \
   -C "$STAGE" -cf - . | gzip -n > "$OUT"
 
+# Generate deterministic SBOMs before hashing so every signed release includes
+# them even when the operator did not pre-build them.
+python3 "$SRC_REPO/scripts/sbom.py" --format spdx --output "$DIST/wyrmwood-${VERSION}.spdx.json"
+python3 "$SRC_REPO/scripts/sbom.py" --format cyclonedx --output "$DIST/wyrmwood-${VERSION}.cdx.json"
+
 # A signed manifest covers the tarball and convenience artifacts. Build,
 # verify and sign a temporary manifest first: a failure must never destroy
 # the previous good one.

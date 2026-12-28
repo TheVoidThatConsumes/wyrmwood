@@ -95,3 +95,60 @@ def test_openvpn_store_import_and_remove(tmp_path):
         store.import_profile(OVPN, name="proton", base_dir=tmp_path, auth_file=auth)
     assert store.remove("proton") is True
     assert store.selected() is None
+
+
+def test_parser_requires_server_cert_policy_and_rejects_weak_crypto(tmp_path):
+    with pytest.raises(UplinkError, match="remote-cert-tls"):
+        parse_ovpn(OVPN.replace("remote-cert-tls server\n", ""), tmp_path)
+    for old, new, message in (
+        ("cipher AES-256-GCM", "cipher BF-CBC", "weak"),
+        ("auth SHA512", "auth MD5", "weak"),
+        ("auth SHA512", "auth SHA1", "weak"),
+        ("remote-cert-tls server", "remote-cert-tls server\ntls-version-min 1.0", "1.2"),
+    ):
+        with pytest.raises(UplinkError, match=message):
+            parse_ovpn(OVPN.replace(old, new), tmp_path)
+
+
+def test_parser_rejects_duplicate_material_and_tls_crypt_v2_supported(tmp_path):
+    text = OVPN.replace("</ca>", "</ca>\n<ca>\nX\n</ca>")
+    with pytest.raises(UplinkError, match="both inline|duplicate"):
+        parse_ovpn(text, tmp_path)
+    v2 = OVPN.replace("<ca>", "tls-crypt-v2 client.key\n<ca>")
+    (tmp_path / "client.key").write_text("key")
+    parsed = parse_ovpn(v2, tmp_path)
+    assert "tls-crypt-v2" in parsed["files"]
+
+
+def test_verify_config_detects_tamper_and_traversal_and_auth_symlink(tmp_path):
+    from wyrm_uplink.openvpn import OpenVpnStore
+
+    cfg = Config(state_dir=str(tmp_path / "state"), spool_dir=str(tmp_path / "s"), alert_file=str(tmp_path / "a"))
+    store = OpenVpnStore(cfg)
+    auth = tmp_path / "auth.txt"
+    auth.write_text("u\np\n")
+    auth.chmod(0o600)
+    rec = store.import_profile(OVPN, name="proton", base_dir=tmp_path, auth_file=auth)
+    path = store.verify_config(rec)
+    path.write_text(path.read_text() + "\n# tamper\n")
+    with pytest.raises(UplinkError, match="integrity"):
+        store.verify_config(rec)
+    rec2 = dict(rec)
+    rec2["config"] = "../escape.ovpn"
+    with pytest.raises(UplinkError, match="escapes"):
+        store.config_path(rec2)
+
+    auth_link = tmp_path / "auth-link"
+    auth_link.symlink_to(auth)
+    with pytest.raises(UplinkError, match="regular|unavailable"):
+        store.import_profile(OVPN, name="other", base_dir=tmp_path, auth_file=auth_link)
+
+
+def test_file_based_ca_and_cert_are_accepted_and_confined(tmp_path):
+    (tmp_path / "ca.crt").write_text("-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----\n")
+    (tmp_path / "client.crt").write_text("cert")
+    (tmp_path / "client.key").write_text("key")
+    text = OVPN.split("<ca>")[0] + "ca ca.crt\ncert client.crt\nkey client.key\n"
+    parsed = parse_ovpn(text, tmp_path)
+    assert set(parsed["files"]) == {"ca", "cert", "key"}
+    assert parsed["directives"]

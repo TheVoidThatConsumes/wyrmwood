@@ -74,7 +74,6 @@ def test_unresolvable_endpoint_is_kept_unpinned():
         "PostUp = touch /tmp/pwned",
         "PreUp = id",
         "SaveConfig = true",
-        "PresharedKey = " + PUBLIC,
         "UnknownKey = 1",
         "Table = 1234",
     ],
@@ -203,6 +202,7 @@ def test_uplink_config_defaults_and_validation():
     assert cfg.uplink.rule_priority == 1000
     assert cfg.uplink.handshake_timeout == 180
     assert cfg.uplink.nft_table == "wyrmuplink"
+    assert cfg.uplink.kill_switch is False
     loaded = Config.from_dict({"uplink": {"enabled": True, "route_table": 44444}})
     assert loaded.uplink.enabled is True
     assert loaded.uplink.route_table == 44444
@@ -214,6 +214,7 @@ def test_uplink_config_defaults_and_validation():
         ({"rule_priority": 32000}, "uplink.rule_priority"),
         ({"handshake_timeout": 10}, "uplink.handshake_timeout"),
         ({"nft_table": "bad name"}, "uplink.nft_table"),
+        ({"kill_switch": "yes"}, "uplink.kill_switch"),
         ({"enabled": "yes"}, "uplink.enabled"),
     ):
         c = Config.from_dict({"uplink": payload})
@@ -319,7 +320,7 @@ def test_cli_up_with_proton_wireguard_config(tmp_path, monkeypatch, capsys):
         },
     )
     monkeypatch.setattr(cli_mod, "_enable_uplink_service", lambda: None)
-    monkeypatch.setattr(cli_mod.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(cli_mod, "_euid", lambda: 0)
     monkeypatch.setattr(
         engine_mod.UplinkEngine,
         "apply",
@@ -360,14 +361,14 @@ def test_cli_up_without_file_provisions_warp(tmp_path, monkeypatch, capsys):
     )
     called = {}
 
-    def fake_provision(store, *, name="warp"):
+    def fake_provision(store, *, name="warp", refresh=False):
         called["name"] = name
         store.import_config(SAMPLE, name=name, provider="cloudflare-warp")
         return store.selected()
 
     monkeypatch.setattr(warp_mod, "provision_warp", fake_provision)
     monkeypatch.setattr(cli_mod, "_enable_uplink_service", lambda: None)
-    monkeypatch.setattr(cli_mod.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(cli_mod, "_euid", lambda: 0)
     monkeypatch.setattr(
         engine_mod.UplinkEngine,
         "apply",
@@ -411,7 +412,7 @@ def test_cli_up_reports_wireguard_runtime_error(tmp_path, monkeypatch, capsys):
 
     config_path = tmp_path / "config.json"
     _config(tmp_path).save(config_path)
-    monkeypatch.setattr(cli_mod.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(cli_mod, "_euid", lambda: 0)
     import wyrm.wireguard_runtime as wrt
 
     monkeypatch.setattr(
@@ -427,3 +428,79 @@ def test_cli_up_reports_wireguard_runtime_error(tmp_path, monkeypatch, capsys):
     )
     assert rc == 2
     assert "unavailable" in capsys.readouterr().err
+
+
+def test_preshared_key_is_stored_separately_and_rendered(tmp_path, monkeypatch):
+    monkeypatch.setattr(uplink.socket, "getaddrinfo", lambda *a, **k: [])
+    psk = base64.b64encode(b"c" * 32).decode()
+    text = SAMPLE.replace("Endpoint =", f"PresharedKey = {psk}\nEndpoint =")
+    store = _store(tmp_path)
+    store.import_config(text, name="psk")
+    assert psk not in store.index.read_text()
+    assert store.read_private_key("psk") == PRIVATE
+    assert store.read_keys("psk") == (PRIVATE, psk)
+    rendered = uplink.render_config(
+        private_key=PRIVATE,
+        public_key=PUBLIC,
+        endpoint="engage.example.net:2408",
+        allowed_ips=["0.0.0.0/0"],
+        fwmark=0x574D,
+        preshared_key=psk,
+    )
+    assert f"PresharedKey = {psk}" in rendered
+
+
+def test_secure_uplink_dir_rejects_symlink_and_writable_parent(tmp_path, monkeypatch):
+    import os as _os
+
+    monkeypatch.setattr(uplink.socket, "getaddrinfo", lambda *a, **k: [])
+    cfg = _config(tmp_path)
+    base = uplink.uplink_base(cfg)
+    base.parent.mkdir(parents=True, exist_ok=True)
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    base.symlink_to(target, target_is_directory=True)
+    store = uplink.UplinkStore(cfg)
+    with pytest.raises(uplink.UplinkError, match="symlink|real directory"):
+        store.import_config(SAMPLE, name="one")
+    base.unlink()
+
+    cfg2 = Config(
+        state_dir=str(tmp_path / "open-parent" / "state"),
+        spool_dir=str(tmp_path / "spool"),
+        alert_file=str(tmp_path / "a"),
+    )
+    (tmp_path / "open-parent").mkdir(mode=0o777)
+    _os.chmod(tmp_path / "open-parent", 0o777)
+    with pytest.raises(uplink.UplinkError, match="group/world writable"):
+        uplink.UplinkStore(cfg2).import_config(SAMPLE, name="two")
+
+
+def test_cli_reconcile_and_warp_actions(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from wyrm_uplink import cli as cli_mod
+    from wyrm_uplink import engine as engine_mod
+    from wyrm_uplink import warp as warp_mod
+    from wyrm_uplink.cli import cmd_uplink
+
+    config_path = tmp_path / "config.json"
+    _config(tmp_path).save(config_path)
+    monkeypatch.setattr(engine_mod.UplinkEngine, "reconcile", lambda self: {"status": "ok", "state": "up"})
+    assert cmd_uplink(SimpleNamespace(config=str(config_path), action="reconcile", json=True)) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "ok"
+
+    monkeypatch.setattr(cli_mod, "_euid", lambda: 0)
+    import wyrm.wireguard_runtime as wrt
+
+    monkeypatch.setattr(wrt, "ensure_wireguard", lambda **k: {"available": True})
+    def fake_provision(store, name="warp", refresh=False):
+        store.import_config(SAMPLE, name=name, provider="cloudflare-warp")
+        return {"name": name, "provider": "cloudflare-warp"}
+
+    monkeypatch.setattr(warp_mod, "provision_warp", fake_provision)
+    assert cmd_uplink(SimpleNamespace(config=str(config_path), action="warp", warp_action="refresh", name=None, json=True)) == 0
+    assert json.loads(capsys.readouterr().out)["name"] == "warp"
+    monkeypatch.setattr(warp_mod, "delete_warp", lambda store, name="warp": {"status": "deleted", "name": name})
+    assert cmd_uplink(SimpleNamespace(config=str(config_path), action="warp", warp_action="delete", name=None, json=True)) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "deleted"

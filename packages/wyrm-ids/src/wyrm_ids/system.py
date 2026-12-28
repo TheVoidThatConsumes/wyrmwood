@@ -48,9 +48,25 @@ def _channel_from_iw_info(text: str) -> int | None:
 
 
 def uplink_interface() -> str | None:
-    """Return the interface carrying the default IPv4 route, if any."""
+    """Return the interface carrying the physical IPv4 default route, if any.
+
+    Prefer the main routing table so an applied WireGuard/OpenVPN uplink
+    (policy-routed through its own table) is not mistaken for the Wi-Fi uplink
+    whose channel the monitor should follow.
+    """
     try:
-        proc = run(["ip", "route", "get", "1.1.1.1"])
+        proc = run(["ip", "-4", "route", "show", "table", "main", "default"])
+    except Exception:
+        proc = None
+    if proc is not None and proc.returncode == 0:
+        for line in (proc.stdout or "").splitlines():
+            parts = line.split()
+            if "dev" in parts:
+                index = parts.index("dev")
+                if index + 1 < len(parts):
+                    return parts[index + 1]
+    try:
+        proc = run(["ip", "-4", "route", "get", "1.1.1.1"])
     except Exception:
         return None
     if proc.returncode != 0:

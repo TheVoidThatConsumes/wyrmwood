@@ -133,6 +133,7 @@ if [ "$1" = "purge" ]; then
   rmdir /etc/systemd/system/wyrm-vpn.service.d 2>/dev/null || true
   rm -f /etc/NetworkManager/conf.d/99-wyrm.conf
   rm -f /etc/sysctl.d/99-wyrm-capture.conf
+  rm -f /etc/modules-load.d/wyrm-wireguard.conf
   rm -f /etc/logrotate.d/wyrm
   rm -f /etc/swanctl/wyrm.conf /etc/swanctl/wyrm-secrets.conf
   systemctl daemon-reload 2>/dev/null || true

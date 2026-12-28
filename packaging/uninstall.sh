@@ -30,6 +30,9 @@ UNITS=(
   wyrm-vpn-verify.timer
   wyrm-vpn-secrets.service
   wyrm-vpn-secrets.timer
+  wyrm-uplink.service
+  wyrm-uplink-watch.service
+  wyrm-uplink-watch.timer
   wyrm-honeypot.service
   wyrm-canary.service
   wyrm-enforcer.service
@@ -50,6 +53,7 @@ fi
 # no-op when VPN is disabled and never touches non-WireGuard interfaces.
 if [ -x /usr/local/bin/wyrm ] && [ -f /etc/wyrm/config.json ]; then
   /usr/local/bin/wyrm vpn down >/dev/null 2>&1 || true
+  /usr/local/bin/wyrm uplink down >/dev/null 2>&1 || true
 fi
 
 systemctl disable --now "${UNITS[@]}" 2>/dev/null || true
@@ -60,6 +64,7 @@ rm -f /usr/local/bin/wyrm
 rm -f /etc/NetworkManager/conf.d/99-wyrm.conf
 rm -f /etc/logrotate.d/wyrm
 rm -f /etc/sysctl.d/99-wyrm-capture.conf
+rm -f /etc/modules-load.d/wyrm-wireguard.conf
 rm -f /etc/suricata/suricata-xfrmi.yaml /etc/suricata/suricata-wg0.yaml
 rm -f "$SWANCTL_DIR/wyrm.conf" "$SWANCTL_DIR/wyrm-secrets.conf" "$SWANCTL_PSK"
 rm -f /etc/credstore.encrypted/wyrm-psk.cred
@@ -79,6 +84,12 @@ if [ "$PURGE" -eq 1 ]; then
   fi
   if getent group wyrm >/dev/null 2>&1; then
     groupdel wyrm 2>/dev/null || true
+  fi
+  if id wyrm-openvpn >/dev/null 2>&1; then
+    userdel wyrm-openvpn 2>/dev/null || true
+  fi
+  if getent group wyrm-openvpn >/dev/null 2>&1; then
+    groupdel wyrm-openvpn 2>/dev/null || true
   fi
   echo "wyrm: removed services, config, data and user"
   echo "wyrm: kept /etc/wireguard (VPN keys are user data)"

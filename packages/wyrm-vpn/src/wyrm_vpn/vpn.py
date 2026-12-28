@@ -1845,23 +1845,14 @@ def get_provider(config: Config) -> VpnProvider:
 
 
 def lan_ip() -> str | None:
-    """This host's LAN address (the endpoint phones should dial)."""
-    if not shutil.which("ip"):
-        return None
-    try:
-        proc = subprocess.run(
-            ["ip", "-4", "route", "get", "1.1.1.1"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    parts = proc.stdout.split()
-    try:
-        return parts[parts.index("src") + 1]
-    except (ValueError, IndexError):
-        return None
+    """This host's LAN address (the endpoint phones should dial).
+
+    Reads the main table's default route so an applied outbound uplink's
+    policy-routed interface never masquerades as the LAN.
+    """
+    from wyrm.network import lan_ip as _lan_ip
+
+    return _lan_ip()
 
 
 def lan_cidr() -> str | None:
@@ -1870,50 +1861,16 @@ def lan_cidr() -> str | None:
     Used to scope IKEv2 firewall rules to the local network instead of
     assuming a /24 or a particular interface name.
     """
-    ip_bin = shutil.which("ip")
-    if not ip_bin:
-        return None
-    address = lan_ip()
-    if not address:
-        return None
-    try:
-        proc = subprocess.run(
-            [ip_bin, "-4", "-o", "addr", "show"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    for line in proc.stdout.splitlines():
-        for token in line.split():
-            if not token.startswith(address + "/"):
-                continue
-            try:
-                return str(ipaddress.ip_interface(token).network)
-            except ValueError:
-                continue
-    return None
+    from wyrm.network import lan_cidr as _lan_cidr
+
+    return _lan_cidr()
 
 
 def lan_interface() -> str | None:
-    """The interface carrying the default route (the VPN uplink)."""
-    if not shutil.which("ip"):
-        return None
-    try:
-        proc = subprocess.run(
-            ["ip", "-4", "route", "get", "1.1.1.1"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    parts = proc.stdout.split()
-    try:
-        return parts[parts.index("dev") + 1]
-    except (ValueError, IndexError):
-        return None
+    """The physical/LAN interface carrying the main-table default route."""
+    from wyrm.network import lan_interface as _lan_interface
+
+    return _lan_interface()
 
 
 def endpoint_host(config: Config, override: str | None = None) -> str | None:

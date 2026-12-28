@@ -7,11 +7,14 @@ Records live state so teardown only removes what Wyrmwood created.
 """
 from __future__ import annotations
 
+import grp
 import json
 import os
+import pwd
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import time
 from pathlib import Path
@@ -26,7 +29,7 @@ from wyrm.wireguard_runtime import (
 )
 
 from .openvpn import OpenVpnStore
-from .uplink import UplinkError, UplinkStore, render_config
+from .uplink import UplinkError, UplinkStore, ensure_private_dir, render_config
 
 LIVE_NAME = "live.json"
 
@@ -89,10 +92,18 @@ def _write_rp_filter(interface: str) -> None:
         pass
 
 
+def _split_remote_spec(spec: str) -> tuple[str, int]:
+    parts = str(spec).split()
+    if len(parts) >= 2 and parts[-1].isdigit():
+        return parts[0], int(parts[-1])
+    host, _, port_text = str(spec).rpartition(":")
+    if host and port_text.isdigit():
+        return host, int(port_text)
+    return str(spec).strip(), 1194
+
+
 def _resolve_host(hostport: str) -> list[str]:
-    host, _, port = hostport.rpartition(":")
-    if not host:
-        host, port = hostport, "1194"
+    host, port = _split_remote_spec(hostport)
     try:
         infos = socket.getaddrinfo(host, int(port), socket.AF_INET, socket.SOCK_DGRAM)
     except (OSError, ValueError):
@@ -105,6 +116,98 @@ def _resolve_host(hostport: str) -> list[str]:
     return ips
 
 
+def _openvpn_privdrop() -> tuple[str, str | None]:
+    """Pick an unprivileged user/group OpenVPN can drop to after tun setup."""
+    for candidate in ("wyrm-openvpn", "openvpn", "nobody"):
+        try:
+            entry = pwd.getpwnam(candidate)
+        except KeyError:
+            continue
+        if entry.pw_uid == 0:
+            continue
+        group_name: str | None = None
+        for group_candidate in (candidate, "nogroup", "nobody"):
+            try:
+                grp.getgrnam(group_candidate)
+            except KeyError:
+                continue
+            group_name = group_candidate
+            break
+        return candidate, group_name
+    raise UplinkError("no unprivileged user available for OpenVPN privilege drop")
+
+
+def _pid_is_openvpn(pid: int, config: str | None) -> bool:
+    try:
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return False
+    text = cmdline.replace(b"\x00", b" ").decode("utf-8", "replace")
+    if "openvpn" not in text:
+        return False
+    if config and config not in text:
+        return False
+    return True
+
+
+def _is_tun_interface(interface: str) -> bool:
+    ip = shutil.which("ip")
+    if not ip:
+        return False
+    try:
+        proc = _run([ip, "-d", "link", "show", "dev", interface], ignore_error=True)
+    except UplinkError:
+        return False
+    text = (proc.stdout or "").lower()
+    return proc.returncode == 0 and ("tun" in text or "tap" in text)
+
+
+def _openvpn_status_fresh(statusfile: str | None, *, max_age: int = 60) -> bool:
+    if not statusfile:
+        return False
+    try:
+        info = os.stat(statusfile)
+    except OSError:
+        return False
+    if not stat.S_ISREG(info.st_mode):
+        return False
+    return max(0.0, time.time() - info.st_mtime) <= max_age
+
+
+def _local_cidrs() -> list[tuple[int, str]]:
+    """Connected/link routes from the main table, used by kill-switch allows."""
+    ip = shutil.which("ip")
+    if not ip:
+        return []
+    import ipaddress
+
+    result: list[tuple[int, str]] = []
+    for family, flag in ((4, "-4"), (6, "-6")):
+        try:
+            proc = _run(
+                [ip, flag, "route", "show", "table", "main", "scope", "link"],
+                ignore_error=True,
+            )
+        except UplinkError:
+            continue
+        if proc.returncode != 0:
+            continue
+        for line in (proc.stdout or "").splitlines():
+            parts = line.split()
+            if not parts:
+                continue
+            token = parts[0]
+            if token == "default":  # nosec B105 - route table keyword
+                continue
+            try:
+                network = ipaddress.ip_network(token, strict=False)
+            except ValueError:
+                continue
+            if network.version == family:
+                result.append((family, str(network)))
+    return result
+
+
 class UplinkEngine:
     def __init__(self, config: Config) -> None:
         self.config = config
@@ -112,16 +215,46 @@ class UplinkEngine:
         self.ovpn_store = OpenVpnStore(config)
 
     def _live_path(self) -> Path:
-        return Path(self.config.state_dir) / "uplink" / LIVE_NAME
+        return self.store.base / LIVE_NAME
 
     def _load_live(self) -> dict | None:
         try:
             data = json.loads(self._live_path().read_text(encoding="utf-8"))
+        except PermissionError:
+            raise
         except (OSError, ValueError):
             return None
         return data if isinstance(data, dict) else None
 
+    def _public_status_path(self) -> Path:
+        return Path(self.config.state_dir).parent / "uplink-status.json"
+
+    def _write_public_status(self, data: dict) -> None:
+        """Write non-secret, group-readable health snapshot for wyrm-health."""
+        payload = {
+            "version": 1,
+            "enabled": bool(self.config.uplink.enabled),
+            "kind": data.get("kind"),
+            "name": data.get("name"),
+            "interface": data.get("interface"),
+            "state": data.get("state"),
+            "handshake_age_s": data.get("handshake_age_s"),
+            "rx_bytes": data.get("rx_bytes"),
+            "tx_bytes": data.get("tx_bytes"),
+            "kill_switch": bool(self.config.uplink.kill_switch),
+            "updated_at": now_iso(),
+        }
+        try:
+            write_private_atomic(
+                self._public_status_path(),
+                (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8"),
+                mode=0o644,
+            )
+        except OSError:
+            pass
+
     def _write_live(self, data: dict) -> None:
+        ensure_private_dir(self.store.base)
         write_private_atomic(
             self._live_path(),
             (json.dumps(data, indent=2, sort_keys=True) + "\n").encode("utf-8"),
@@ -142,21 +275,67 @@ class UplinkEngine:
             return "wireguard", str(wg["name"]), wg
         raise UplinkError("no uplink selected; import a profile or run `wyrm uplink up`")
 
-    def _nft_create(self, iface: str, mark: int) -> None:
+    def _nft_create(
+        self,
+        iface: str,
+        mark: int,
+        *,
+        kind: str = "wireguard",
+        remote_ips: list[str] | None = None,
+        remote_port: int | None = None,
+        remote_endpoints: list[tuple[str, int]] | None = None,
+        remote_proto: str = "udp",
+        downstream_iface: str | None = None,
+    ) -> None:
         nft = shutil.which("nft")
         if not nft:
+            if self.config.uplink.kill_switch:
+                raise UplinkError("uplink.kill_switch requires nftables (nft)")
             return
         table = self.config.uplink.nft_table
         _run([nft, "delete", "table", "inet", table], ignore_error=True)
-        script = "\n".join(
-            [
-                f"add table inet {table}",
-                f"add chain inet {table} premangle {{ type filter hook prerouting priority -150; policy accept; }}",
-                f"add chain inet {table} postmangle {{ type filter hook postrouting priority -150; policy accept; }}",
-                f"add rule inet {table} postmangle meta l4proto udp meta mark 0x{mark:x} ct mark set meta mark",
-                f"add rule inet {table} premangle meta l4proto udp meta mark set ct mark",
-            ]
-        ) + "\n"
+        lines = [
+            f"add table inet {table}",
+            f"add chain inet {table} premangle {{ type filter hook prerouting priority -150; policy accept; }}",
+            f"add chain inet {table} postmangle {{ type filter hook postrouting priority -150; policy accept; }}",
+            f"add rule inet {table} postmangle meta l4proto udp meta mark 0x{mark:x} ct mark set meta mark",
+            f"add rule inet {table} premangle meta l4proto udp meta mark set ct mark",
+        ]
+        if self.config.uplink.kill_switch:
+            lines.extend(
+                [
+                    f'add chain inet {table} output {{ type filter hook output priority 0; policy drop; }}',
+                    f'add rule inet {table} output oifname "lo" accept',
+                    f'add rule inet {table} output oifname "{iface}" accept',
+                ]
+            )
+            if kind == "wireguard":
+                lines.append(
+                    f"add rule inet {table} output meta mark 0x{mark:x} accept"
+                )
+            else:
+                proto = remote_proto if remote_proto in {"udp", "tcp"} else "udp"
+                endpoints = remote_endpoints
+                if endpoints is None:
+                    endpoints = [
+                        (addr, int(remote_port or 1194))
+                        for addr in (remote_ips or [])
+                    ]
+                for addr, port_no in endpoints:
+                    family = "ip6" if ":" in addr else "ip"
+                    lines.append(
+                        f"add rule inet {table} output {family} daddr {addr} {proto} dport {int(port_no)} accept"
+                    )
+            for family, cidr in _local_cidrs():
+                lines.append(f"add rule inet {table} output ip daddr {cidr} accept" if family == 4 else f"add rule inet {table} output ip6 daddr {cidr} accept")
+            if downstream_iface:
+                lines.extend(
+                    [
+                        f"add chain inet {table} forward {{ type filter hook forward priority 0; policy accept; }}",
+                        f'add rule inet {table} forward iifname "{downstream_iface}" oifname != "{iface}" drop',
+                    ]
+                )
+        script = "\n".join(lines) + "\n"
         _run([nft, "-f", "-"], input_text=script)
 
     def _nft_delete(self) -> None:
@@ -204,6 +383,16 @@ class UplinkEngine:
         _run([ip, "-4", "rule", "del", "lookup", str(table), "priority", str(prio + 2)], ignore_error=True)
         _run([ip, "-4", "rule", "add", "lookup", str(table), "priority", str(prio + 2)])
 
+    def _downstream_iface(self) -> str | None:
+        vpn = self.config.vpn
+        if not vpn.enabled:
+            return None
+        if vpn.provider == "strongswan":
+            if vpn.strongswan.xfrm_if_id:
+                return f"xfrmi{vpn.strongswan.xfrm_if_id}"
+            return None
+        return vpn.interface
+
     def _cleanup_live(self, live: dict) -> None:
         ip = shutil.which("ip")
         table = live.get("route_table")
@@ -221,18 +410,19 @@ class UplinkEngine:
                     _run([ip, "-4", "rule", "del", "table", "main", "suppress_prefixlength", "0", "priority", str(prio + 1)], ignore_error=True)
                     _run([ip, "-4", "rule", "del", "lookup", str(table), "priority", str(prio + 2)], ignore_error=True)
                 _run([ip, flag, "route", "flush", "table", str(table)], ignore_error=True)
-        if live.get("kind") == "wireguard":
+        if live.get("kind") in {"wireguard", "openvpn"}:
             self._nft_delete()
         if live.get("kind") == "openvpn" and live.get("pidfile"):
             try:
                 pid = int(Path(live["pidfile"]).read_text().strip())
-                os.kill(pid, signal.SIGTERM)
-                for _ in range(20):
-                    try:
-                        os.kill(pid, 0)
-                    except OSError:
-                        break
-                    time.sleep(0.1)
+                if _pid_is_openvpn(pid, live.get("config")):
+                    os.kill(pid, signal.SIGTERM)
+                    for _ in range(20):
+                        try:
+                            os.kill(pid, 0)
+                        except OSError:
+                            break
+                        time.sleep(0.1)
             except (OSError, ValueError):
                 pass
         iface = live.get("interface")
@@ -243,7 +433,8 @@ class UplinkEngine:
                     if _is_wireguard(iface):
                         _run([ip, "link", "del", "dev", iface], ignore_error=True)
                 else:
-                    _run([ip, "link", "del", "dev", iface], ignore_error=True)
+                    if _is_tun_interface(iface):
+                        _run([ip, "link", "del", "dev", iface], ignore_error=True)
         if live.get("kind") == "wireguard" and live.get("backend") == "userspace" and live.get("daemon_pid"):
             try:
                 os.kill(int(live["daemon_pid"]), signal.SIGTERM)
@@ -260,6 +451,11 @@ class UplinkEngine:
         live = self._load_live()
         if live is not None:
             self._cleanup_live(live)
+            previous_iface = live.get("interface")
+            if previous_iface and interface_state(previous_iface)[0]:
+                raise UplinkError(
+                    "previous uplink cleanup is incomplete; keeping live state"
+                )
             self._clear_live()
         iface = cfg.interface
         if interface_state(iface)[0]:
@@ -277,7 +473,7 @@ class UplinkEngine:
         except WireguardRuntimeError as exc:
             raise UplinkError(str(exc)) from exc
         iface = cfg.interface
-        private_key = self.store.read_private_key(name)
+        private_key, preshared_key = self.store.read_keys(name)
         mark = int(profile.get("fwmark") or cfg.fwmark)
         allowed = list(profile.get("allowed_ips") or [])
         addresses = list(profile.get("addresses") or [])
@@ -315,6 +511,7 @@ class UplinkEngine:
                 fwmark=mark,
                 listen_port=profile.get("listen_port"),
                 persistent_keepalive=profile.get("persistent_keepalive"),
+                preshared_key=preshared_key,
             )
             _run([wg, "setconf", iface, "/dev/stdin"], input_text=text)
             _run([ip, "link", "set", "dev", iface, "up"])
@@ -323,7 +520,12 @@ class UplinkEngine:
                 sysctl = shutil.which("sysctl")
                 if sysctl:
                     _run([sysctl, "-w", "net.ipv4.conf.all.src_valid_mark=1"], ignore_error=True)
-            self._nft_create(iface, mark)
+            self._nft_create(
+                iface,
+                mark,
+                kind="wireguard",
+                downstream_iface=self._downstream_iface(),
+            )
             _write_rp_filter(iface)
             live = {
                 "version": 1,
@@ -343,6 +545,7 @@ class UplinkEngine:
                 "applied_at": now_iso(),
             }
             self._write_live(live)
+            self._write_public_status({"state": "applied", **live})
             return {
                 "status": "applied",
                 "kind": "wireguard",
@@ -354,6 +557,8 @@ class UplinkEngine:
                 "routes": allowed,
                 "rules": families,
                 "nft_table": cfg.nft_table,
+                "kill_switch": bool(cfg.kill_switch),
+                "dns_policy": "unchanged",
                 "created_interface": created,
             }
         except Exception as exc:
@@ -384,13 +589,31 @@ class UplinkEngine:
         except WireguardRuntimeError as exc:
             raise UplinkError(str(exc)) from exc
         iface = cfg.interface
-        config_path = self.ovpn_store.config_path(profile)
-        if not config_path.is_file():
-            raise UplinkError(f"OpenVPN config missing for {name}")
-        remote = str(profile.get("remote") or "")
-        remote_ips = _resolve_host(remote) if remote else []
+        config_path = self.ovpn_store.verify_config(profile)
+        remote_specs = [
+            str(item)
+            for item in (profile.get("remotes") or [profile.get("remote")])
+            if item
+        ]
+        remote_ips: list[str] = []
+        remote_endpoints: list[tuple[str, int]] = []
+        for remote_spec in remote_specs:
+            _host, remote_port_spec = _split_remote_spec(remote_spec)
+            for addr in _resolve_host(remote_spec):
+                if addr not in remote_ips:
+                    remote_ips.append(addr)
+                pair = (addr, remote_port_spec)
+                if pair not in remote_endpoints:
+                    remote_endpoints.append(pair)
         pidfile = config_path.parent / "openvpn.pid"
         logfile = config_path.parent / "openvpn.log"
+        statusfile = config_path.parent / "openvpn-status.txt"
+        for stale in (pidfile, statusfile):
+            try:
+                stale.unlink()
+            except OSError:
+                pass
+        user, group = _openvpn_privdrop()
         live = {
             "version": 1,
             "kind": "openvpn",
@@ -401,27 +624,38 @@ class UplinkEngine:
             "families": ["4"],
             "remote_ips": remote_ips,
             "pidfile": str(pidfile),
+            "statusfile": str(statusfile),
             "config": str(config_path),
+            "config_sha256": profile.get("config_sha256"),
             "created_interface": True,
             "applied_at": now_iso(),
         }
+        cmd = [
+            openvpn,
+            "--config",
+            str(config_path),
+            "--cd",
+            str(config_path.parent),
+            "--user",
+            user,
+            "--script-security",
+            "0",
+            "--daemon",
+            "--writepid",
+            str(pidfile),
+            "--log",
+            str(logfile),
+            "--status",
+            str(statusfile),
+            "5",
+            "--status-version",
+            "2",
+        ]
+        if group:
+            cmd[cmd.index("--script-security"):cmd.index("--script-security")] = ["--group", group]
         try:
-            _run(
-                [
-                    openvpn,
-                    "--config",
-                    str(config_path),
-                    "--cd",
-                    str(config_path.parent),
-                    "--daemon",
-                    "--writepid",
-                    str(pidfile),
-                    "--log",
-                    str(logfile),
-                ],
-                timeout=30,
-            )
-            for _ in range(60):
+            _run(cmd, timeout=30)
+            for _ in range(300):
                 if interface_state(iface)[0]:
                     break
                 time.sleep(0.1)
@@ -429,8 +663,24 @@ class UplinkEngine:
                 raise UplinkError("OpenVPN did not bring up its interface")
             _run([shutil.which("ip") or "ip", "link", "set", "dev", iface, "up"], ignore_error=True)
             self._add_openvpn_routes_rules(iface, remote_ips)
+            remote_port = 1194
+            remote_spec = remote_specs[0] if remote_specs else ""
+            if remote_spec:
+                _h, _, _p = remote_spec.rpartition(":")
+                if _h and _p.isdigit():
+                    remote_port = int(_p)
+            self._nft_create(
+                iface,
+                cfg.fwmark,
+                kind="openvpn",
+                remote_ips=remote_ips,
+                remote_endpoints=remote_endpoints,
+                remote_proto=str(profile.get("proto") or "udp"),
+                downstream_iface=self._downstream_iface(),
+            )
             _write_rp_filter(iface)
             self._write_live(live)
+            self._write_public_status({"state": "applied", **live})
             return {
                 "status": "applied",
                 "kind": "openvpn",
@@ -439,6 +689,8 @@ class UplinkEngine:
                 "route_table": cfg.route_table,
                 "rule_priority": cfg.rule_priority,
                 "remote_ips": remote_ips,
+                "kill_switch": bool(cfg.kill_switch),
+                "dns_policy": "unchanged",
                 "created_interface": True,
             }
         except Exception as exc:
@@ -455,7 +707,18 @@ class UplinkEngine:
         if _euid() != 0:
             raise UplinkError("uplink down requires root (CAP_NET_ADMIN)")
         self._cleanup_live(live)
+        iface = live.get("interface")
+        if iface and interface_state(iface)[0]:
+            raise UplinkError("uplink cleanup is incomplete; keeping live state")
         self._clear_live()
+        self._write_public_status(
+            {
+                "kind": live.get("kind"),
+                "name": live.get("name"),
+                "interface": live.get("interface"),
+                "state": "not-applied",
+            }
+        )
         return {"status": "down", "name": live.get("name"), "interface": live.get("interface")}
 
     def verify(self) -> dict:
@@ -497,10 +760,11 @@ class UplinkEngine:
                 try:
                     pid = int(Path(pidfile).read_text().strip())
                     os.kill(pid, 0)
-                    alive = True
+                    alive = _pid_is_openvpn(pid, live.get("config"))
                 except (OSError, ValueError):
                     alive = False
-            return {"state": "up" if alive else "degraded", **base}
+            fresh = _openvpn_status_fresh(live.get("statusfile"))
+            return {"state": "up" if alive and fresh else "degraded", **base}
         wg = shutil.which("wg")
         if not wg:
             return {"state": "degraded", **base}
@@ -535,6 +799,24 @@ class UplinkEngine:
             state = "up" if age is not None and age <= self.config.uplink.handshake_timeout else "degraded"
             return {"state": state, **base}
         return {"state": "degraded", **base}
+
+    def reconcile(self) -> dict:
+        """Watcher entry point: verify and re-apply when enabled and unhealthy."""
+        if not self.config.uplink.enabled:
+            return {"status": "disabled"}
+        state = self.verify()
+        if state.get("state") == "up":
+            self._write_public_status(state)
+            return {"status": "ok", **state}
+        if _euid() != 0:
+            raise UplinkError("uplink reconcile requires root (CAP_NET_ADMIN)")
+        result = self.apply()
+        verified = self.verify()
+        if verified.get("state") == "up":
+            self._write_public_status(verified)
+        else:
+            self._write_public_status(verified)
+        return {"status": "reconciled", "apply": result, "live": verified}
 
     def status(self) -> dict:
         store_status = self.store.status()

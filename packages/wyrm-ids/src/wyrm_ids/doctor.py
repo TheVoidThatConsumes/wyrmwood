@@ -1702,6 +1702,44 @@ def _service_checks(config: Config) -> list[Check]:
     return _check_services(config) + [_check_health_timer(config)]
 
 
+def _check_uplink(config: Config) -> list[Check]:
+    if not config.uplink.enabled:
+        return [Check("uplink", "PASS", "disabled")]
+    try:
+        from wyrm_uplink.health import collect_uplink_health
+
+        state = collect_uplink_health(config)
+    except ImportError:
+        state = {"enabled": True, "state": "unavailable"}
+    if state.get("state") in {"up", "applied"}:
+        detail = f"{state.get('name')} {state.get('kind')} on {state.get('interface')}"
+        return [
+            Check("uplink", "PASS", detail),
+            Check(
+                "uplink service",
+                "PASS"
+                if _unit_enabled("wyrm-uplink.service") == "enabled"
+                else "WARN",
+                f"wyrm-uplink.service {_unit_enabled('wyrm-uplink.service')}",
+                "sudo systemctl enable --now wyrm-uplink.service wyrm-uplink-watch.timer",
+            ),
+        ]
+    return [
+        Check(
+            "uplink",
+            "WARN" if state.get("state") == "unavailable" else "FAIL",
+            f"uplink enabled but state={state.get('state')}",
+            "sudo wyrm uplink apply; check: sudo journalctl -u wyrm-uplink.service",
+        ),
+        Check(
+            "uplink service",
+            "WARN" if _unit_enabled("wyrm-uplink.service") == "enabled" else "FAIL",
+            f"wyrm-uplink.service {_unit_enabled('wyrm-uplink.service')}",
+            "sudo systemctl enable --now wyrm-uplink.service wyrm-uplink-watch.timer",
+        ),
+    ]
+
+
 def run_doctor(config: Config, config_path: str) -> list[Check]:
     checks: list[Check] = [
         _check_config(config, config_path),
@@ -1717,6 +1755,7 @@ def run_doctor(config: Config, config_path: str) -> list[Check]:
     checks.append(_check_oculi_ca(config))
     checks.append(_check_oculi_transport(config))
     checks.extend(_check_vpn(config))
+    checks.extend(_check_uplink(config))
     checks.append(_check_vpn_suricata(config))
     checks.append(_check_vpn_exposure(config))
     checks.append(_check_vpn_forwarding(config))

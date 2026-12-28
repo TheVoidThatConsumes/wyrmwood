@@ -20,6 +20,7 @@ RestrictRealtime=yes
 LockPersonality=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 SystemCallFilter=@system-service
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_SETUID CAP_SETGID
 MemoryHigh=768M
 MemoryMax=1G
 TasksMax=256
@@ -29,10 +30,12 @@ ProtectKernelLogs=yes
 ProtectProc=invisible
 RuntimeDirectory=wyrm
 RuntimeDirectoryMode=0700
-ReadWritePaths=/var/lib/wyrm/state /run/wyrm
+ReadWritePaths=/var/lib/wyrm /run/wyrm
 Environment=PYTHONDONTWRITEBYTECODE=1
-TimeoutStartSec=60
+TimeoutStartSec=120
 TimeoutStopSec=20
+Restart=on-failure
+RestartSec=10
 ExecStart=/opt/wyrm/venv/bin/wyrm --config /etc/wyrm/config.json uplink apply
 ExecStop=/opt/wyrm/venv/bin/wyrm --config /etc/wyrm/config.json uplink down
 

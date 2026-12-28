@@ -55,8 +55,9 @@ configuration schema:
 
 | Version | Support | Security fixes until |
 |---|---|---|
-| 0.5.x (current minor) | Full: security, critical and regression fixes | Superseded minor + 6 months |
-| 0.4.x (previous minor) | Security fixes only | 2027-06-22 |
+| 0.6.x (current minor) | Full: security, critical and regression fixes | Superseded minor + 6 months |
+| 0.5.x (previous minor) | Security fixes only | 2027-06-25 |
+| 0.4.x | Security fixes only | 2027-06-22 |
 | 0.3.x | Security fixes only | 2027-06-07 |
 | ≤ 0.2.x | End of life | None guaranteed; advisories and mitigations only |
 
@@ -92,6 +93,38 @@ username/password with `unique=replace`. Neither provides per-device
 revocation; use per-peer public-key connections for that. The generated
 self-signed certificate now carries a SAN and `serverAuth` EKU, but clients
 must still trust it explicitly or through a local CA.
+
+### Outbound uplink (`wyrm-uplink`)
+
+`wyrm-uplink` is opt-in (`uplink.enabled=false` by default). Its keys, WARP
+device metadata, rendered OpenVPN profiles, and live state live in a
+root-only `0700` directory (`/var/lib/wyrm/wyrm-uplink`) outside the
+group-writable service state root. Imported OpenVPN profiles are strictly
+allowlisted, revalidated by hash at apply time, and run with privilege
+dropping to the dedicated `wyrm-openvpn` account where available.
+
+The zero-input default upstream is Cloudflare WARP through its **unofficial**
+client API. Cloudflare does not officially support third-party WireGuard
+clients, may rate-limit or change the API, and describes WARP as not designed
+to hide identity. WARP is therefore a convenience/free egress default, not an
+anonymity or availability guarantee. Host DNS is not modified unless an
+operator configures DNS separately; `uplink.kill_switch=true` adds fail-closed
+nftables output/forward rules (requires nftables) but does not constitute a
+DNS-leak-prevention claim. See `docs/REFERENCE.md` for details.
+
+### Cyber Resilience Act (EU) readiness
+
+Where Regulation (EU) 2024/2847 (Cyber Resilience Act) applies to a
+manufacturer placing Wyrmwood on the EU market, actively exploited
+vulnerability and severe incident reporting obligations have applied since
+11 September 2026 (24-hour early warning, 72-hour notification and follow-up
+report through the CRA Single Reporting Platform), with the main obligations
+applying from 11 December 2027. This policy uses GitHub private advisories as
+the intake path; maintainers should assess whether their distribution model
+falls under manufacturer or open-source-steward obligations and route required
+notifications to the designated CSIRT/ENISA platform. Open-source projects that
+are not market manufacturers should still follow the coordinated-disclosure
+and advisory-log process above.
 
 ### Forwarding and coverage limits
 

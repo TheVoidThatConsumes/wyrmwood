@@ -1293,45 +1293,74 @@ changes forwarding/NAT state, and doctor warns when enabled VPN has
 `wyrm-vpn` server. Combined with `vpn.nat=true` and a full-tunnel downstream
 profile, connected devices traverse the box and exit through the uplink while
 wireless/NIDS events continue through the Oculi outbox and Suricata L7 path.
+LAN endpoint/health/monitor-channel detection reads the main routing table so
+the policy-routed uplink interface is not mistaken for the Wi-Fi uplink.
 
-Default zero-input upstream: Cloudflare WARP via its client API (wgcf-style).
-`sudo wyrm uplink up` checks for a usable WireGuard runtime first; if missing
-it installs `wireguard-tools` non-interactively (apt/dnf/pacman), loads/persists
-the `wireguard` module, or falls back to `wireguard-go`, then registers a WARP
-device, imports the generated `warp` profile, applies the uplink and enables
-`wyrm-uplink.service`. No account or prompts are required.
+Default zero-input upstream: Cloudflare WARP via its **unofficial** client API
+(wgcf-style). `sudo wyrm uplink up` checks for a usable WireGuard runtime
+first; if missing it installs `wireguard-tools` non-interactively
+(apt/dnf/pacman), loads/persists the `wireguard` module, or falls back to
+`wireguard-go`, prints a disclosure, registers a WARP device, imports the
+generated `warp` profile, applies the uplink and enables
+`wyrm-uplink.service` + `wyrm-uplink-watch.timer`. No Cloudflare account or
+prompts are required.
+
+WARP caveats: Cloudflare does not officially support third-party WireGuard
+clients, may rate-limit or change the API, and describes WARP as not designed
+to hide identity. Treat WARP as best-effort free egress, not an anonymity or
+availability guarantee. Manage registration with
+`sudo wyrm uplink warp refresh|delete`.
 
 Optional config imports are limited to Proton VPN, OpenVPN, or WireGuard
-configs:
+configs (WireGuard `PresharedKey` is supported and stored in the root-only key
+file, never metadata). WireGuard v1 uses classical Curve25519/ChaCha20/BLAKE2s;
+optional PresharedKey provides a symmetric additional secret, not a native
+hybrid post-quantum handshake (a future WireGuard v2/protocol extension is
+required for that):
 
 ```bash
 sudo wyrm uplink up proton.conf                 # Proton WireGuard .conf
 sudo wyrm uplink up proton.ovpn --auth-file /path/auth.txt
-sudo wyrm uplink apply|down|verify|status|list|use NAME|rm NAME
+sudo wyrm uplink apply|down|verify|reconcile|status|list|use NAME|rm NAME
 ```
 
 OpenVPN configs pass a strict allowlist: script/hook directives (`up`, `down`,
 `route-up`, `plugin`, `script-security`, `management`, `log-append`, ...) are
-rejected; referenced cert/key files must stay inside the profile directory;
-sanitized config, inline material, and auth files are written `0600` under
-`state_dir/uplink/openvpn-<name>/`. Auth passwords are never passed in argv.
+rejected; weak cipher/auth/TLS-version values are rejected;
+`remote-cert-tls server` is required; referenced cert/key files must stay
+inside the profile directory; sanitized config, inline material, and auth
+files are written `0600` under `/var/lib/wyrm/wyrm-uplink/`. The rendered
+config hash is rechecked at apply; OpenVPN runs with a dedicated unprivileged
+account (`wyrm-openvpn`, falling back to `nobody`), `--script-security 0`, and
+a status file used by `verify`. Auth passwords are never passed in argv.
 
 `uplink.*` config: `enabled` (default `false`), `interface` (`wyrmup0`),
 `fwmark` (`0x574d`), `route_table` (`51820`), `rule_priority` (`1000`),
-`handshake_timeout` (`180`), `nft_table` (`wyrmuplink`). WireGuard routing
-installs `table main suppress_prefixlength 0` at priority N then
-`not fwmark <mark> lookup <table>` at N+1, plus an owned nft conntrack-mark
-table and `src_valid_mark=1`. OpenVPN installs host-route rules to the remote
-server, the main-suppress rule, then the uplink table lookup. Only address
-families present in AllowedIPs are routed.
+`handshake_timeout` (`180`), `nft_table` (`wyrmuplink`), `kill_switch`
+(`false`). WireGuard routing installs `table main suppress_prefixlength 0` at
+priority N then `not fwmark <mark> lookup <table>` at N+1, plus an owned nft
+conntrack-mark table and `src_valid_mark=1`. OpenVPN installs host-route rules
+to all configured remotes, the main-suppress rule, then the uplink table
+lookup. Only address families present in AllowedIPs are routed (WireGuard
+AllowedIPs can therefore select split-tunnel destinations); imported OpenVPN
+profiles are full-tunnel by design (`route-nopull`).
 
-Failed applies roll back owned rules/routes/nft/interface and leave no live
-state. `down`/`verify` use the recorded `state_dir/uplink/live.json`, not the
-currently selected profile; `down` refuses non-WireGuard interfaces it did not
-create. Selection stays manual (no automatic failover).
-Host DNS configuration is not modified; imported DNS entries (e.g. WARP's
-`1.1.1.1`) remain metadata-only. Downstream L7: `sudo wyrm vpn up --l7 --peer
-PHONE`, then `sudo wyrm nids enable --source vpn`.
+`kill_switch=true` adds fail-closed nftables output/forward rules: only
+loopback, the tunnel interface, marked WireGuard traffic, configured OpenVPN
+remotes, connected main-table networks, and tunnel-forwarded traffic through
+the uplink are accepted. It requires `nft`; apply fails if the firewall cannot
+be installed. Host DNS is not modified; imported DNS entries (e.g. WARP's
+`1.1.1.1`) remain metadata-only. No automatic DNS leak protection is claimed.
+
+Uplink state lives under `/var/lib/wyrm/wyrm-uplink` (`0700`, root-owned),
+outside the group-writable service state directory. Failed applies roll back
+owned rules/routes/nft/interface and leave no live state. `down`/`verify` use
+the recorded `live.json`, not the currently selected profile; `down` refuses
+interfaces it did not create. `wyrm-uplink-watch.timer` runs `uplink reconcile`
+periodically to verify and re-apply unhealthy enabled uplinks. `wyrm-health`
+reports an `uplink` subsystem from a non-secret status snapshot. Selection
+stays manual (no automatic failover). Downstream L7: `sudo wyrm vpn up --l7
+--peer PHONE`, then `sudo wyrm nids enable --source vpn`.
 
 ## Honeypot (opt-in)
 

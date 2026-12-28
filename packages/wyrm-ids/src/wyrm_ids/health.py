@@ -76,6 +76,24 @@ except ImportError:  # pragma: no cover - exercised by the package matrix
         return None
 
 
+try:  # wyrm-uplink is an optional add-on
+    from wyrm_uplink.health import collect_uplink_health
+except ImportError:  # pragma: no cover - exercised by the package matrix
+
+    def collect_uplink_health(config: Config) -> dict:
+        return {
+            "enabled": False,
+            "state": "unavailable",
+            "kind": None,
+            "name": None,
+            "interface": None,
+            "present": False,
+            "up": False,
+            "handshake_age_s": None,
+            "kill_switch": False,
+        }
+
+
 def _service_state(unit: str) -> str:
     if not which("systemctl"):
         return "unknown"
@@ -444,7 +462,7 @@ def _derive_subsystems(health: dict) -> tuple[dict, list[str]]:
         name: {"state": "ok", "reasons": []}
         for name in (
             "capture", "detector", "sink", "disk", "network", "vpn",
-            "fleet", "honeypot", "mirror", "vpn_suricata", "clock",
+            "uplink", "fleet", "honeypot", "mirror", "vpn_suricata", "clock",
         )
     }
     codes: list[str] = []
@@ -464,6 +482,7 @@ def _derive_subsystems(health: dict) -> tuple[dict, list[str]]:
     disk = health.get("disk") or {}
     network = health.get("network") or {}
     vpn = health.get("vpn") or {}
+    uplink = health.get("uplink") or {}
     fleet = health.get("fleet") or {}
     honeypot = health.get("honeypot")
     mirror = health.get("mirror") or {}
@@ -544,6 +563,13 @@ def _derive_subsystems(health: dict) -> tuple[dict, list[str]]:
         elif live == "unverified":
             mark("vpn", "degraded", "vpn.unverified")
 
+    if uplink.get("enabled"):
+        ul_state = uplink.get("state")
+        if ul_state in {"down", "absent", "not-applied", "disabled", "unknown"}:
+            mark("uplink", "degraded", "uplink.down")
+        elif ul_state == "degraded":
+            mark("uplink", "degraded", "uplink.degraded")
+
     fleet_state = fleet.get("state")
     if fleet_state in {"stale", "unverified", "error", "expired"}:
         mark("fleet", "degraded", f"fleet.{fleet_state}")
@@ -607,6 +633,7 @@ def collect_health(config: Config) -> dict:
     if "last_error" in fleet:
         fleet["last_error"] = _redact_userinfo(fleet["last_error"])
     vpn_suricata = _vpn_suricata_state(config)
+    uplink_state = collect_uplink_health(config)
     honeypot_state = collect_honeypot_health(config)
     if isinstance(honeypot_state, dict) and "last_error" in honeypot_state:
         honeypot_state["last_error"] = _redact_userinfo(honeypot_state["last_error"])
@@ -658,6 +685,15 @@ def collect_health(config: Config) -> dict:
         status = "degraded" if status == "ok" else status
         severity = "warning" if severity == "info" else severity
         reasons.append("vpn down")
+    if uplink_state.get("enabled"):
+        if uplink_state.get("state") in {"down", "absent", "not-applied", "disabled", "unknown"}:
+            status = "degraded" if status == "ok" else status
+            severity = "warning" if severity == "info" else severity
+            reasons.append("uplink down")
+        elif uplink_state.get("state") == "degraded":
+            status = "degraded" if status == "ok" else status
+            severity = "warning" if severity == "info" else severity
+            reasons.append("uplink degraded")
     if vpn_suricata.get("configured") and (
         not vpn_suricata.get("present") or not vpn_suricata.get("suricata_active")
     ):
@@ -770,6 +806,7 @@ def collect_health(config: Config) -> dict:
             "devices": _device_counts(config),
         },
         "vpn": vpn_state,
+        "uplink": uplink_state,
         "network": network,
         "fleet": fleet,
         "vpn_suricata": vpn_suricata,
@@ -854,6 +891,8 @@ def collect_health(config: Config) -> dict:
         "network.mdns_unresolved": "host cannot resolve .local",
         "vpn.down": "vpn down",
         "vpn.unverified": "vpn configured but not verified",
+        "uplink.down": "uplink down",
+        "uplink.degraded": "uplink degraded",
         "fleet.stale": "fleet config stale",
         "fleet.unverified": "fleet config not verified",
         "fleet.error": "fleet config error",

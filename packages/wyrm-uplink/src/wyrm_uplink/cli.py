@@ -13,6 +13,10 @@ from .openvpn import OpenVpnStore
 from .uplink import UplinkError, UplinkStore
 
 
+def _euid() -> int:
+    return os.geteuid()
+
+
 def _default_name(stem: str) -> str:
     name = re.sub(r"[^A-Za-z0-9_.-]+", "-", stem).strip("-")
     return (name or "uplink")[:32]
@@ -46,6 +50,7 @@ def register(sub) -> None:
     up.add_argument("--import", dest="import_file", default=None, metavar="CONFIG_FILE")
     up.add_argument("--name", default=None)
     up.add_argument("--auth-file", default=None, metavar="PATH")
+    up.add_argument("--refresh-warp", action="store_true", help="register a fresh WARP device")
     up.add_argument("--json", action="store_true")
     apply_p = usub.add_parser("apply", help="apply the selected uplink profile")
     _add_config(apply_p)
@@ -56,6 +61,9 @@ def register(sub) -> None:
     verify_p = usub.add_parser("verify", help="probe live uplink state")
     _add_config(verify_p)
     verify_p.add_argument("--json", action="store_true")
+    reconcile_p = usub.add_parser("reconcile", help="verify and re-apply the uplink if unhealthy")
+    _add_config(reconcile_p)
+    reconcile_p.add_argument("--json", action="store_true")
     listing = usub.add_parser("list", help="list uplink profiles")
     _add_config(listing)
     listing.add_argument("--json", action="store_true")
@@ -65,6 +73,10 @@ def register(sub) -> None:
     remove = usub.add_parser("rm", help="remove an uplink profile")
     _add_config(remove)
     remove.add_argument("name")
+    warp_p = usub.add_parser("warp", help="refresh or delete the Cloudflare WARP account")
+    _add_config(warp_p)
+    warp_p.add_argument("warp_action", choices=["refresh", "delete"])
+    warp_p.add_argument("--json", action="store_true")
     status = usub.add_parser("status", help="show the selected uplink")
     _add_config(status)
     status.add_argument("--json", action="store_true")
@@ -120,7 +132,7 @@ def _enable_uplink_service() -> None:
         return
     try:
         subprocess.run(
-            ["systemctl", "enable", "--now", "wyrm-uplink.service"],
+            ["systemctl", "enable", "--now", "wyrm-uplink.service", "wyrm-uplink-watch.timer"],
             capture_output=True,
             text=True,
             timeout=30,
@@ -176,7 +188,7 @@ def cmd_uplink(args) -> int:
                 print(_row(endpoint.public()))
             return 0
         if action == "up":
-            if os.geteuid() != 0:
+            if _euid() != 0:
                 print("wyrm: uplink up requires root", file=sys.stderr)
                 return 2
             from .engine import UplinkEngine
@@ -193,13 +205,25 @@ def cmd_uplink(args) -> int:
                     name=getattr(args, "name", None),
                     auth_file=getattr(args, "auth_file", None),
                 )
-            elif store.selected() is None and ovpn.selected() is None:
+            elif getattr(args, "refresh_warp", False) or (
+                store.selected() is None and ovpn.selected() is None
+            ):
                 from .warp import provision_warp
                 from wyrm.wireguard_runtime import ensure_wireguard
 
                 ensure_wireguard(install=True)
                 provider = getattr(args, "name", None) or "warp"
-                provision_warp(store, name=provider)
+                print(
+                    "wyrm: provisioning Cloudflare WARP via its unofficial client API "
+                    "(best-effort free egress; traffic exits via Cloudflare and this is "
+                    "not an anonymity service; host DNS is unchanged)",
+                    file=sys.stderr,
+                )
+                provision_warp(
+                    store,
+                    name=provider,
+                    refresh=bool(getattr(args, "refresh_warp", False)),
+                )
                 store.use(provider)
                 ovpn.clear_selected()
             config.uplink.enabled = True
@@ -215,6 +239,15 @@ def cmd_uplink(args) -> int:
                     f"on {result.get('interface')}"
                 )
             return 0
+        if action == "reconcile":
+            from .engine import UplinkEngine
+
+            result = UplinkEngine(config).reconcile()
+            if as_json:
+                print(json.dumps(result, indent=2, sort_keys=True))
+            else:
+                print(f"uplink reconcile: {result.get('status')}")
+            return 0 if result.get("status") in {"ok", "reconciled", "disabled"} else 1
         if action in {"apply", "down", "verify"}:
             from .engine import UplinkEngine
 
@@ -242,6 +275,33 @@ def cmd_uplink(args) -> int:
             else:
                 print(f"uplink verify: {result.get('state')}")
             return 0 if result.get("state") == "up" else 1
+        if action == "warp":
+            from .warp import delete_warp, provision_warp
+            from wyrm.wireguard_runtime import ensure_wireguard
+
+            if args.warp_action == "delete":
+                result = delete_warp(store, name=getattr(args, "name", None) or "warp")
+            else:
+                ensure_wireguard(install=True)
+                print(
+                    "wyrm: registering a fresh Cloudflare WARP device via its unofficial "
+                    "client API (best-effort free egress; not an anonymity service; host "
+                    "DNS is unchanged)",
+                    file=sys.stderr,
+                )
+                result = provision_warp(
+                    store,
+                    name=getattr(args, "name", None) or "warp",
+                    refresh=True,
+                )
+                store.use(result["name"])
+            if as_json:
+                print(json.dumps(result, indent=2, sort_keys=True))
+            else:
+                print(
+                    f"warp: {args.warp_action} {result.get('name', 'warp')}"
+                )
+            return 0
         if action == "list":
             rows = store.list()
             ovpn_rows = OpenVpnStore(config).list()

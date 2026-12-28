@@ -754,8 +754,9 @@ def test_lan_cidr_reads_kernel_prefix(monkeypatch):
 
     def fake_run(cmd, *a, **k):
         if "route" in cmd:
+            assert "main" in cmd or "get" in cmd
             return subprocess.CompletedProcess(
-                cmd, 0, "1.1.1.1 via 192.0.2.1 dev eth0 src 192.0.2.77 uid 1000\n", ""
+                cmd, 0, "default via 192.0.2.1 dev eth0 src 192.0.2.77\n", ""
             )
         return subprocess.CompletedProcess(
             cmd, 0, "2: eth0    inet 192.0.2.77/24 brd 192.0.2.255 scope global eth0\n", ""
@@ -763,6 +764,40 @@ def test_lan_cidr_reads_kernel_prefix(monkeypatch):
 
     monkeypatch.setattr(vpn_module.subprocess, "run", fake_run)
     assert vpn_module.lan_cidr() == "192.0.2.0/24"
+    assert vpn_module.lan_ip() == "192.0.2.77"
+    assert vpn_module.lan_interface() == "eth0"
+
+
+def test_lan_helpers_ignore_policy_routed_uplink(monkeypatch):
+    import subprocess
+
+    from wyrm_vpn import vpn as vpn_module
+
+    monkeypatch.setattr(vpn_module.shutil, "which", lambda name: "/usr/sbin/ip")
+    calls = []
+
+    def fake_run(cmd, *a, **k):
+        calls.append(cmd)
+        text = " ".join(cmd)
+        if "route" in cmd and "show" in cmd and "main" in text:
+            return subprocess.CompletedProcess(
+                cmd, 0, "default via 192.168.1.1 dev wlan0 proto dhcp src 192.168.1.50 metric 600\n", ""
+            )
+        if "route" in cmd and "get" in text:
+            return subprocess.CompletedProcess(
+                cmd, 0, "1.1.1.1 dev wyrmup0 table 51820 src 172.16.0.2 uid 0\n", ""
+            )
+        if "addr" in cmd:
+            return subprocess.CompletedProcess(
+                cmd, 0, "2: wlan0    inet 192.168.1.50/24 brd 192.168.1.255 scope global wlan0\n", ""
+            )
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(vpn_module.subprocess, "run", fake_run)
+    assert vpn_module.lan_interface() == "wlan0"
+    assert vpn_module.lan_ip() == "192.168.1.50"
+    assert vpn_module.lan_cidr() == "192.168.1.0/24"
+    assert not any("get" in c and "1.1.1.1" in c for c in calls)
 
 
 def test_apply_vpn_firewall_scopes_ikev2_to_lan(monkeypatch, tmp_path):

@@ -14,7 +14,9 @@ local (JSONL) or go to a local SIEM such as Oculi; no public relay.
 - Control plane: a local authenticated HTTP API plus a narrow root enforcer
   over a Unix socket.
 - Active response: opt-in nftables host blocks.
-- Config and secrets live in root-owned files; secret files are 0600.
+- Config and secrets live in root-owned files; secret files are 0600. Uplink
+  keys/configs live in a root-only `0700` directory outside the group-writable
+  service state root and are opened without following symlinks.
 - Sinks: local JSONL, syslog, webhook, Elastic, and the Oculi outbox.
 - Update: Ed25519-signed releases verified against a pinned on-disk key.
 
@@ -41,6 +43,8 @@ local (JSONL) or go to a local SIEM such as Oculi; no public relay.
   keys/PSKs, EAP passwords, and the enforcer audit HMAC key.
 - nftables block state and hash-chained audit logs.
 - VPN profiles (PSKs/private keys) issued one-time via the control API.
+- Outbound uplink keys, preshared keys, OpenVPN credentials, and WARP account token
+  under `/var/lib/wyrm/wyrm-uplink` (root-only `0700`).
 - Fleet config public key and signed config payloads.
 - Release trust anchor (pinned public key on disk).
 
@@ -102,6 +106,8 @@ local (JSONL) or go to a local SIEM such as Oculi; no public relay.
 - Fleet agent polling.
 - mDNS responder.
 - StrongSwan/WireGuard config and secrets files.
+- Outbound VPN uplink config import, runtime bootstrap, and the optional
+  Cloudflare WARP client API (third-party service; traffic exits via Cloudflare).
 - Update channel (signed tarball).
 
 ## Global invariants
@@ -116,6 +122,11 @@ local (JSONL) or go to a local SIEM such as Oculi; no public relay.
   and non-symlink.
 - Control API requires a bearer token; artifact delivery is loopback-only.
 - Update trust anchor is pinned on disk; no fallback to a repo/current-dir key.
+- Uplink imports reject hooks/scripts and are revalidated by hash before use;
+  OpenVPN runs with privilege drop and fixed argv; the optional kill switch is
+  fail-closed when enabled.
+- WARP is an unofficial convenience upstream and is not described as anonymity
+  or availability-guaranteed; host DNS is never silently modified.
 - Active response only affects traffic crossing this host (no over-the-air
   containment).
 - Deployment follows the supported compatibility boundary and disclosure

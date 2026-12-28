@@ -8,23 +8,25 @@ drift/rate-limits fail cleanly without leaking secrets.
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 import time
+from datetime import datetime, timezone
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 from wyrm.util import write_private_atomic
 
-from .uplink import UplinkError, UplinkStore
+from .uplink import UplinkError, UplinkStore, ensure_private_dir
 
-API_BASE = "https://api.cloudflareclient.com/v0a2158"
+API_BASE = "https://api.cloudflareclient.com/v0a5641"
 WARP_ENDPOINT = "engage.cloudflareclient.com:2408"
 WARP_PEER_KEY = "bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo="
 MAX_RESPONSE = 1024 * 1024
-USER_AGENT = "wyrm-uplink/0.1"
+USER_AGENT = "wyrm-uplink/0.2"
+MAX_RETRIES = 3
+RETRY_STATUSES = {429, 500, 502, 503, 504}
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -74,7 +76,13 @@ def _default_opener(method: str, url: str, data: bytes | None, headers: dict) ->
 
 
 def _call(
-    opener, method: str, path: str, payload: dict | None = None, *, token: str | None = None
+    opener,
+    method: str,
+    path: str,
+    payload: dict | None = None,
+    *,
+    token: str | None = None,
+    empty_ok: bool = False,
 ) -> dict:
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     headers = {
@@ -84,9 +92,20 @@ def _call(
     }
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    status, body = opener(method, _url(path), data, headers)
+    status = 0
+    body = b""
+    for attempt in range(MAX_RETRIES):
+        status, body = opener(method, _url(path), data, headers)
+        if status not in RETRY_STATUSES:
+            break
+        if attempt + 1 < MAX_RETRIES:
+            time.sleep(min(8.0, 1.5 ** attempt))
+    if status == 204 and empty_ok:
+        return {}
     if status not in (200, 201):
         raise UplinkError(f"WARP registration failed (HTTP {status})")
+    if not body.strip() and empty_ok:
+        return {}
     try:
         parsed = json.loads(body.decode("utf-8"))
     except (ValueError, UnicodeDecodeError) as exc:
@@ -118,6 +137,7 @@ def _account_path(store: UplinkStore) -> Path:
 
 
 def _save_account(store: UplinkStore, data: dict) -> None:
+    ensure_private_dir(store.base)
     write_private_atomic(
         _account_path(store),
         (json.dumps(data, indent=2, sort_keys=True) + "\n").encode("utf-8"),
@@ -159,8 +179,12 @@ def provision_warp(
         {
             "key": public_key,
             "install_id": "",
-            "fcm_token": "",
-            "tos": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()),
+            "fcm_token": "",  # nosec B105 - empty registration field
+            "tos": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+            "serial_number": "",
+            "os_version": "16.0.0",
+            "key_type": "curve25519",
+            "tunnel_type": "wireguard",
             "model": "Linux",
             "type": "Linux",
             "locale": "en_US",
@@ -223,3 +247,46 @@ def provision_warp(
         },
     )
     return endpoint.public()
+
+
+def delete_warp(
+    store: UplinkStore,
+    *,
+    name: str = "warp",
+    opener=None,
+    wg_path: str | None = None,
+) -> dict:
+    """Delete the remote WARP device (best-effort API) and local profile/account.
+
+    The API call is attempted first so an API/network failure never removes the
+    only local metadata needed to retry or manually revoke the device.
+    """
+    prof = next((row for row in store.list() if row.get("name") == name), None)
+    account_path = _account_path(store)
+    try:
+        account = json.loads(account_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        account = {}
+    device_id = account.get("device_id") if isinstance(account, dict) else None
+    token = account.get("token") if isinstance(account, dict) else None
+    if prof is not None or device_id:
+        if not device_id or not token:
+            raise UplinkError("WARP account metadata is incomplete; cannot delete device")
+        opener = opener or _default_opener
+        _call(
+            opener,
+            "DELETE",
+            f"/reg/{device_id}",
+            token=str(token),
+            empty_ok=True,
+        )
+    removed_profile = store.remove(name) if prof is not None else False
+    try:
+        account_path.unlink()
+    except OSError:
+        pass
+    return {
+        "status": "deleted" if (removed_profile or device_id) else "absent",
+        "name": name,
+        "profile_removed": removed_profile,
+    }

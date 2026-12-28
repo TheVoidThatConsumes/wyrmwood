@@ -58,6 +58,9 @@ packaging/wyrm-retention.service
 packaging/wyrm-retention.timer
 packaging/wyrm-vpn-secrets.service
 packaging/wyrm-vpn-secrets.timer
+packaging/wyrm-uplink.service
+packaging/wyrm-uplink-watch.service
+packaging/wyrm-uplink-watch.timer
 packaging/wyrm-vpn-verify.service
 packaging/wyrm-vpn-verify.timer
 packaging/wyrm-vpn-watch.service

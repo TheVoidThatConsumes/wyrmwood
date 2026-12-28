@@ -46,6 +46,9 @@ def test_provision_warp_registers_and_imports_profile(tmp_path, monkeypatch):
         calls.append((method, url, payload, dict(headers)))
         if method == "POST":
             assert payload["key"] == PUBLIC
+            assert payload["tunnel_type"] == "wireguard"
+            assert payload["key_type"] == "curve25519"
+            assert payload["os_version"] == "16.0.0"
             return 200, json.dumps(_response()).encode()
         assert method == "PATCH" and url.endswith("/reg/device-id-123")
         assert payload == {"warp_enabled": True}
@@ -63,7 +66,7 @@ def test_provision_warp_registers_and_imports_profile(tmp_path, monkeypatch):
     assert calls[0][0] == "POST" and calls[0][1].endswith("/reg")
     assert calls[1][0] == "PATCH" and calls[1][2] == {"warp_enabled": True}
     assert "secret-token-xyz" not in repr(calls[0][3])
-    account = tmp_path / "state" / "uplink" / "warp.json"
+    account = store.base / "warp.json"
     assert account.exists() and stat.S_IMODE(account.stat().st_mode) == 0o600
     saved = json.loads(account.read_text())
     assert saved["token"] == "secret-token-xyz"
@@ -103,7 +106,7 @@ def test_provision_warp_api_error_no_partial_state_and_redacts(tmp_path, monkeyp
             wg_path="/usr/bin/wg",
         )
     assert store.list() == []
-    assert not (tmp_path / "state" / "uplink" / "warp.json").exists()
+    assert not (store.base / "warp.json").exists()
     assert "secret-token" not in str(store.list())
 
 
@@ -122,6 +125,7 @@ def test_provision_warp_incomplete_payload_fails(tmp_path, monkeypatch):
 def test_provision_warp_patch_enable_failure_no_partial_state(tmp_path, monkeypatch):
     store = _store(tmp_path)
     monkeypatch.setattr(warp, "_keypair", lambda wg: (PRIVATE, PUBLIC))
+    monkeypatch.setattr(warp.time, "sleep", lambda seconds: None)
 
     def opener(method, url, data, headers):
         if method == "POST":
@@ -131,4 +135,72 @@ def test_provision_warp_patch_enable_failure_no_partial_state(tmp_path, monkeypa
     with pytest.raises(UplinkError, match="WARP registration failed"):
         warp.provision_warp(store, opener=opener, wg_path="/usr/bin/wg")
     assert store.list() == []
-    assert not (tmp_path / "state" / "uplink" / "warp.json").exists()
+    assert not (store.base / "warp.json").exists()
+
+
+def test_provision_warp_retries_rate_limit_then_succeeds(tmp_path, monkeypatch):
+    store = _store(tmp_path)
+    monkeypatch.setattr(warp, "_keypair", lambda wg: (PRIVATE, PUBLIC))
+    monkeypatch.setattr(warp.time, "sleep", lambda seconds: None)
+    attempts = {"post": 0}
+
+    def opener(method, url, data, headers):
+        if method == "POST":
+            attempts["post"] += 1
+            if attempts["post"] < 3:
+                return 429, b"{}"
+            return 200, json.dumps(_response()).encode()
+        obj = _response()
+        obj["warp_enabled"] = True
+        return 200, json.dumps(obj).encode()
+
+    endpoint = warp.provision_warp(store, opener=opener, wg_path="/usr/bin/wg")
+    assert endpoint["name"] == "warp"
+    assert attempts["post"] == 3
+
+
+def test_delete_warp_calls_api_then_removes_local_state(tmp_path, monkeypatch):
+    store = _store(tmp_path)
+    monkeypatch.setattr(warp, "_keypair", lambda wg: (PRIVATE, PUBLIC))
+    monkeypatch.setattr(warp.time, "sleep", lambda seconds: None)
+
+    def opener(method, url, data, headers):
+        if method == "POST":
+            return 200, json.dumps(_response()).encode()
+        if method == "PATCH":
+            obj = _response()
+            obj["warp_enabled"] = True
+            return 200, json.dumps(obj).encode()
+        calls.append((method, url, headers.get("Authorization")))
+        return 200, b"{}"
+
+    calls = []
+    warp.provision_warp(store, opener=opener, wg_path="/usr/bin/wg")
+    result = warp.delete_warp(store, opener=opener)
+    assert result["status"] == "deleted"
+    assert result["profile_removed"] is True
+    assert store.list() == []
+    assert not (store.base / "warp.json").exists()
+    assert calls and calls[0][0] == "DELETE"
+    assert calls[0][2] == "Bearer secret-token-xyz"
+
+
+def test_delete_warp_failure_keeps_local_profile(tmp_path, monkeypatch):
+    store = _store(tmp_path)
+    monkeypatch.setattr(warp, "_keypair", lambda wg: (PRIVATE, PUBLIC))
+    monkeypatch.setattr(warp.time, "sleep", lambda seconds: None)
+
+    def opener(method, url, data, headers):
+        if method == "POST":
+            return 200, json.dumps(_response()).encode()
+        if method == "PATCH":
+            obj = _response()
+            obj["warp_enabled"] = True
+            return 200, json.dumps(obj).encode()
+        return 403, b"{}"
+
+    warp.provision_warp(store, opener=opener, wg_path="/usr/bin/wg")
+    with pytest.raises(UplinkError, match="HTTP 403"):
+        warp.delete_warp(store, opener=opener)
+    assert store.selected()["name"] == "warp"
+    assert (store.base / "warp.json").exists()

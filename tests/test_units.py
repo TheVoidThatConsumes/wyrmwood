@@ -577,3 +577,24 @@ def test_uplink_unit_installer_and_deploy_wiring():
         PACKAGING.parent / "packages" / "wyrm-common" / "src" / "wyrm" / "assets" / "units" / "wyrm-uplink.service"
     )
     assert bundled.read_text() == unit
+
+
+def test_uplink_watch_units_capabilities_and_uninstall_cleanup():
+    unit = (PACKAGING / "wyrm-uplink.service").read_text()
+    watch = (PACKAGING / "wyrm-uplink-watch.service").read_text()
+    timer = (PACKAGING / "wyrm-uplink-watch.timer").read_text()
+    assert "CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_SETUID CAP_SETGID" in unit
+    assert "ReadWritePaths=/var/lib/wyrm /run/wyrm" in unit
+    assert "Restart=on-failure" in unit
+    assert "uplink reconcile" in watch
+    assert "wyrm-uplink-watch.service" in timer
+    uninstall = (PACKAGING / "uninstall.sh").read_text()
+    assert "wyrm-uplink.service" in uninstall
+    assert "wyrm-uplink-watch.timer" in uninstall
+    assert "uplink down" in uninstall
+    installer = (PACKAGING / "install.sh").read_text()
+    assert "wyrm-openvpn" in installer
+    assert "/var/lib/wyrm/wyrm-uplink" in installer
+    for name in ("wyrm-uplink.service", "wyrm-uplink-watch.service", "wyrm-uplink-watch.timer"):
+        bundled = PACKAGING.parent / "packages" / "wyrm-common" / "src" / "wyrm" / "assets" / "units" / name
+        assert bundled.read_text() == (PACKAGING / name).read_text()

@@ -34,6 +34,8 @@ jobs:
       - run: uv run python scripts/sigma-lint.py packaging/sigma
       - run: uv run python scripts/sigma-registry.py --check packaging/sigma
       - run: uv run python scripts/check-requirements-hashes.py
+      - run: uv run python scripts/sbom.py --format spdx --output /tmp/wyrm.spdx.json
+      - run: uv run python scripts/sbom.py --format cyclonedx --output /tmp/wyrm.cdx.json
       - run: uv run pytest -q
       - run: uv run python scripts/attack-suite.py --json /tmp/wyrm-attack-scorecard.json
       - run: uv run python tests/corpus/evaluate.py --split test --json /tmp/wyrm-tier1-scorecard.json --fail-on-failures
@@ -75,6 +77,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86  # v5
       - run: uvx --python 3.12 bandit -q -r packages -c .bandit
+      - run: uvx --python 3.12 pip-audit -r requirements.lock
 
   docker:
     # Build + deb validation: PRs, release tags, or manual runs only.

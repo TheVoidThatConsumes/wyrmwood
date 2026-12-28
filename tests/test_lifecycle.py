@@ -71,6 +71,8 @@ def test_compatibility_identity_and_support_matrix():
     assert data["version"] == "0.6.2"
     assert data["event_schema"] == 1
     assert data["sigma"] == "2.1"
+    assert data["uplink"]["warp_anonymity"] is False
+    assert data["uplink"]["state_dir"] == "/var/lib/wyrm/wyrm-uplink"
     assert data["python"]["minimum"] == "3.11"
     assert set(data["python"]["supported"]) == {"3.11", "3.12", "3.13", "3.14"}
     platforms = {item["name"]: item for item in data["platforms"]}
@@ -152,10 +154,10 @@ def test_deprecation_policy_is_ratified():
     support = deprecation["support_window"]
     assert support["status"] == "ratified"
     assert support["decided"] is True
-    assert support["decided_on"] == "2026-12-07"
-    assert support["current_minor"] == "0.5"
-    assert support["previous_minor"] == "0.4"
-    assert support["previous_minor_security_until"] == "2027-06-22"
+    assert support["decided_on"] == "2026-12-28"
+    assert support["current_minor"] == "0.6"
+    assert support["previous_minor"] == "0.5"
+    assert support["previous_minor_security_until"] == "2027-06-25"
     assert support["minimum_security_window_months"] == 6
     assert support["lts"]["offered"] is False
     assert support["lts"]["dates"] is None
@@ -405,3 +407,14 @@ def test_meta_package_exposes_the_wyrm_dispatcher():
     # without this, `uv tool install wyrmwood` installs no executable.
     assert "[project.scripts]" in root
     assert 'wyrm = "wyrm.cli:main"' in root
+
+
+def test_release_sbom_generation_and_determinism(tmp_path):
+    release = (ROOT / "scripts" / "release.sh").read_text(encoding="utf-8")
+    assert "scripts/sbom.py" in release
+    assert "wyrmwood-${VERSION}.spdx.json" in release
+    assert "wyrmwood-${VERSION}.cdx.json" in release
+    assert "tar --sort=name --mtime='UTC 1970-01-01'" in release
+    _, first = run_sbom("spdx", tmp_path / "a.spdx.json")
+    _, second = run_sbom("spdx", tmp_path / "b.spdx.json")
+    assert first == second

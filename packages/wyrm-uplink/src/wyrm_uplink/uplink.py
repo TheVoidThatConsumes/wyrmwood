@@ -25,13 +25,14 @@ from wyrm.util import now_iso, write_private_atomic
 
 INDEX_NAME = "endpoints.json"
 KEY_DIR = "keys"
+UPLINK_DIR_NAME = "wyrm-uplink"
 MAX_ENDPOINTS = 100
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$")
 
 _INTERFACE_KEYS = {
     "privatekey", "address", "dns", "mtu", "listenport", "fwmark", "table",
 }
-_PEER_KEYS = {"publickey", "allowedips", "endpoint", "persistentkeepalive"}
+_PEER_KEYS = {"publickey", "allowedips", "endpoint", "persistentkeepalive", "presharedkey"}
 _FORBIDDEN = {"preup", "postup", "predown", "postdown", "saveconfig"}
 
 
@@ -57,6 +58,59 @@ class UplinkEndpoint:
 
     def public(self) -> dict:
         return asdict(self)
+
+
+def uplink_base(config: Config) -> Path:
+    """Root-private uplink state directory, outside the group-writable state root.
+
+    Default config: /var/lib/wyrm/state -> /var/lib/wyrm/wyrm-uplink.  The
+    parent directory must not be group/world writable by a lower-privileged
+    service user, so a compromised wyrm child cannot rename/replace this tree.
+    """
+    return Path(config.state_dir).parent / UPLINK_DIR_NAME
+
+
+def ensure_private_dir(path: str | os.PathLike[str]) -> Path:
+    """Create/verify a 0700 directory owned by root or the current euid.
+
+    Rejects symlinks and group/world-writable parents instead of following them.
+    """
+    target = Path(path)
+    parent = target.parent
+    try:
+        parent_info = os.lstat(parent)
+    except FileNotFoundError:
+        parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(parent, 0o700)
+        parent_info = os.lstat(parent)
+    except OSError as exc:
+        raise UplinkError(f"uplink state parent unavailable: {exc}") from exc
+    if stat.S_ISLNK(parent_info.st_mode) or not stat.S_ISDIR(parent_info.st_mode):
+        raise UplinkError("uplink state parent must be a real directory")
+    if parent_info.st_mode & 0o022:
+        raise UplinkError("uplink state parent must not be group/world writable")
+    if parent_info.st_uid not in {0, os.geteuid()}:
+        raise UplinkError("uplink state parent has an unexpected owner")
+    try:
+        info = os.lstat(target)
+    except FileNotFoundError:
+        try:
+            os.mkdir(target, 0o700)
+        except OSError as exc:
+            raise UplinkError(f"cannot create uplink state directory: {exc}") from exc
+        info = os.lstat(target)
+    except OSError as exc:
+        raise UplinkError(f"uplink state directory unavailable: {exc}") from exc
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+        raise UplinkError("uplink state directory must be a real directory, not a symlink")
+    if info.st_uid not in {0, os.geteuid()}:
+        raise UplinkError("uplink state directory has an unexpected owner")
+    if stat.S_IMODE(info.st_mode) & 0o077:
+        try:
+            os.chmod(target, 0o700)
+        except OSError as exc:
+            raise UplinkError(f"uplink state directory is not private: {exc}") from exc
+    return target
 
 
 def _key(value: str, label: str) -> str:
@@ -142,8 +196,6 @@ def parse_config(text: str, *, resolve: bool = True) -> dict:
         allowed = _INTERFACE_KEYS if section == "interface" else _PEER_KEYS
         if key in _FORBIDDEN:
             raise UplinkError(f"{key} is not allowed in an imported profile")
-        if key == "presharedkey":
-            raise UplinkError("PresharedKey is not supported yet")
         if key not in allowed:
             raise UplinkError(f"line {lineno}: unknown key {key}")
         if key in {"address", "dns", "allowedips"} and key in target:
@@ -222,6 +274,11 @@ def parse_config(text: str, *, resolve: bool = True) -> dict:
     return {
         "private_key": _key(interface["privatekey"], "PrivateKey"),
         "public_key": _key(peer["publickey"], "PublicKey"),
+        "preshared_key": (
+            _key(peer["presharedkey"], "PresharedKey")
+            if peer.get("presharedkey")
+            else None
+        ),
         "endpoint": peer["endpoint"],
         "resolved_endpoint": resolved,
         "allowed_ips": allowed,
@@ -243,6 +300,7 @@ def render_config(
     fwmark: int,
     listen_port: int | None = None,
     persistent_keepalive: int | None = None,
+    preshared_key: str | None = None,
 ) -> str:
     """Render a wg setconf payload from validated profile fields.
 
@@ -259,6 +317,12 @@ def render_config(
             "",
             "[Peer]",
             f"PublicKey = {public_key}",
+        ]
+    )
+    if preshared_key:
+        lines.append(f"PresharedKey = {preshared_key}")
+    lines.extend(
+        [
             f"Endpoint = {endpoint}",
             "AllowedIPs = " + ", ".join(allowed_ips),
         ]
@@ -270,13 +334,18 @@ def render_config(
 
 class UplinkStore:
     def __init__(self, config: Config) -> None:
-        self.base = Path(config.state_dir) / "uplink"
+        self.base = uplink_base(config)
         self.index = self.base / INDEX_NAME
         self.keys = self.base / KEY_DIR
+
+    def _ensure_base(self) -> Path:
+        return ensure_private_dir(self.base)
 
     def _load(self) -> dict:
         try:
             data = json.loads(self.index.read_text(encoding="utf-8"))
+        except PermissionError:
+            raise
         except (OSError, ValueError):
             data = {}
         if not isinstance(data, dict):
@@ -288,6 +357,7 @@ class UplinkStore:
         return data
 
     def _save(self, data: dict) -> None:
+        self._ensure_base()
         write_private_atomic(
             self.index,
             (json.dumps(data, indent=2, sort_keys=True) + "\n").encode("utf-8"),
@@ -296,15 +366,22 @@ class UplinkStore:
     def _key_path(self, name: str) -> Path:
         return self.keys / f"{name}.key"
 
-    def _write_key(self, name: str, private_key: str) -> None:
-        self.keys.mkdir(mode=0o700, parents=True, exist_ok=True)
-        os.chmod(self.keys, 0o700)
-        write_private_atomic(self._key_path(name), (private_key + "\n").encode())
+    def _write_key(
+        self, name: str, private_key: str, preshared_key: str | None = None
+    ) -> None:
+        self._ensure_base()
+        ensure_private_dir(self.keys)
+        text = private_key + "\n"
+        if preshared_key:
+            text += preshared_key + "\n"
+        write_private_atomic(self._key_path(name), text.encode("ascii"))
 
-    def read_private_key(self, name: str) -> str:
-        """Read a stored private key after lstat/owner/mode/symlink checks."""
+    def read_keys(self, name: str) -> tuple[str, str | None]:
+        """Read stored private/preshared keys after lstat/owner/mode/symlink checks."""
         if name not in self._load()["endpoints"]:
             raise UplinkError(f"unknown uplink: {name}")
+        self._ensure_base()
+        ensure_private_dir(self.keys)
         path = self._key_path(name)
         try:
             info = os.lstat(path)
@@ -323,13 +400,20 @@ class UplinkStore:
             raise UplinkError(f"uplink key unavailable: {exc}") from exc
         try:
             with os.fdopen(fd, "r", encoding="ascii") as fh:
-                text = fh.read().strip()
+                lines = [line.strip() for line in fh.read().splitlines() if line.strip()]
         except (OSError, UnicodeDecodeError) as exc:
             raise UplinkError(f"uplink key unavailable: {exc}") from exc
+        if not 1 <= len(lines) <= 2:
+            raise UplinkError("uplink key file has an unexpected format")
         try:
-            return _key(text, "PrivateKey")
+            private = _key(lines[0], "PrivateKey")
+            psk = _key(lines[1], "PresharedKey") if len(lines) == 2 else None
         except UplinkError as exc:
             raise UplinkError(str(exc)) from None
+        return private, psk
+
+    def read_private_key(self, name: str) -> str:
+        return self.read_keys(name)[0]
 
     def list(self) -> list[dict]:
         data = self._load()
@@ -362,7 +446,11 @@ class UplinkStore:
             raise UplinkError(f"uplink {name} already exists; choose another name")
         if len(data["endpoints"]) >= MAX_ENDPOINTS:
             raise UplinkError(f"uplink profile limit reached ({MAX_ENDPOINTS})")
-        self._write_key(name, parsed.pop("private_key"))
+        self._write_key(
+            name,
+            parsed.pop("private_key"),
+            parsed.pop("preshared_key", None),
+        )
         record = UplinkEndpoint(
             name=name,
             provider=provider,

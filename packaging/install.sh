@@ -193,9 +193,23 @@ if ! id wyrm >/dev/null 2>&1; then
   useradd --system --gid wyrm --home-dir /var/lib/wyrm \
     --shell /usr/sbin/nologin --no-create-home wyrm
 fi
+# Dedicated unprivileged account for imported OpenVPN uplinks. Keeping it
+# separate from the shared `nobody` account avoids collateral privilege-drop
+# exposure across unrelated daemons.
+if ! getent group wyrm-openvpn >/dev/null 2>&1; then
+  groupadd --system wyrm-openvpn
+fi
+if ! id wyrm-openvpn >/dev/null 2>&1; then
+  useradd --system --gid wyrm-openvpn --no-create-home \
+    --shell /usr/sbin/nologin wyrm-openvpn
+fi
 
 install -d -m 0755 /opt/wyrm
-install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm
+# Parent directory is root-owned so service users cannot rename top-level
+# entries such as the private uplink store. Service-owned subdirs still write.
+install -d -m 0750 -o root -g wyrm /var/lib/wyrm
+# Root-only uplink state (keys, WARP account, rendered OpenVPN configs, live state).
+install -d -m 0700 -o root -g root /var/lib/wyrm/wyrm-uplink
 install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/spool
 install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/alerts
 install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/mirror
@@ -362,6 +376,8 @@ install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-health.timer /etc/systemd/system/
 # Installed but deliberately not enabled. WireGuard is opt-in via vpn.enabled.
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-vpn.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-uplink.service /etc/systemd/system/
+install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-uplink-watch.service /etc/systemd/system/
+install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-uplink-watch.timer /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-vpn-watch.service /etc/systemd/system/
 # Installed but deliberately not enabled. Honeypot is opt-in via honeypot.enabled.
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-honeypot.service /etc/systemd/system/

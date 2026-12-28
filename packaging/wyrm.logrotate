@@ -7,3 +7,13 @@
     notifempty
     create 0640 wyrm wyrm
 }
+
+
+/var/lib/wyrm/wyrm-uplink/openvpn/*/openvpn.log {
+    weekly
+    rotate 4
+    compress
+    missingok
+    notifempty
+    create 0600 root root
+}

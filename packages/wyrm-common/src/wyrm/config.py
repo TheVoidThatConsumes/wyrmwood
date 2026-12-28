@@ -387,6 +387,7 @@ class UplinkConfig:
     rule_priority: int = 1000
     handshake_timeout: int = 180
     nft_table: str = "wyrmuplink"
+    kill_switch: bool = False
 
 
 @dataclass
@@ -1183,6 +1184,7 @@ class Config:
             and bool(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,31}", uplink.nft_table)),
             "uplink.nft_table is invalid",
         )
+        check(isinstance(uplink.kill_switch, bool), "uplink.kill_switch must be boolean")
 
         if vpn.provider == "strongswan":
             strong = vpn.strongswan

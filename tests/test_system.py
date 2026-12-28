@@ -34,11 +34,32 @@ def test_capture_cmd_contains_radiotap_and_rotation():
 def test_uplink_interface_parses_route(monkeypatch):
     class Proc:
         returncode = 0
-        stdout = "1.1.1.1 via 192.168.1.1 dev wlan0 src 192.168.1.77 uid 0\n"
+        stdout = "default via 192.168.1.1 dev wlan0 src 192.168.1.77\n"
         stderr = ""
 
     monkeypatch.setattr(system, "run", lambda *args, **kwargs: Proc())
     assert uplink_interface() == "wlan0"
+
+
+def test_uplink_interface_ignores_tunnel_route_get(monkeypatch):
+    calls = []
+
+    class Proc:
+        returncode = 0
+        stderr = ""
+
+        def __init__(self, stdout):
+            self.stdout = stdout
+
+    def fake_run(cmd, *args, **kwargs):
+        calls.append(cmd)
+        if "main" in cmd:
+            return Proc("default via 192.168.1.1 dev wlan0 proto dhcp\n")
+        return Proc("1.1.1.1 dev wyrmup0 table 51820 src 172.16.0.2 uid 0\n")
+
+    monkeypatch.setattr(system, "run", fake_run)
+    assert uplink_interface() == "wlan0"
+    assert all("main" in c for c in calls)
 
 
 def test_expected_monitor_channel_follows_uplink(monkeypatch):

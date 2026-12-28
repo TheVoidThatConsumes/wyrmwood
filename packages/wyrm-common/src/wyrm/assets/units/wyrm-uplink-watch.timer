@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodically reconcile the opt-in outbound VPN uplink
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+AccuracySec=30s
+Unit=wyrm-uplink-watch.service
+
+[Install]
+WantedBy=timers.target
