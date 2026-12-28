@@ -660,6 +660,15 @@ def test_legacy_uplink_units_are_removed_and_cleaned_up():
     assert "/var/lib/wyrm/wyrm-uplink" in installer
 
 
+def test_vpn_units_required_paths_are_created_on_install_and_deploy():
+    installer = (PACKAGING / "install.sh").read_text()
+    deploy = (PACKAGING / "deploy-host.sh").read_text()
+    assert "install -d -m 0755 -o root -g root /etc/swanctl" in installer
+    assert "install -d -m 0755 -o root -g root /etc/swanctl" in deploy
+    assert "install -d -m 0700 -o root -g root /etc/wireguard" in deploy
+    assert "install -d -m 0700 -o root -g root /var/lib/wyrm/wyrm-uplink" in deploy
+
+
 def test_deploy_wires_merged_vpn_units_when_either_side_is_enabled():
     deploy = (PACKAGING / "deploy-host.sh").read_text()
     assert "systemctl enable --now wyrm-uplink.service" not in deploy

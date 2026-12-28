@@ -245,6 +245,10 @@ for key in wyrm-release-ed25519.pub wyrm-release-mldsa.pub; do
 done
 # WireGuard keys/config live here when the opt-in VPN is enabled.
 install -d -m 0700 -o root -g root /etc/wireguard
+# strongSwan's default config root. The merged wyrm-vpn unit lists it in
+# ReadWritePaths, and systemd fails namespace setup (226/NAMESPACE) if a
+# listed path is absent, even on WireGuard-only hosts.
+install -d -m 0755 -o root -g root /etc/swanctl
 
 # Keep NetworkManager away from the monitor interface. If this is your only
 # Wi-Fi card, monitor mode will disconnect it; use a second adapter.

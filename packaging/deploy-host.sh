@@ -385,9 +385,11 @@ for key in wyrm-release-ed25519.pub wyrm-release-mldsa.pub; do
   fi
 done
 # ReadWritePaths in the units must exist or systemd fails namespace setup
-# (status=226). The mirror spool is the one directory that may be missing on
-# hosts deployed before the mirror feature existed.
+# (status=226).
 install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/mirror
+install -d -m 0700 -o root -g root /etc/wireguard
+install -d -m 0755 -o root -g root /etc/swanctl
+install -d -m 0700 -o root -g root /var/lib/wyrm/wyrm-uplink
 systemctl daemon-reload
 systemctl enable --now wyrm-vpn-verify.timer >/dev/null 2>&1 || true
 systemctl enable --now wyrm-vpn-secrets.timer >/dev/null 2>&1 || true

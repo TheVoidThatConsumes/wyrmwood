@@ -79,6 +79,8 @@ def ensure_directories() -> list[str]:
     group = grp.getgrnam(SERVICE_GROUP)
     specs = (
         (CONFIG_DIR, 0o750, 0, group.gr_gid),
+        (Path("/etc/wireguard"), 0o700, 0, 0),
+        (Path("/etc/swanctl"), 0o755, 0, 0),
         (STATE_ROOT, 0o750, user.pw_uid, group.gr_gid),
         (STATE_ROOT / "spool", 0o750, user.pw_uid, group.gr_gid),
         (STATE_ROOT / "alerts", 0o750, user.pw_uid, group.gr_gid),
