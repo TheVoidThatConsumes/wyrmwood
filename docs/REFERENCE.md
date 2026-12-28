@@ -1179,7 +1179,11 @@ sudo wyrm vpn qr --peer phone            # prints a QR of the full client config
 ```
 
 (`vpn qr` embeds the 0600 peer key, the server public key, the configured
-stable endpoint and the allowed IPs; `--full-tunnel` switches to `0.0.0.0/0`.
+stable endpoint and the allowed IPs; `--full-tunnel` switches to
+`AllowedIPs = 0.0.0.0/0, ::/0` so dual-stack clients cannot bypass the tunnel
+over native IPv6. The server's `vpn.nat` path is IPv4-only, so IPv6 is
+deliberately fail-closed (blackholed) in full-tunnel mode rather than routed
+around the VPN.
 For client-supplied keys it prints the summary fields instead — nothing private
 is stored to embed. Set `vpn.endpoint_name` or pass `--endpoint`; an IP-pinned
 profile is refused by default.)
@@ -1224,8 +1228,9 @@ Keep the wg0 entry only while that instance is producing events; a static
 file otherwise appears as a stale source.
 
 Split-tunnel keeps the failure mode small: instead of full-tunnel
-(`AllowedIPs = 0.0.0.0/0`), give each peer only the subnets it needs — if
-the sensor goes down, VPN devices keep their normal internet path. Doctor
+(`AllowedIPs = 0.0.0.0/0, ::/0`), give each peer only the subnets it needs — if
+the sensor goes down, VPN devices keep their normal internet path (split-tunnel
+clients also keep any unlisted IPv6 path unless it is explicitly included). Doctor
 and the health heartbeat verify the tunnel interface and Suricata attachment
 (`vpn L7 suricata` check, `data.health.vpn_suricata`), and `wyrm-vpn` auth
 events already correlate with Suricata flows in Oculi.
@@ -1351,6 +1356,12 @@ remotes, connected main-table networks, and tunnel-forwarded traffic through
 the uplink are accepted. It requires `nft`; apply fails if the firewall cannot
 be installed. Host DNS is not modified; imported DNS entries (e.g. WARP's
 `1.1.1.1`) remain metadata-only. No automatic DNS leak protection is claimed.
+In practice, the main-suppress rule and kill-switch connected-network allows
+mean a resolver on a connected LAN subnet (for example a router at
+`192.168.1.1`) is reached directly over the physical interface even when the
+uplink is active; a non-local resolver is routed through the uplink table.
+Operators who need DNS egress through the tunnel must configure the host
+resolver and routing policy explicitly.
 
 Uplink state lives under `/var/lib/wyrm/wyrm-uplink` (`0700`, root-owned),
 outside the group-writable service state directory. Failed applies roll back

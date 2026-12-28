@@ -651,7 +651,7 @@ def test_build_peer_conf_and_lan_ip(monkeypatch, tmp_path):
     assert "Address = 10.8.0.2/32" in conf
     assert "PublicKey = SERVERKEY" in conf
     assert "Endpoint = 192.0.2.77:51820" in conf
-    assert "AllowedIPs = 0.0.0.0/0" in conf
+    assert "AllowedIPs = 0.0.0.0/0, ::/0" in conf
 
     split = build_peer_conf(
         cfg, peer, "SERVERKEY", endpoint="192.0.2.77:51820", full_tunnel=False

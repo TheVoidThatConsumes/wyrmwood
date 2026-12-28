@@ -333,7 +333,11 @@ def register(sub) -> None:
     )
     _add_config(vqr)
     vqr.add_argument("--peer", required=True)
-    vqr.add_argument("--full-tunnel", action="store_true")
+    vqr.add_argument(
+        "--full-tunnel",
+        action="store_true",
+        help="route IPv4 and IPv6 through the tunnel (IPv6 is fail-closed; NAT is IPv4-only)",
+    )
     vqr.add_argument("--endpoint", default=None, help="override host:port (default: LAN IP:42069)")
 
 

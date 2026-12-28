@@ -1971,11 +1971,14 @@ def build_peer_conf(
     except OSError:
         return None
     address = peer.allowed_ips[0] if peer.allowed_ips else "10.8.0.2/32"
-    allowed = (
-        "0.0.0.0/0"
-        if full_tunnel
-        else ", ".join(peer.allowed_ips) or "10.8.0.0/24"
-    )
+    if full_tunnel:
+        # Capture IPv6 as well as IPv4 so a dual-stack client cannot bypass
+        # the tunnel over its native IPv6 path. The server NAT path is
+        # IPv4-only, so IPv6 is deliberately fail-closed (blackholed) rather
+        # than leaked directly.
+        allowed = "0.0.0.0/0, ::/0"
+    else:
+        allowed = ", ".join(peer.allowed_ips) or "10.8.0.0/24"
     lines = [
         "[Interface]",
         f"PrivateKey = {private_key}",
