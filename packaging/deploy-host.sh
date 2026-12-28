@@ -385,8 +385,14 @@ for key in wyrm-release-ed25519.pub wyrm-release-mldsa.pub; do
   fi
 done
 # ReadWritePaths in the units must exist or systemd fails namespace setup
-# (status=226).
+# (status=226). Also repair legacy ownership on upgrade: the parent must be
+# root:wyrm (not service-owned wyrm:wyrm), or the uplink store rejects it as
+# an unexpected owner.
+install -d -m 0750 -o root -g wyrm /var/lib/wyrm
+install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/spool
+install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/alerts
 install -d -m 0750 -o wyrm -g wyrm /var/lib/wyrm/mirror
+install -d -m 2770 -o wyrm -g wyrm /var/lib/wyrm/state
 install -d -m 0700 -o root -g root /etc/wireguard
 install -d -m 0755 -o root -g root /etc/swanctl
 install -d -m 0700 -o root -g root /var/lib/wyrm/wyrm-uplink

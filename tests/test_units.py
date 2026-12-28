@@ -664,7 +664,9 @@ def test_vpn_units_required_paths_are_created_on_install_and_deploy():
     installer = (PACKAGING / "install.sh").read_text()
     deploy = (PACKAGING / "deploy-host.sh").read_text()
     assert "install -d -m 0755 -o root -g root /etc/swanctl" in installer
+    assert "install -d -m 0750 -o root -g wyrm /var/lib/wyrm" in installer
     assert "install -d -m 0755 -o root -g root /etc/swanctl" in deploy
+    assert "install -d -m 0750 -o root -g wyrm /var/lib/wyrm" in deploy
     assert "install -d -m 0700 -o root -g root /etc/wireguard" in deploy
     assert "install -d -m 0700 -o root -g root /var/lib/wyrm/wyrm-uplink" in deploy
 
