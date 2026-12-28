@@ -116,8 +116,7 @@ def test_import_stores_key_separately_and_metadata_is_public(tmp_path, monkeypat
         lambda *a, **k: [(2, 2, 17, "", ("192.0.2.10", 2408))],
     )
     store = _store(tmp_path)
-    endpoint = store.import_config(SAMPLE, name="de-fra-1", country="de")
-    assert endpoint.country == "DE"
+    endpoint = store.import_config(SAMPLE, name="de-fra-1")
     assert endpoint.resolved_endpoint == "192.0.2.10:2408"
     key = store.keys / "de-fra-1.key"
     assert key.read_text().strip() == PRIVATE
@@ -139,21 +138,6 @@ def test_duplicate_and_unknown_names(tmp_path, monkeypatch):
         store.use("nope")
 
 
-def test_country_selection_is_sticky_and_sorted(tmp_path, monkeypatch):
-    monkeypatch.setattr(uplink.socket, "getaddrinfo", lambda *a, **k: [])
-    store = _store(tmp_path)
-    store.import_config(SAMPLE, name="us-1", country="US")
-    store.import_config(SAMPLE, name="de-1", country="DE")
-    store.import_config(SAMPLE, name="de-2", country="DE")
-    assert [row["name"] for row in store.list()] == ["de-1", "de-2", "us-1"]
-    store.use("de-2")
-    assert store.use_country("DE")["name"] == "de-2"   # stays if already in country
-    assert store.use_country("US")["name"] == "us-1"
-    assert store.use_country("DE")["name"] == "de-1"   # first of the country
-    with pytest.raises(uplink.UplinkError, match="no uplink endpoint"):
-        store.use_country("FR")
-
-
 def test_remove_deletes_key_and_clears_selection(tmp_path, monkeypatch):
     monkeypatch.setattr(uplink.socket, "getaddrinfo", lambda *a, **k: [])
     store = _store(tmp_path)
@@ -164,24 +148,15 @@ def test_remove_deletes_key_and_clears_selection(tmp_path, monkeypatch):
     assert store.selected() is None
 
 
-def test_status_counts_by_country(tmp_path, monkeypatch):
-    monkeypatch.setattr(uplink.socket, "getaddrinfo", lambda *a, **k: [])
-    store = _store(tmp_path)
-    store.import_config(SAMPLE, name="de-1", country="DE")
-    store.import_config(SAMPLE, name="us-1", country="US")
-    data = store.status()
-    assert data["counts_by_country"] == {"DE": 1, "US": 1}
-    assert data["selected"]["name"] == "de-1"
-
-
 def test_cli_registers_uplink_commands():
     from wyrm.cli import build_parser
 
     parser = build_parser()
     assert parser.parse_args(["uplink"]).action == "status"
     assert parser.parse_args(["uplink", "list"]).action == "list"
-    args = parser.parse_args(["uplink", "import", "wg0.conf", "--country", "DE"])
-    assert args.file == "wg0.conf" and args.country == "DE"
+    args = parser.parse_args(["uplink", "import", "wg0.conf"])
+    assert args.file == "wg0.conf"
+    assert not hasattr(parser.parse_args(["uplink", "import", "wg0.conf"]), "country")
 
 
 def test_cli_import_and_list(tmp_path, monkeypatch, capsys):
@@ -192,10 +167,21 @@ def test_cli_import_and_list(tmp_path, monkeypatch, capsys):
     config_path = tmp_path / "config.json"
     _config(tmp_path).save(config_path)
     monkeypatch.setattr(uplink.socket, "getaddrinfo", lambda *a, **k: [])
+    import wyrm.wireguard_runtime as wrt
+
+    monkeypatch.setattr(
+        wrt,
+        "ensure_wireguard",
+        lambda **k: {
+            "available": True, "backend": "kernel", "wg": "/usr/bin/wg",
+            "wireguard_go": None, "installed": [], "module_loaded": True,
+        },
+    )
     rc = cmd_uplink(
         SimpleNamespace(
             config=str(config_path), action="import", file=str(source),
-            name=None, country="DE", provider=None, json=False,
+            name=None, provider=None, json=False,
+            auth_file=None,
         )
     )
     assert rc == 0
@@ -206,3 +192,238 @@ def test_cli_import_and_list(tmp_path, monkeypatch, capsys):
     assert rc == 0
     rows = json.loads(capsys.readouterr().out)
     assert rows[0]["name"] == "de-fra"
+
+
+def test_uplink_config_defaults_and_validation():
+    cfg = Config()
+    assert cfg.uplink.enabled is False
+    assert cfg.uplink.interface == "wyrmup0"
+    assert cfg.uplink.fwmark == 0x574D
+    assert cfg.uplink.route_table == 51820
+    assert cfg.uplink.rule_priority == 1000
+    assert cfg.uplink.handshake_timeout == 180
+    assert cfg.uplink.nft_table == "wyrmuplink"
+    loaded = Config.from_dict({"uplink": {"enabled": True, "route_table": 44444}})
+    assert loaded.uplink.enabled is True
+    assert loaded.uplink.route_table == 44444
+    for payload, match in (
+        ({"interface": "bad iface"}, "uplink.interface"),
+        ({"interface": "wlan1"}, "uplink.interface"),
+        ({"fwmark": 0}, "uplink.fwmark"),
+        ({"route_table": 255}, "uplink.route_table"),
+        ({"rule_priority": 32000}, "uplink.rule_priority"),
+        ({"handshake_timeout": 10}, "uplink.handshake_timeout"),
+        ({"nft_table": "bad name"}, "uplink.nft_table"),
+        ({"enabled": "yes"}, "uplink.enabled"),
+    ):
+        c = Config.from_dict({"uplink": payload})
+        with pytest.raises(ValueError, match=match):
+            c.validate()
+    with pytest.raises(ValueError, match="uplink.unknown"):
+        Config.from_dict({"uplink": {"unknown": 1}})
+
+
+def test_render_config_emits_wg_setconf_keys_only():
+    text = uplink.render_config(
+        private_key=PRIVATE,
+        public_key=PUBLIC,
+        endpoint="engage.example.net:2408",
+        allowed_ips=["0.0.0.0/0", "::/0"],
+        fwmark=0x574D,
+        listen_port=51820,
+        persistent_keepalive=25,
+    )
+    assert "PrivateKey = " + PRIVATE in text
+    assert "fwmark = 0x574d" in text.lower()
+    assert "ListenPort = 51820" in text
+    assert "PersistentKeepalive = 25" in text
+    assert "Table" not in text
+    assert "AllowedIPs = 0.0.0.0/0, ::/0" in text
+
+
+def test_read_private_key_refuses_symlink_and_bad_mode(tmp_path, monkeypatch):
+    monkeypatch.setattr(uplink.socket, "getaddrinfo", lambda *a, **k: [])
+    store = _store(tmp_path)
+    store.import_config(SAMPLE, name="one")
+    key = store._key_path("one")
+    key.chmod(0o644)
+    with pytest.raises(uplink.UplinkError, match="permissions|group"):
+        store.read_private_key("one")
+    key.chmod(0o600)
+    assert store.read_private_key("one") == PRIVATE
+    other = tmp_path / "other.key"
+    other.write_text(PRIVATE + "\n")
+    key.unlink()
+    key.symlink_to(other)
+    with pytest.raises(uplink.UplinkError, match="regular|symlink"):
+        store.read_private_key("one")
+
+
+def test_cli_apply_down_verify_dispatch(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from wyrm_uplink import engine as engine_mod
+    from wyrm_uplink.cli import cmd_uplink
+
+    config_path = tmp_path / "config.json"
+    _config(tmp_path).save(config_path)
+    results = {}
+
+    monkeypatch.setattr(
+        engine_mod.UplinkEngine,
+        "apply",
+        lambda self: results.setdefault(
+            "apply", {"status": "applied", "kind": "wireguard", "name": "wg", "interface": "wyrmup0"}
+        ),
+    )
+    monkeypatch.setattr(
+        engine_mod.UplinkEngine,
+        "down",
+        lambda self: results.setdefault("down", {"status": "down", "name": "wg", "interface": "wyrmup0"}),
+    )
+    state = {"value": "up"}
+
+    def fake_verify(self):
+        return {"state": state["value"], "kind": "wireguard", "name": "wg", "interface": "wyrmup0"}
+
+    monkeypatch.setattr(engine_mod.UplinkEngine, "verify", fake_verify)
+    assert cmd_uplink(SimpleNamespace(config=str(config_path), action="apply", json=True)) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "applied"
+    assert cmd_uplink(SimpleNamespace(config=str(config_path), action="down", json=True)) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "down"
+    assert cmd_uplink(SimpleNamespace(config=str(config_path), action="verify", json=True)) == 0
+    state["value"] = "degraded"
+    assert cmd_uplink(SimpleNamespace(config=str(config_path), action="verify", json=True)) == 1
+
+
+def test_cli_up_with_proton_wireguard_config(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from wyrm_uplink import cli as cli_mod
+    from wyrm_uplink import engine as engine_mod
+    from wyrm_uplink.cli import cmd_uplink
+
+    source = tmp_path / "proton.conf"
+    source.write_text(SAMPLE)
+    config_path = tmp_path / "config.json"
+    _config(tmp_path).save(config_path)
+    monkeypatch.setattr(uplink.socket, "getaddrinfo", lambda *a, **k: [])
+    import wyrm.wireguard_runtime as wrt
+
+    monkeypatch.setattr(
+        wrt,
+        "ensure_wireguard",
+        lambda **k: {
+            "available": True, "backend": "kernel", "wg": "/usr/bin/wg",
+            "wireguard_go": None, "installed": [], "module_loaded": True,
+        },
+    )
+    monkeypatch.setattr(cli_mod, "_enable_uplink_service", lambda: None)
+    monkeypatch.setattr(cli_mod.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(
+        engine_mod.UplinkEngine,
+        "apply",
+        lambda self: {"status": "applied", "kind": "wireguard", "name": "proton", "interface": "wyrmup0"},
+    )
+    rc = cmd_uplink(
+        SimpleNamespace(
+            config=str(config_path), action="up", file=str(source),
+            import_file=None, name=None, auth_file=None, json=False,
+        )
+    )
+    assert rc == 0
+    cfg = Config.load(config_path)
+    assert cfg.uplink.enabled is True
+    assert cfg.uplink is not None
+    assert "applied" in capsys.readouterr().out
+
+
+def test_cli_up_without_file_provisions_warp(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from wyrm_uplink import cli as cli_mod
+    from wyrm_uplink import engine as engine_mod
+    from wyrm_uplink.cli import cmd_uplink
+    from wyrm_uplink import warp as warp_mod
+
+    config_path = tmp_path / "config.json"
+    _config(tmp_path).save(config_path)
+    import wyrm.wireguard_runtime as wrt
+
+    monkeypatch.setattr(
+        wrt,
+        "ensure_wireguard",
+        lambda **k: {
+            "available": True, "backend": "kernel", "wg": "/usr/bin/wg",
+            "wireguard_go": None, "installed": [], "module_loaded": True,
+        },
+    )
+    called = {}
+
+    def fake_provision(store, *, name="warp"):
+        called["name"] = name
+        store.import_config(SAMPLE, name=name, provider="cloudflare-warp")
+        return store.selected()
+
+    monkeypatch.setattr(warp_mod, "provision_warp", fake_provision)
+    monkeypatch.setattr(cli_mod, "_enable_uplink_service", lambda: None)
+    monkeypatch.setattr(cli_mod.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(
+        engine_mod.UplinkEngine,
+        "apply",
+        lambda self: {"status": "applied", "kind": "wireguard", "name": "warp", "interface": "wyrmup0"},
+    )
+    rc = cmd_uplink(
+        SimpleNamespace(
+            config=str(config_path), action="up", file=None,
+            import_file=None, name=None, auth_file=None, json=False,
+        )
+    )
+    assert rc == 0
+    assert called["name"] == "warp"
+    assert Config.load(config_path).uplink.enabled is True
+
+
+def test_cli_status_permission_error_reports_root_only(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from wyrm_uplink.cli import cmd_uplink
+    from wyrm_uplink.uplink import UplinkStore
+
+    config_path = tmp_path / "config.json"
+    _config(tmp_path).save(config_path)
+    monkeypatch.setattr(
+        UplinkStore,
+        "status",
+        lambda self: (_ for _ in ()).throw(PermissionError(13, "Permission denied")),
+    )
+    rc = cmd_uplink(SimpleNamespace(config=str(config_path), action="status", json=False))
+    assert rc == 2
+    assert "root-only" in capsys.readouterr().err
+
+
+def test_cli_up_reports_wireguard_runtime_error(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from wyrm.wireguard_runtime import WireguardRuntimeError
+    from wyrm_uplink import cli as cli_mod
+    from wyrm_uplink.cli import cmd_uplink
+
+    config_path = tmp_path / "config.json"
+    _config(tmp_path).save(config_path)
+    monkeypatch.setattr(cli_mod.os, "geteuid", lambda: 0)
+    import wyrm.wireguard_runtime as wrt
+
+    monkeypatch.setattr(
+        wrt,
+        "ensure_wireguard",
+        lambda **k: (_ for _ in ()).throw(WireguardRuntimeError("WireGuard runtime is unavailable")),
+    )
+    rc = cmd_uplink(
+        SimpleNamespace(
+            config=str(config_path), action="up", file=None,
+            import_file=None, name=None, auth_file=None, json=False,
+        )
+    )
+    assert rc == 2
+    assert "unavailable" in capsys.readouterr().err

@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
 from wyrm.cliutil import add_config as _add_config, load_config as _load
 
+from .openvpn import OpenVpnStore
 from .uplink import UplinkError, UplinkStore
 
 
@@ -18,7 +20,7 @@ def _default_name(stem: str) -> str:
 
 def _row(endpoint: dict) -> str:
     return (
-        f"{endpoint['name']:<20} {endpoint.get('country') or 'any':<4} "
+        f"{endpoint['name']:<20} "
         f"{endpoint.get('resolved_endpoint') or endpoint.get('endpoint')}"
     )
 
@@ -35,24 +37,97 @@ def register(sub) -> None:
     _add_config(imp)
     imp.add_argument("file")
     imp.add_argument("--name", default=None)
-    imp.add_argument("--country", default=None)
     imp.add_argument("--provider", default=None)
+    imp.add_argument("--auth-file", default=None, metavar="PATH")
     imp.add_argument("--json", action="store_true")
+    up = usub.add_parser("up", help="one-shot: ensure runtime, import/use a profile, apply")
+    _add_config(up)
+    up.add_argument("file", nargs="?", default=None)
+    up.add_argument("--import", dest="import_file", default=None, metavar="CONFIG_FILE")
+    up.add_argument("--name", default=None)
+    up.add_argument("--auth-file", default=None, metavar="PATH")
+    up.add_argument("--json", action="store_true")
+    apply_p = usub.add_parser("apply", help="apply the selected uplink profile")
+    _add_config(apply_p)
+    apply_p.add_argument("--json", action="store_true")
+    down_p = usub.add_parser("down", help="tear down the applied uplink")
+    _add_config(down_p)
+    down_p.add_argument("--json", action="store_true")
+    verify_p = usub.add_parser("verify", help="probe live uplink state")
+    _add_config(verify_p)
+    verify_p.add_argument("--json", action="store_true")
     listing = usub.add_parser("list", help="list uplink profiles")
     _add_config(listing)
     listing.add_argument("--json", action="store_true")
     use = usub.add_parser("use", help="select an uplink profile")
     _add_config(use)
     use.add_argument("name")
-    country = usub.add_parser("country", help="select a country")
-    _add_config(country)
-    country.add_argument("code")
     remove = usub.add_parser("rm", help="remove an uplink profile")
     _add_config(remove)
     remove.add_argument("name")
     status = usub.add_parser("status", help="show the selected uplink")
     _add_config(status)
     status.add_argument("--json", action="store_true")
+
+
+def _detect_kind(path: Path, text: str) -> str:
+    if path.suffix.lower() == ".ovpn":
+        return "openvpn"
+    if "[interface]" in text.lower() and "[peer]" in text.lower():
+        return "wireguard"
+    if "client" in text.lower() and "remote " in text.lower():
+        return "openvpn"
+    raise UplinkError("unrecognized config format (expected WireGuard .conf or OpenVPN .ovpn)")
+
+
+def _import_file(config, store: UplinkStore, ovpn: OpenVpnStore, path: Path, *, name=None, auth_file=None, provider=None):
+    text = path.read_text(encoding="utf-8")
+    kind = _detect_kind(path, text)
+    profile_name = name or _default_name(path.stem)
+    if kind == "openvpn":
+        from wyrm.wireguard_runtime import ensure_openvpn
+
+        ensure_openvpn(install=True)
+        record = ovpn.import_profile(
+            text,
+            name=profile_name,
+            base_dir=path.parent,
+            auth_file=auth_file,
+            provider=provider,
+        )
+        ovpn.use(profile_name)
+        store.clear_selected()
+        return "openvpn", record
+    from wyrm.wireguard_runtime import ensure_wireguard
+
+    ensure_wireguard(install=True)
+    endpoint = store.import_config(
+        text,
+        name=profile_name,
+        provider=provider,
+    )
+    store.use(profile_name)
+    ovpn.clear_selected()
+    return "wireguard", endpoint.public()
+
+
+def _enable_uplink_service() -> None:
+    import shutil
+    import subprocess
+
+    unit = Path("/etc/systemd/system/wyrm-uplink.service")
+    if not shutil.which("systemctl") or not unit.exists():
+        return
+    try:
+        subprocess.run(
+            ["systemctl", "enable", "--now", "wyrm-uplink.service"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pass
 
 
 def cmd_uplink(args) -> int:
@@ -62,60 +137,163 @@ def cmd_uplink(args) -> int:
     as_json = bool(getattr(args, "json", False))
     try:
         if action == "import":
-            text = Path(args.file).read_text(encoding="utf-8")
+            path = Path(args.file)
+            text = path.read_text(encoding="utf-8")
+            kind = _detect_kind(path, text)
+            name = args.name or _default_name(path.stem)
+            if kind == "openvpn":
+                ovpn = OpenVpnStore(config)
+                from wyrm.wireguard_runtime import ensure_openvpn
+
+                ensure_openvpn(install=True)
+                record = ovpn.import_profile(
+                    text,
+                    name=name,
+                    base_dir=path.parent,
+                    auth_file=getattr(args, "auth_file", None),
+                    provider=getattr(args, "provider", None),
+                )
+                ovpn.use(name)
+                store.clear_selected()
+                if as_json:
+                    print(json.dumps(record, indent=2, sort_keys=True))
+                else:
+                    print(f"{record['name']:<20} openvpn {record['remote']}")
+                return 0
+            from wyrm.wireguard_runtime import ensure_wireguard
+
+            ensure_wireguard(install=True)
             endpoint = store.import_config(
                 text,
-                name=args.name or _default_name(Path(args.file).stem),
-                country=args.country,
-                provider=args.provider,
+                name=name,
+                provider=getattr(args, "provider", None),
             )
+            store.use(name)
+            OpenVpnStore(config).clear_selected()
             if as_json:
                 print(json.dumps(endpoint.public(), indent=2, sort_keys=True))
             else:
                 print(_row(endpoint.public()))
             return 0
+        if action == "up":
+            if os.geteuid() != 0:
+                print("wyrm: uplink up requires root", file=sys.stderr)
+                return 2
+            from .engine import UplinkEngine
+
+            ovpn = OpenVpnStore(config)
+            file_arg = getattr(args, "import_file", None) or getattr(args, "file", None)
+            if file_arg:
+                path = Path(file_arg)
+                _import_file(
+                    config,
+                    store,
+                    ovpn,
+                    path,
+                    name=getattr(args, "name", None),
+                    auth_file=getattr(args, "auth_file", None),
+                )
+            elif store.selected() is None and ovpn.selected() is None:
+                from .warp import provision_warp
+                from wyrm.wireguard_runtime import ensure_wireguard
+
+                ensure_wireguard(install=True)
+                provider = getattr(args, "name", None) or "warp"
+                provision_warp(store, name=provider)
+                store.use(provider)
+                ovpn.clear_selected()
+            config.uplink.enabled = True
+            config.save(args.config)
+            engine = UplinkEngine(config)
+            result = engine.apply()
+            _enable_uplink_service()
+            if as_json:
+                print(json.dumps(result, indent=2, sort_keys=True))
+            else:
+                print(
+                    f"uplink: applied {result.get('kind', 'wireguard')} {result.get('name')} "
+                    f"on {result.get('interface')}"
+                )
+            return 0
+        if action in {"apply", "down", "verify"}:
+            from .engine import UplinkEngine
+
+            engine = UplinkEngine(config)
+            if action == "apply":
+                result = engine.apply()
+                if as_json:
+                    print(json.dumps(result, indent=2, sort_keys=True))
+                else:
+                    print(
+                        f"uplink: applied {result.get('kind', 'wireguard')} {result.get('name')} "
+                        f"on {result.get('interface')}"
+                    )
+                return 0
+            if action == "down":
+                result = engine.down()
+                if as_json:
+                    print(json.dumps(result, indent=2, sort_keys=True))
+                else:
+                    print(f"uplink: {result.get('status')}")
+                return 0
+            result = engine.verify()
+            if as_json:
+                print(json.dumps(result, indent=2, sort_keys=True))
+            else:
+                print(f"uplink verify: {result.get('state')}")
+            return 0 if result.get("state") == "up" else 1
         if action == "list":
             rows = store.list()
+            ovpn_rows = OpenVpnStore(config).list()
             if as_json:
-                print(json.dumps(rows, indent=2, sort_keys=True))
-            elif not rows:
+                print(json.dumps(rows + ovpn_rows, indent=2, sort_keys=True))
+            elif not rows and not ovpn_rows:
                 print("no uplink profiles")
             else:
                 for row in rows:
                     print(_row(row))
+                for row in ovpn_rows:
+                    print(f"{row['name']:<20} openvpn {row.get('remote')}")
             return 0
         if action == "use":
-            row = store.use(args.name)
+            ovpn = OpenVpnStore(config)
+            if ovpn.selected() is not None and ovpn.selected().get("name") == args.name:
+                row = ovpn.use(args.name)
+                store.clear_selected()
+            else:
+                try:
+                    row = store.use(args.name)
+                    ovpn.clear_selected()
+                except UplinkError:
+                    row = ovpn.use(args.name)
+                    store.clear_selected()
             print(f"selected {row['name']}")
             return 0
-        if action == "country":
-            row = store.use_country(args.code)
-            print(f"selected {row['name']} ({row.get('country')})")
-            return 0
         if action == "rm":
-            removed = store.remove(args.name)
+            removed = store.remove(args.name) or OpenVpnStore(config).remove(args.name)
             print(f"removed {args.name}" if removed else f"unknown uplink {args.name}")
             return 0 if removed else 2
         data = store.status()
+        ovpn_profiles = OpenVpnStore(config).list()
+        data["openvpn_profiles"] = ovpn_profiles
         if as_json:
+            if config.uplink.enabled:
+                from .engine import UplinkEngine
+
+                data["live"] = UplinkEngine(config).verify()
             print(json.dumps(data, indent=2, sort_keys=True))
             return 0
         selected = data["selected"]
+        ovpn_sel = OpenVpnStore(config).selected()
         if selected:
             print(
-                f"uplink: {selected['name']}  {selected.get('country') or 'any'}  "
+                f"uplink: {selected['name']}  "
                 f"{selected.get('resolved_endpoint') or selected.get('endpoint')}"
             )
+        elif ovpn_sel:
+            print(f"uplink: {ovpn_sel['name']}  openvpn  {ovpn_sel.get('remote')}")
         else:
             print("uplink: none selected")
-        if data["counts_by_country"]:
-            print(
-                "countries: "
-                + ", ".join(
-                    f"{key}={value}"
-                    for key, value in data["counts_by_country"].items()
-                )
-            )
         for row in data["endpoints"]:
             marker = "*" if selected and row["name"] == selected["name"] else " "
             print(f"{marker} {_row(row)}")
@@ -132,3 +310,8 @@ def cmd_uplink(args) -> int:
     except OSError as exc:
         print(f"wyrm: {exc}", file=sys.stderr)
         return 2
+    except Exception as exc:
+        if exc.__class__.__name__ == "WireguardRuntimeError":
+            print(f"wyrm: {exc}", file=sys.stderr)
+            return 2
+        raise

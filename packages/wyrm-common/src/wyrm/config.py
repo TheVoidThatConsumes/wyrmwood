@@ -377,6 +377,19 @@ class VpnConfig:
 
 
 @dataclass
+class UplinkConfig:
+    """Outbound WireGuard/OpenVPN uplink (disabled by default)."""
+
+    enabled: bool = False
+    interface: str = "wyrmup0"
+    fwmark: int = 0x574D
+    route_table: int = 51820
+    rule_priority: int = 1000
+    handshake_timeout: int = 180
+    nft_table: str = "wyrmuplink"
+
+
+@dataclass
 class HoneypotListenerConfig:
     name: str = ""
     service: str = "generic-tcp"
@@ -509,6 +522,7 @@ class Config:
     retention: RetentionConfig = field(default_factory=RetentionConfig)
     outputs: OutputConfig = field(default_factory=OutputConfig)
     vpn: VpnConfig = field(default_factory=VpnConfig)
+    uplink: UplinkConfig = field(default_factory=UplinkConfig)
     honeypot: HoneypotConfig = field(default_factory=HoneypotConfig)
     location: LocationConfig = field(default_factory=LocationConfig)
     mirror: MirrorConfig = field(default_factory=MirrorConfig)
@@ -551,6 +565,7 @@ class Config:
             ("fleet", FleetConfig),
             ("response", ResponseConfig),
             ("canary", CanaryConfig),
+            ("uplink", UplinkConfig),
         ):
             raw = data.get(section, {})
             if isinstance(raw, dict):
@@ -582,6 +597,9 @@ class Config:
                 unknown.extend(
                     f"vpn.strongswan.{k}" for k in _unknown_keys(StrongSwanConfig, raw_ss)
                 )
+        raw_uplink = data.get("uplink", {})
+        if not isinstance(raw_uplink, dict):
+            raise ValueError("uplink must be a JSON object")
         raw_hp = data.get("honeypot", {})
         if isinstance(raw_hp, dict):
             unknown.extend(
@@ -621,6 +639,7 @@ class Config:
                 "fleet",
                 "response",
                 "canary",
+                "uplink",
             }
         }
         hp_data = data.get("honeypot", {})
@@ -674,6 +693,7 @@ class Config:
             retention=RetentionConfig(**_known(RetentionConfig, data.get("retention", {}))),
             outputs=OutputConfig(**_known(OutputConfig, data.get("outputs", {}))),
             vpn=vpn,
+            uplink=UplinkConfig(**_known(UplinkConfig, data.get("uplink", {}))),
             honeypot=honeypot,
             location=LocationConfig(**_known(LocationConfig, data.get("location", {}))),
             mirror=MirrorConfig(**_known(MirrorConfig, data.get("mirror", {}))),
@@ -1125,6 +1145,44 @@ class Config:
             f"vpn.suricata_interface must match {IFACE_PATTERN} or be null",
         )
         check(isinstance(vpn.nat, bool), "vpn.nat must be boolean")
+
+        uplink = self.uplink
+        check(isinstance(uplink.enabled, bool), "uplink.enabled must be boolean")
+        check(
+            isinstance(uplink.interface, str)
+            and valid_interface_name(uplink.interface),
+            f"uplink.interface must match {IFACE_PATTERN}",
+        )
+        if isinstance(uplink.interface, str):
+            check(
+                uplink.interface != self.interface
+                and uplink.interface != vpn.interface,
+                "uplink.interface must not collide with the capture or downstream VPN interface",
+            )
+        check(
+            _is_int(uplink.fwmark) and 1 <= uplink.fwmark <= 0xFFFFFFFF,
+            "uplink.fwmark must be 1..4294967295",
+        )
+        check(
+            _is_int(uplink.route_table)
+            and 1 <= uplink.route_table <= 4294967295
+            and uplink.route_table not in {253, 254, 255},
+            "uplink.route_table must be 1..4294967295 and not 253/254/255",
+        )
+        check(
+            _is_int(uplink.rule_priority) and 1 <= uplink.rule_priority <= 31999,
+            "uplink.rule_priority must be 1..31999",
+        )
+        check(
+            _is_int(uplink.handshake_timeout)
+            and 30 <= uplink.handshake_timeout <= 3600,
+            "uplink.handshake_timeout must be 30..3600",
+        )
+        check(
+            isinstance(uplink.nft_table, str)
+            and bool(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,31}", uplink.nft_table)),
+            "uplink.nft_table is invalid",
+        )
 
         if vpn.provider == "strongswan":
             strong = vpn.strongswan

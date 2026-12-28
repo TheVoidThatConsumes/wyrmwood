@@ -409,9 +409,11 @@ def test_apply_fails_closed_without_wg(tmp_path, monkeypatch):
 
     monkeypatch.setattr(vpn_mod.os, "geteuid", lambda: 0)
     monkeypatch.setattr(
-        vpn_mod.shutil,
-        "which",
-        lambda name: "/usr/bin/ip" if name == "ip" else None,
+        vpn_mod,
+        "ensure_wireguard",
+        lambda **kwargs: (_ for _ in ()).throw(
+            vpn_mod.WireguardRuntimeError("wireguard-tools unavailable")
+        ),
     )
     monkeypatch.setattr(vpn_mod.subprocess, "run", forbidden)
 

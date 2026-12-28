@@ -469,6 +469,9 @@ fi
 if "$VENV/bin/python" -c 'import json,sys; cfg=json.load(open(sys.argv[1])); sys.exit(0 if cfg.get("vpn", {}).get("enabled") else 1)' "$CONFIG" 2>/dev/null; then
   systemctl enable --now wyrm-vpn.service || true
 fi
+if "$VENV/bin/python" -c 'import json,sys; cfg=json.load(open(sys.argv[1])); sys.exit(0 if cfg.get("uplink", {}).get("enabled") else 1)' "$CONFIG" 2>/dev/null; then
+  systemctl enable --now wyrm-uplink.service || true
+fi
 if "$VENV/bin/python" -c 'import json,sys; cfg=json.load(open(sys.argv[1])); sys.exit(0 if cfg.get("honeypot", {}).get("enabled") else 1)' "$CONFIG" 2>/dev/null; then
   systemctl enable --now wyrm-honeypot.service || true
 fi
@@ -479,7 +482,7 @@ if "$VENV/bin/python" -c 'import json,sys; cfg=json.load(open(sys.argv[1])); sys
   systemctl enable --now wyrm-enforcer.service || true
   systemctl enable --now wyrm-control.service || true
 fi
-for unit in wyrm-vpn-watch.service wyrm-vpn.service wyrm-honeypot.service wyrm-canary.service wyrm-enforcer.service wyrm-control.service; do
+for unit in wyrm-vpn-watch.service wyrm-vpn.service wyrm-uplink.service wyrm-honeypot.service wyrm-canary.service wyrm-enforcer.service wyrm-control.service; do
   if systemctl is-active "$unit" >/dev/null 2>&1 || systemctl is-enabled "$unit" >/dev/null 2>&1; then
     systemctl restart "$unit" || true
   fi

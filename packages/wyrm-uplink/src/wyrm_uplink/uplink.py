@@ -16,6 +16,7 @@ import json
 import os
 import re
 import socket
+import stat
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -26,7 +27,6 @@ INDEX_NAME = "endpoints.json"
 KEY_DIR = "keys"
 MAX_ENDPOINTS = 100
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$")
-COUNTRIES_RE = re.compile(r"^[A-Za-z]{2}$")
 
 _INTERFACE_KEYS = {
     "privatekey", "address", "dns", "mtu", "listenport", "fwmark", "table",
@@ -42,7 +42,6 @@ class UplinkError(ValueError):
 @dataclass
 class UplinkEndpoint:
     name: str
-    country: str | None
     endpoint: str
     resolved_endpoint: str | None
     public_key: str
@@ -235,6 +234,40 @@ def parse_config(text: str, *, resolve: bool = True) -> dict:
     }
 
 
+def render_config(
+    *,
+    private_key: str,
+    public_key: str,
+    endpoint: str,
+    allowed_ips: list[str],
+    fwmark: int,
+    listen_port: int | None = None,
+    persistent_keepalive: int | None = None,
+) -> str:
+    """Render a wg setconf payload from validated profile fields.
+
+    Emits only wg(8) setconf keys (no wg-quick Table/hooks/DNS).  The caller
+    passes this text over stdin to ``wg setconf`` so the private key never
+    appears in argv.
+    """
+    lines = ["[Interface]", f"PrivateKey = {private_key}"]
+    if listen_port is not None:
+        lines.append(f"ListenPort = {int(listen_port)}")
+    lines.append(f"FwMark = 0x{int(fwmark):x}")
+    lines.extend(
+        [
+            "",
+            "[Peer]",
+            f"PublicKey = {public_key}",
+            f"Endpoint = {endpoint}",
+            "AllowedIPs = " + ", ".join(allowed_ips),
+        ]
+    )
+    if persistent_keepalive is not None:
+        lines.append(f"PersistentKeepalive = {int(persistent_keepalive)}")
+    return "\n".join(lines) + "\n"
+
+
 class UplinkStore:
     def __init__(self, config: Config) -> None:
         self.base = Path(config.state_dir) / "uplink"
@@ -250,7 +283,7 @@ class UplinkStore:
             data = {}
         data.setdefault("version", 1)
         data.setdefault("selected", None)
-        data.setdefault("settings", {"selection": "sticky", "country": None})
+        data.setdefault("settings", {"selection": "sticky"})
         data.setdefault("endpoints", {})
         return data
 
@@ -268,10 +301,44 @@ class UplinkStore:
         os.chmod(self.keys, 0o700)
         write_private_atomic(self._key_path(name), (private_key + "\n").encode())
 
+    def read_private_key(self, name: str) -> str:
+        """Read a stored private key after lstat/owner/mode/symlink checks."""
+        if name not in self._load()["endpoints"]:
+            raise UplinkError(f"unknown uplink: {name}")
+        path = self._key_path(name)
+        try:
+            info = os.lstat(path)
+        except OSError as exc:
+            raise UplinkError(f"uplink key unavailable: {exc}") from exc
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+            raise UplinkError("uplink key must be a regular file, not a symlink")
+        if stat.S_IMODE(info.st_mode) & 0o077:
+            raise UplinkError("uplink key permissions must be 0600")
+        if info.st_uid not in {0, os.geteuid()}:
+            raise UplinkError("uplink key has an unexpected owner")
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            fd = os.open(path, flags)
+        except OSError as exc:
+            raise UplinkError(f"uplink key unavailable: {exc}") from exc
+        try:
+            with os.fdopen(fd, "r", encoding="ascii") as fh:
+                text = fh.read().strip()
+        except (OSError, UnicodeDecodeError) as exc:
+            raise UplinkError(f"uplink key unavailable: {exc}") from exc
+        try:
+            return _key(text, "PrivateKey")
+        except UplinkError as exc:
+            raise UplinkError(str(exc)) from None
+
     def list(self) -> list[dict]:
         data = self._load()
-        rows = list(data["endpoints"].values())
-        return sorted(rows, key=lambda row: (row.get("country") or "zz", row["name"]))
+        rows = []
+        for row in data["endpoints"].values():
+            if isinstance(row, dict):
+                clean = {k: v for k, v in row.items() if k != "country"}
+                rows.append(clean)
+        return sorted(rows, key=lambda row: row["name"])
 
     def selected(self) -> dict | None:
         data = self._load()
@@ -283,16 +350,12 @@ class UplinkStore:
         text: str,
         *,
         name: str,
-        country: str | None = None,
         provider: str | None = None,
     ) -> UplinkEndpoint:
         if not NAME_RE.fullmatch(name):
             raise UplinkError(
                 "name must be 1-32 characters: letters, digits, dot, dash, underscore"
             )
-        country = country.upper() if country else None
-        if country and not COUNTRIES_RE.fullmatch(country):
-            raise UplinkError("country must be a two-letter code")
         parsed = parse_config(text)
         data = self._load()
         if name in data["endpoints"]:
@@ -302,7 +365,6 @@ class UplinkStore:
         self._write_key(name, parsed.pop("private_key"))
         record = UplinkEndpoint(
             name=name,
-            country=country,
             provider=provider,
             imported_at=now_iso(),
             **parsed,
@@ -321,27 +383,11 @@ class UplinkStore:
         self._save(data)
         return data["endpoints"][name]
 
-    def use_country(self, country: str) -> dict:
-        country = country.upper()
-        if not COUNTRIES_RE.fullmatch(country):
-            raise UplinkError("country must be a two-letter code")
+    def clear_selected(self) -> None:
         data = self._load()
-        candidates = sorted(
-            (row for row in data["endpoints"].values() if row.get("country") == country),
-            key=lambda row: row["name"],
-        )
-        if not candidates:
-            raise UplinkError(f"no uplink endpoint tagged {country}")
-        current = data["endpoints"].get(data.get("selected") or "")
-        chosen = (
-            current
-            if current in candidates
-            else candidates[0]
-        )
-        data["selected"] = chosen["name"]
-        data["settings"]["country"] = country
-        self._save(data)
-        return chosen
+        if data.get("selected"):
+            data["selected"] = None
+            self._save(data)
 
     def remove(self, name: str) -> bool:
         data = self._load()
@@ -360,14 +406,11 @@ class UplinkStore:
     def status(self) -> dict:
         data = self._load()
         selected = data["endpoints"].get(data.get("selected") or "")
-        countries: dict[str, int] = {}
-        for row in data["endpoints"].values():
-            key = row.get("country") or "any"
-            countries[key] = countries.get(key, 0) + 1
+        if isinstance(selected, dict):
+            selected = {k: v for k, v in selected.items() if k != "country"}
         return {
             "selected": selected,
             "settings": data.get("settings", {}),
-            "counts_by_country": dict(sorted(countries.items())),
             "endpoints": self.list(),
             "index_mode": (
                 oct(self.index.stat().st_mode & 0o777)

@@ -564,3 +564,16 @@ def test_deploy_script_wires_nids_producer_for_vpn_suricata():
     deploy = (PACKAGING / "deploy-host.sh").read_text(encoding="utf-8")
     assert "nids enable --source vpn" in deploy
     assert "suricata-update" in deploy
+
+
+def test_uplink_unit_installer_and_deploy_wiring():
+    unit = (PACKAGING / "wyrm-uplink.service").read_text()
+    assert "uplink apply" in unit and "uplink down" in unit
+    assert "NoNewPrivileges=yes" in unit
+    assert "wyrm-uplink.service" in (PACKAGING / "install.sh").read_text()
+    deploy = (PACKAGING / "deploy-host.sh").read_text()
+    assert "wyrm-uplink.service" in deploy
+    bundled = (
+        PACKAGING.parent / "packages" / "wyrm-common" / "src" / "wyrm" / "assets" / "units" / "wyrm-uplink.service"
+    )
+    assert bundled.read_text() == unit

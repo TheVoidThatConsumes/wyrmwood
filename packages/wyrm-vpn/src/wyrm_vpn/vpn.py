@@ -40,6 +40,7 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
 from wyrm.config import Config, StrongSwanConfig
 from wyrm.contracts import public_key_fingerprint
+from wyrm.wireguard_runtime import WireguardRuntimeError, ensure_wireguard
 
 PEER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$")
 LAN_CLIENT_RANGES = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
@@ -669,7 +670,13 @@ class WireGuardProvider(VpnProvider):
             raise VpnError("VPN is disabled; set vpn.enabled=true first")
         if os.geteuid() != 0:
             raise VpnError("vpn apply requires root (CAP_NET_ADMIN)")
-        wg = shutil.which("wg")
+        try:
+            runtime = ensure_wireguard(install=True)
+        except WireguardRuntimeError as exc:
+            raise VpnError(
+                f"vpn apply requires a working WireGuard runtime: {exc}"
+            ) from exc
+        wg = runtime.get("wg") or shutil.which("wg")
         ip = shutil.which("ip")
         if not wg or not ip:
             raise VpnError(

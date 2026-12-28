@@ -1287,6 +1287,52 @@ wyrm-managed `0600` `wyrm-secrets.conf` (never `wyrm.conf`) and removed on
 changes forwarding/NAT state, and doctor warns when enabled VPN has
 `ip_forward=0`.
 
+## Outbound VPN uplink (opt-in)
+
+`wyrm-uplink` is the host's outbound VPN client, separate from the downstream
+`wyrm-vpn` server. Combined with `vpn.nat=true` and a full-tunnel downstream
+profile, connected devices traverse the box and exit through the uplink while
+wireless/NIDS events continue through the Oculi outbox and Suricata L7 path.
+
+Default zero-input upstream: Cloudflare WARP via its client API (wgcf-style).
+`sudo wyrm uplink up` checks for a usable WireGuard runtime first; if missing
+it installs `wireguard-tools` non-interactively (apt/dnf/pacman), loads/persists
+the `wireguard` module, or falls back to `wireguard-go`, then registers a WARP
+device, imports the generated `warp` profile, applies the uplink and enables
+`wyrm-uplink.service`. No account or prompts are required.
+
+Optional config imports are limited to Proton VPN, OpenVPN, or WireGuard
+configs:
+
+```bash
+sudo wyrm uplink up proton.conf                 # Proton WireGuard .conf
+sudo wyrm uplink up proton.ovpn --auth-file /path/auth.txt
+sudo wyrm uplink apply|down|verify|status|list|use NAME|rm NAME
+```
+
+OpenVPN configs pass a strict allowlist: script/hook directives (`up`, `down`,
+`route-up`, `plugin`, `script-security`, `management`, `log-append`, ...) are
+rejected; referenced cert/key files must stay inside the profile directory;
+sanitized config, inline material, and auth files are written `0600` under
+`state_dir/uplink/openvpn-<name>/`. Auth passwords are never passed in argv.
+
+`uplink.*` config: `enabled` (default `false`), `interface` (`wyrmup0`),
+`fwmark` (`0x574d`), `route_table` (`51820`), `rule_priority` (`1000`),
+`handshake_timeout` (`180`), `nft_table` (`wyrmuplink`). WireGuard routing
+installs `table main suppress_prefixlength 0` at priority N then
+`not fwmark <mark> lookup <table>` at N+1, plus an owned nft conntrack-mark
+table and `src_valid_mark=1`. OpenVPN installs host-route rules to the remote
+server, the main-suppress rule, then the uplink table lookup. Only address
+families present in AllowedIPs are routed.
+
+Failed applies roll back owned rules/routes/nft/interface and leave no live
+state. `down`/`verify` use the recorded `state_dir/uplink/live.json`, not the
+currently selected profile; `down` refuses non-WireGuard interfaces it did not
+create. Selection stays manual (no automatic failover).
+Host DNS configuration is not modified; imported DNS entries (e.g. WARP's
+`1.1.1.1`) remain metadata-only. Downstream L7: `sudo wyrm vpn up --l7 --peer
+PHONE`, then `sudo wyrm nids enable --source vpn`.
+
 ## Honeypot (opt-in)
 
 The passive honeypot is **off by default** (`honeypot.enabled=false`). It
