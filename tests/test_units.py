@@ -511,6 +511,7 @@ def test_apt_workflow_publishes_to_github_pages():
         "build-apt-repo.sh",
         "build-deb.sh",
         "contents: write",
+        "git worktree prune",
     ):
         assert needle in workflow
 
