@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "product": "wyrmwood",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "event_schema": 1,
   "sigma": "2.1",
   "python": {
@@ -70,9 +70,9 @@
       "decided": true,
       "decided_on": "2026-12-28",
       "policy": "current_minor_full_plus_previous_minor_security",
-      "current_minor": "0.6",
-      "previous_minor": "0.5",
-      "previous_minor_security_until": "2027-06-25",
+      "current_minor": "0.7",
+      "previous_minor": "0.6",
+      "previous_minor_security_until": "2027-06-28",
       "minimum_security_window_months": 6,
       "details": "The latest minor receives full support. When a new minor ships, the previous minor moves to security-only support for six months, then to end of life. Patch releases within a minor do not restart the clock.",
       "lts": {
@@ -80,7 +80,7 @@
         "dates": null,
         "notes": "No LTS program or LTS dates have been announced; do not infer an LTS commitment from this file."
       },
-      "review": "0.6.2"
+      "review": "0.7.0"
     },
     "notice_period": {
       "status": "ratified",

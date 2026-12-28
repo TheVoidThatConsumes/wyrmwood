@@ -68,7 +68,7 @@ def test_compatibility_identity_and_support_matrix():
     data = load(COMPATIBILITY)
     assert data["schema_version"] == 1
     assert data["product"] == "wyrmwood"
-    assert data["version"] == "0.6.2"
+    assert data["version"] == "0.7.0"
     assert data["event_schema"] == 1
     assert data["sigma"] == "2.1"
     assert data["uplink"]["warp_anonymity"] is False
@@ -155,9 +155,9 @@ def test_deprecation_policy_is_ratified():
     assert support["status"] == "ratified"
     assert support["decided"] is True
     assert support["decided_on"] == "2026-12-28"
-    assert support["current_minor"] == "0.6"
-    assert support["previous_minor"] == "0.5"
-    assert support["previous_minor_security_until"] == "2027-06-25"
+    assert support["current_minor"] == "0.7"
+    assert support["previous_minor"] == "0.6"
+    assert support["previous_minor_security_until"] == "2027-06-28"
     assert support["minimum_security_window_months"] == 6
     assert support["lts"]["offered"] is False
     assert support["lts"]["dates"] is None
@@ -381,12 +381,12 @@ def test_workspace_dependencies_are_bounded():
     # The meta-package floor must match the version shipped in the bundle, or
     # `pip install --upgrade wyrmwood` leaves older components installed.
     for name, upper in (
-        ("wyrm-common", "0.7"),
-        ("wyrm-ids", "0.7"),
-        ("wyrm-vpn", "0.7"),
-        ("wyrm-pot", "0.7"),
-        ("wyrm-canary", "0.7"),
-        ("wyrm-uplink", "0.2"),
+        ("wyrm-common", "0.8"),
+        ("wyrm-ids", "0.8"),
+        ("wyrm-vpn", "0.8"),
+        ("wyrm-pot", "0.8"),
+        ("wyrm-canary", "0.8"),
+        ("wyrm-uplink", "0.3"),
     ):
         project = (ROOT / "packages" / name / "pyproject.toml").read_text(
             encoding="utf-8"
@@ -397,7 +397,7 @@ def test_workspace_dependencies_are_bounded():
     # wyrmtap is published from its own repository but remains a pinned dependency.
     assert '"wyrmtap>=0.1.3,<0.2"' in root
     # Components keep compatible ranges for their own dependencies.
-    assert '"wyrm-common~=0.6.0"' in ids
+    assert '"wyrm-common~=0.7.0"' in ids
     assert '"wyrmtap~=0.1.3"' in ids
 
 
