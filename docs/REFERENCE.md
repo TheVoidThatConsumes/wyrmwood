@@ -314,9 +314,11 @@ wyrm status          interface, services, spool, alerts
 wyrm capabilities    report platform tier, adapter and missing piece
 wyrm test            pcap test or live own-AP deauth test
 wyrm retention       delete old pcaps/alerts
-wyrm vpn             opt-in VPN: WireGuard status/peers/apply/down/watch/QR,
-                    or the IKEv2 phone VPN (vpn enable-ikev2 --psk)
-                    (vpn up = enable + peer + apply + units in one)
+wyrm vpn             unified bidirectional VPN: default up provisions WARP
+                    upstream + device-facing WireGuard/IKEv2 + phone peer/QR,
+                    down tears both down; advanced uplink controls under
+                    `vpn uplink ...` (import/up/apply/down/verify/reconcile/
+                    status/list/use/rm/warp), plus watch/QR/IKEv2 profiles
 wyrm honeypot        opt-in passive SSH/generic TCP listeners
 wyrm nids            ingest Suricata/Zeek logs as outbox producers (opt-in)
 wyrm config-migrate  migrate config schema (--check, --rollback)
@@ -1008,10 +1010,23 @@ Wyrm-marked `wyrm.conf` under `strongswan.config_dir` and invokes `swanctl`
 unrelated charon config.
 
 ```bash
-sudo wyrm vpn up --peer laptop     # enable + peer + apply + units in one command
+sudo wyrm vpn up                   # default: WARP upstream + downstream + phone peer/QR
+sudo wyrm vpn up --peer laptop     # override the auto-created peer name
 sudo wyrm vpn list
 sudo wyrm vpn status
+sudo wyrm vpn down                 # tear down downstream + uplink together
 ```
+
+`wyrm vpn up` is the unified first-run command: it sets `uplink.enabled=true`,
+`vpn.enabled=true` and `vpn.nat=true`, provisions Cloudflare WARP when no
+uplink profile is selected, creates a `phone` peer only when no active
+WireGuard peer exists (strongSwan never creates a WireGuard peer), applies
+both directions once through `wyrm-vpn.service` when installed (or directly
+otherwise), and prints the peer config/QR. Re-running it is idempotent and
+does not register a fresh WARP device. `wyrm vpn apply` applies both enabled
+directions; `wyrm vpn down` tears down/stops both. `wyrm vpn status --json`
+and `wyrm vpn verify --json` include an `uplink` health field. Advanced
+upstream-only lifecycle remains under `wyrm vpn uplink ...`.
 
 - Peer private keys are `0600` inside a `0700` directory. They are never
   printed, passed in argv, sent to Oculi, or included in events.
@@ -1025,17 +1040,18 @@ sudo wyrm vpn status
   only the kernel's connected-subnet link route. With `vpn.nat=true`, apply
   additionally enables IPv4 forwarding, installs scoped forward accepts and
   TCP MSS clamping, and masquerades the tunnel client subnets.
-- `vpn watch` polls `wg show` only while `vpn.enabled=true` and sends
-  `peer_connected`, `peer_disconnected`, and completed-handshake
-  `auth_success` events through the existing outbox. It is WireGuard-only;
-  strongSwan/charon owns SA lifecycle and the watcher stays disabled.
+- `vpn watch` polls `wg show` (or tails strongSwan's log when
+  `vpn.provider=strongswan`) only while `vpn.enabled=true` and sends
+  connection events through the existing outbox. In service mode it also
+  reconciles the enabled outbound uplink each interval.
 - **`auth_failure` is not emitted.** WireGuard does not expose failed
   handshakes through `wg` or a kernel log source. Wyrm will not open a listener
   or capture packets to fabricate one.
-- For WireGuard, both units are installed disabled and `vpn up` enables
-  them. For strongSwan, the deploy enables `wyrm-vpn.service` (it recreates
-  `xfrmi42` and the forwarding/NAT state at boot) and disables the
-  WireGuard-only watcher.
+- The merged `wyrm-vpn.service` (oneshot `vpn apply` / `vpn down`) and
+  `wyrm-vpn-watch.service` (handshake watcher plus uplink reconciler) are
+  installed disabled; `vpn up` and `deploy-host.sh` enable both when the VPN
+  or uplink is enabled. Legacy `wyrm-uplink*` units are stopped and removed
+  on upgrade.
 
 ### Stable endpoints and network changes
 
@@ -1094,6 +1110,7 @@ Rollback:
 sudo systemctl disable --now wyrm-vpn-watch.service wyrm-vpn.service
 sudo wyrm vpn down
 sudo wyrm config set vpn.enabled false
+sudo wyrm config set uplink.enabled false
 ```
 
 `vpn down` removes only the configured WireGuard interface; it refuses to
@@ -1292,31 +1309,38 @@ wyrm-managed `0600` `wyrm-secrets.conf` (never `wyrm.conf`) and removed on
 changes forwarding/NAT state, and doctor warns when enabled VPN has
 `ip_forward=0`.
 
-## Outbound VPN uplink (opt-in)
+## Outbound VPN uplink (part of `wyrm-vpn`)
 
-`wyrm-uplink` is the host's outbound VPN client, separate from the downstream
-`wyrm-vpn` server. Combined with `vpn.nat=true` and a full-tunnel downstream
-profile, connected devices traverse the box and exit through the uplink while
-wireless/NIDS events continue through the Oculi outbox and Suricata L7 path.
-LAN endpoint/health/monitor-channel detection reads the main routing table so
-the policy-routed uplink interface is not mistaken for the Wi-Fi uplink.
+The outbound uplink is built into `wyrm-vpn`; the former standalone
+`wyrm-uplink` distribution and top-level `wyrm uplink` command were removed in
+0.8.0. At the engine level it remains the host's outbound VPN client, separate
+from the downstream device-facing VPN, and remains opt-in
+(`uplink.enabled=false` by default). `wyrm vpn up` enables both directions in
+one command; advanced upstream management lives under `wyrm vpn uplink ...`.
+Combined with `vpn.nat=true` and a full-tunnel downstream profile, connected
+devices traverse the box and exit through the uplink while wireless/NIDS
+events continue through the Oculi outbox and Suricata L7 path. LAN
+endpoint/health/monitor-channel detection reads the main routing table so the
+policy-routed uplink interface is not mistaken for the Wi-Fi uplink.
 
 Default zero-input upstream: Cloudflare WARP via its **unofficial** client API
-(wgcf-style). `sudo wyrm uplink up` checks for a usable WireGuard runtime
-first; if missing it installs `wireguard-tools` non-interactively
-(apt/dnf/pacman), loads/persists the `wireguard` module, or falls back to
-`wireguard-go`, prints a disclosure, registers a WARP device, imports the
-generated `warp` profile, applies the uplink and enables
-`wyrm-uplink.service` + `wyrm-uplink-watch.timer`. No Cloudflare account or
-prompts are required.
+(wgcf-style). `sudo wyrm vpn up` checks for a usable WireGuard runtime first;
+if missing it installs `wireguard-tools` non-interactively (apt/dnf/pacman),
+loads/persists the `wireguard` module, or falls back to `wireguard-go`, prints
+a disclosure, registers a WARP device, imports the generated `warp` profile,
+applies both directions once and enables `wyrm-vpn.service` +
+`wyrm-vpn-watch.service`. No Cloudflare account or prompts are required.
+Running it again reuses the selected profile and does not register a fresh
+WARP device.
 
 WARP caveats: Cloudflare does not officially support third-party WireGuard
 clients, may rate-limit or change the API, and describes WARP as not designed
 to hide identity. Treat WARP as best-effort free egress, not an anonymity or
 availability guarantee. Manage registration with
-`sudo wyrm uplink warp refresh|delete`.
+`sudo wyrm vpn uplink warp refresh|delete`.
 
-Optional config imports are limited to Proton VPN, OpenVPN, or WireGuard
+Optional config imports are explicit advanced input only (never needed for
+the default first-run path), limited to Proton VPN, OpenVPN, or WireGuard
 configs (WireGuard `PresharedKey` is supported and stored in the root-only key
 file, never metadata). WireGuard v1 uses classical Curve25519/ChaCha20/BLAKE2s;
 optional PresharedKey provides a symmetric additional secret, not a native
@@ -1324,9 +1348,12 @@ hybrid post-quantum handshake (a future WireGuard v2/protocol extension is
 required for that):
 
 ```bash
-sudo wyrm uplink up proton.conf                 # Proton WireGuard .conf
-sudo wyrm uplink up proton.ovpn --auth-file /path/auth.txt
-sudo wyrm uplink apply|down|verify|reconcile|status|list|use NAME|rm NAME
+sudo wyrm vpn up --uplink-profile proton.conf   # import/select via unified up
+sudo wyrm vpn uplink import proton.ovpn --name proton --auth-file /path/auth.txt
+sudo wyrm vpn uplink up proton.conf
+sudo wyrm vpn uplink use proton
+sudo wyrm vpn uplink apply|down|verify|reconcile|status|list|rm NAME
+sudo wyrm vpn uplink warp refresh|delete
 ```
 
 OpenVPN configs pass a strict allowlist: script/hook directives (`up`, `down`,
@@ -1374,23 +1401,26 @@ configured per-link with `resolvectl dns <iface> ...` and
 `resolvectl domain <iface> ~.` when systemd-resolved is active; otherwise a
 regular `/etc/resolv.conf` is backed up under
 `/var/lib/wyrm/wyrm-uplink/resolv.conf.orig` (0600) and rewritten in place,
-then restored by `uplink down`, failed apply, service stop or uninstall.
-Symlinked `/etc/resolv.conf` requires systemd-resolved and is refused otherwise.
-Tunnel mode also creates the owned nft output chain (even with
-`kill_switch=false`) and drops UDP/TCP port 53 and 853 that would leave via any
-non-loopback, non-tunnel interface; this closes the LAN-resolver bypass while
-leaving DNS-over-HTTPS on 443 outside this claim. `uplink verify`/health report
-the active `dns_policy` and configured servers.
+then restored by `wyrm vpn down` (or `wyrm vpn uplink down`), failed apply,
+service stop or uninstall. Symlinked `/etc/resolv.conf` requires
+systemd-resolved and is refused otherwise. Tunnel mode also creates the owned
+nft output chain (even with `kill_switch=false`) and drops UDP/TCP port 53 and
+853 that would leave via any non-loopback, non-tunnel interface; this closes
+the LAN-resolver bypass while leaving DNS-over-HTTPS on 443 outside this
+claim. `wyrm vpn uplink verify`/health report the active `dns_policy` and
+configured servers.
 
 Uplink state lives under `/var/lib/wyrm/wyrm-uplink` (`0700`, root-owned),
 outside the group-writable service state directory. Failed applies roll back
 owned rules/routes/nft/interface and leave no live state. `down`/`verify` use
 the recorded `live.json`, not the currently selected profile; `down` refuses
-interfaces it did not create. `wyrm-uplink-watch.timer` runs `uplink reconcile`
-periodically to verify and re-apply unhealthy enabled uplinks. `wyrm-health`
-reports an `uplink` subsystem from a non-secret status snapshot. Selection
-stays manual (no automatic failover). Downstream L7: `sudo wyrm vpn up --l7
---peer PHONE`, then `sudo wyrm nids enable --source vpn`.
+interfaces it did not create. `wyrm-vpn-watch.service` runs the watcher and
+reconciles the enabled uplink each interval to verify and re-apply unhealthy
+uplinks; `wyrm-vpn.service` applies both directions at boot/restart and tears
+both down at stop. `wyrm-health` reports an `uplink` subsystem from a
+non-secret status snapshot. Selection stays manual (no automatic failover).
+Downstream L7: `sudo wyrm vpn up --l7 --peer PHONE`, then
+`sudo wyrm nids enable --source vpn`.
 
 ## Honeypot (opt-in)
 
@@ -1586,7 +1616,7 @@ Common causes:
 python3 -m venv .venv
 # install every local workspace package plus the test extras (wyrmtap comes from PyPI)
 .venv/bin/pip install -e packages/wyrm-common \
-    -e packages/wyrm-ids -e packages/wyrm-vpn -e packages/wyrm-pot -e packages/wyrm-canary -e packages/wyrm-uplink -e '.[test]'
+    -e packages/wyrm-ids -e packages/wyrm-vpn -e packages/wyrm-pot -e packages/wyrm-canary -e '.[test]'
 # or, for reproducible pinned third-party dependencies:
 .venv/bin/pip install -r requirements-dev.lock   # then the -e packages above
 .venv/bin/pytest -q

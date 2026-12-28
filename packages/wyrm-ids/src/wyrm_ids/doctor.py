@@ -1718,10 +1718,10 @@ def _check_uplink(config: Config) -> list[Check]:
             Check(
                 "uplink service",
                 "PASS"
-                if _unit_enabled("wyrm-uplink.service") == "enabled"
+                if _unit_enabled("wyrm-vpn.service") == "enabled"
                 else "WARN",
-                f"wyrm-uplink.service {_unit_enabled('wyrm-uplink.service')}",
-                "sudo systemctl enable --now wyrm-uplink.service wyrm-uplink-watch.timer",
+                f"wyrm-vpn.service {_unit_enabled('wyrm-vpn.service')}",
+                "sudo systemctl enable --now wyrm-vpn.service wyrm-vpn-watch.service",
             ),
         ]
     return [
@@ -1729,13 +1729,13 @@ def _check_uplink(config: Config) -> list[Check]:
             "uplink",
             "WARN" if state.get("state") == "unavailable" else "FAIL",
             f"uplink enabled but state={state.get('state')}",
-            "sudo wyrm uplink apply; check: sudo journalctl -u wyrm-uplink.service",
+            "sudo wyrm vpn apply; check: sudo journalctl -u wyrm-vpn.service",
         ),
         Check(
             "uplink service",
-            "WARN" if _unit_enabled("wyrm-uplink.service") == "enabled" else "FAIL",
-            f"wyrm-uplink.service {_unit_enabled('wyrm-uplink.service')}",
-            "sudo systemctl enable --now wyrm-uplink.service wyrm-uplink-watch.timer",
+            "WARN" if _unit_enabled("wyrm-vpn.service") == "enabled" else "FAIL",
+            f"wyrm-vpn.service {_unit_enabled('wyrm-vpn.service')}",
+            "sudo systemctl enable --now wyrm-vpn.service wyrm-vpn-watch.service",
         ),
     ]
 

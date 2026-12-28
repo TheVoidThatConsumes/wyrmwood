@@ -787,5 +787,10 @@ def test_doctor_uplink_check_disabled_and_enabled(monkeypatch, tmp_path):
     checks = doctor._check_uplink(cfg)
     assert checks[0].status == "PASS"
     assert checks[1].name == "uplink service"
+    assert "wyrm-vpn.service" in checks[1].detail
+    assert "wyrm-uplink.service" not in checks[1].detail
     monkeypatch.setattr("wyrm_vpn.vpn.collect_uplink_health", lambda config: {"enabled": True, "state": "down"})
-    assert doctor._check_uplink(cfg)[0].status == "FAIL"
+    failed = doctor._check_uplink(cfg)
+    assert failed[0].status == "FAIL"
+    assert "wyrm-vpn.service" in failed[1].detail
+    assert "wyrm vpn apply" in failed[0].fix

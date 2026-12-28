@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wyrm-vpn"
-version = "0.7.1"
-description = "Same-LAN VPN Endpoint with per-Device Profiles and Live Verification."
+version = "0.8.0"
+description = "Bidirectional same-LAN VPN: outbound WARP/WireGuard/OpenVPN uplink and device-facing WireGuard/IKEv2 endpoint."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
@@ -26,7 +26,7 @@ classifiers = [
 ]
 authors = [{ name = "Wyrm contributors" }]
 dependencies = [
-    "wyrm-common~=0.7.0",
+    "wyrm-common~=0.8.0",
     "cryptography>=50.0.0",
     "qrcode>=7.4",
 ]

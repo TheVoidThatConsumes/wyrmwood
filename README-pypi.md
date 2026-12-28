@@ -21,10 +21,9 @@ Some detections are opt-in and off by default (`detect_wps`, `detect_malformed_i
 | `wyrmtap` | zero-dependency 802.11 / radiotap / pcap / pcapng parser, usable standalone ([repo](https://github.com/TheVoidThatConsumes/wyrmtap)) |
 | `wyrm-common` | shared contracts, configuration and the `wyrm` CLI dispatcher |
 | `wyrm-ids` | capture, detection, outbox, health, device timelines, local control API and enforcer |
-| `wyrm-vpn` | optional same-LAN WireGuard / IKEv2 endpoint with per-device profiles |
+| `wyrm-vpn` | optional bidirectional same-LAN VPN: outbound WARP/WireGuard/OpenVPN uplink plus WireGuard/IKEv2 device endpoint with per-device profiles |
 | `wyrm-pot` | optional passive honeypot listeners with connection and rate caps |
 | `wyrm-canary` | URL/DNS/file tripwires with a local callback listener |
-| `wyrm-uplink` | outbound VPN uplink manager: Cloudflare WARP default plus WireGuard/OpenVPN profile imports |
 | `wyrmwood` | this meta-package: all of the above |
 
 ## Install

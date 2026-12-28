@@ -9,8 +9,8 @@ local (JSONL) or go to a local SIEM such as Oculi; no public relay.
 
 - Offline-first sensor: capture, detector, watchdog, and outbox, split across
   the `wyrmtap` parser, `wyrm-ids` core, and a shared `wyrm-common` core.
-- Optional add-ons (each depending only on the common core): VPN, honeypot,
-  canary, and uplink.
+- Optional add-ons (each depending only on the common core): VPN (including
+  the integrated outbound uplink), honeypot, and canary.
 - Control plane: a local authenticated HTTP API plus a narrow root enforcer
   over a Unix socket.
 - Active response: opt-in nftables host blocks.
@@ -44,7 +44,7 @@ local (JSONL) or go to a local SIEM such as Oculi; no public relay.
 - nftables block state and hash-chained audit logs.
 - VPN profiles (PSKs/private keys) issued one-time via the control API.
 - Outbound uplink keys, preshared keys, OpenVPN credentials, and WARP account token
-  under `/var/lib/wyrm/wyrm-uplink` (root-only `0700`).
+  (managed by `wyrm-vpn`) under `/var/lib/wyrm/wyrm-uplink` (root-only `0700`).
 - Fleet config public key and signed config payloads.
 - Release trust anchor (pinned public key on disk).
 

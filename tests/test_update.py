@@ -98,12 +98,12 @@ def test_installed_mismatches_does_not_flag_component_patch_skew(monkeypatch):
     import importlib.metadata
 
     versions = {
-        "wyrm-common": "0.4.1",
-        "wyrm-ids": "0.4.1",
-        "wyrm-vpn": "0.4.2",
-        "wyrm-pot": "0.4.1",
-        "wyrm-canary": "0.4.1",
-        "wyrmwood": "0.4.0",
+        "wyrm-common": "0.8.1",
+        "wyrm-ids": "0.8.1",
+        "wyrm-vpn": "0.8.2",
+        "wyrm-pot": "0.8.1",
+        "wyrm-canary": "0.8.1",
+        "wyrmwood": "0.8.0",
         "wyrmtap": "0.1.1",
     }
 

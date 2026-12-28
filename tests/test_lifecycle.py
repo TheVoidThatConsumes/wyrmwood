@@ -68,9 +68,11 @@ def test_compatibility_identity_and_support_matrix():
     data = load(COMPATIBILITY)
     assert data["schema_version"] == 1
     assert data["product"] == "wyrmwood"
-    assert data["version"] == "0.7.1"
+    assert data["version"] == "0.8.0"
     assert data["event_schema"] == 1
     assert data["sigma"] == "2.1"
+    assert data["uplink"]["unified_tool"] == "wyrm vpn"
+    assert data["uplink"]["advanced_commands"] == "wyrm vpn uplink <action>"
     assert data["uplink"]["warp_anonymity"] is False
     assert data["uplink"]["state_dir"] == "/var/lib/wyrm/wyrm-uplink"
     assert data["uplink"]["dns_policy_default"] == "unchanged"
@@ -157,8 +159,8 @@ def test_deprecation_policy_is_ratified():
     assert support["status"] == "ratified"
     assert support["decided"] is True
     assert support["decided_on"] == "2026-12-28"
-    assert support["current_minor"] == "0.7"
-    assert support["previous_minor"] == "0.6"
+    assert support["current_minor"] == "0.8"
+    assert support["previous_minor"] == "0.7"
     assert support["previous_minor_security_until"] == "2027-06-28"
     assert support["minimum_security_window_months"] == 6
     assert support["lts"]["offered"] is False
@@ -383,11 +385,11 @@ def test_workspace_dependencies_are_bounded():
     # The meta-package floor must match the version shipped in the bundle, or
     # `pip install --upgrade wyrmwood` leaves older components installed.
     for name, upper in (
-        ("wyrm-common", "0.8"),
-        ("wyrm-ids", "0.8"),
-        ("wyrm-vpn", "0.8"),
-        ("wyrm-pot", "0.8"),
-        ("wyrm-canary", "0.8"),
+        ("wyrm-common", "0.9"),
+        ("wyrm-ids", "0.9"),
+        ("wyrm-vpn", "0.9"),
+        ("wyrm-pot", "0.9"),
+        ("wyrm-canary", "0.9"),
     ):
         project = (ROOT / "packages" / name / "pyproject.toml").read_text(
             encoding="utf-8"
@@ -398,7 +400,7 @@ def test_workspace_dependencies_are_bounded():
     # wyrmtap is published from its own repository but remains a pinned dependency.
     assert '"wyrmtap>=0.1.3,<0.2"' in root
     # Components keep compatible ranges for their own dependencies.
-    assert '"wyrm-common~=0.7.0"' in ids
+    assert '"wyrm-common~=0.8.0"' in ids
     assert '"wyrmtap~=0.1.3"' in ids
 
 

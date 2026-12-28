@@ -55,8 +55,9 @@ configuration schema:
 
 | Version | Support | Security fixes until |
 |---|---|---|
-| 0.7.x (current minor) | Full: security, critical and regression fixes | Superseded minor + 6 months |
-| 0.6.x (previous minor) | Security fixes only | 2027-06-28 |
+| 0.8.x (current minor) | Full: security, critical and regression fixes | Superseded minor + 6 months |
+| 0.7.x (previous minor) | Security fixes only | 2027-06-28 |
+| 0.6.x | Security fixes only | 2027-06-28 |
 | 0.5.x | Security fixes only | 2027-06-25 |
 | 0.4.x | Security fixes only | 2027-06-22 |
 | 0.3.x | Security fixes only | 2027-06-07 |
@@ -69,7 +70,7 @@ surface (event schema, Sigma/content-pack contract, configuration schema or
 public control API) is deprecated with at least **90 days** notice and one
 minor release, whichever is longer; security removals follow the advisory
 exception. No LTS program or LTS dates are offered. This policy is reviewed
-at each minor release (last: 0.7.0) and is not an LTS commitment.
+at each minor release (last: 0.8.0) and is not an LTS commitment.
 
 ### LAN name discovery is unauthenticated
 
@@ -95,9 +96,12 @@ revocation; use per-peer public-key connections for that. The generated
 self-signed certificate now carries a SAN and `serverAuth` EKU, but clients
 must still trust it explicitly or through a local CA.
 
-### Outbound uplink (`wyrm-uplink`)
+### Outbound uplink (part of `wyrm-vpn`)
 
-`wyrm-uplink` is opt-in (`uplink.enabled=false` by default). Its keys, WARP
+The outbound uplink is part of `wyrm-vpn` (`wyrm vpn up`; advanced controls
+under `wyrm vpn uplink ...`). The former standalone `wyrm-uplink`
+distribution and top-level `wyrm uplink` command were removed in 0.8.0.
+The uplink is opt-in (`uplink.enabled=false` by default). Its keys, WARP
 device metadata, rendered OpenVPN profiles, and live state live in a
 root-only `0700` directory (`/var/lib/wyrm/wyrm-uplink`) outside the
 group-writable service state root. Imported OpenVPN profiles are strictly
