@@ -361,6 +361,11 @@ if [ -n "$SENSOR_ID" ]; then
 fi
 
 echo "[5/7] installing systemd units"
+# Migrate from the standalone wyrm-uplink units (<=0.7.x): stop/remove them
+# and clean any leftover up-link state before installing the merged unit.
+systemctl disable --now wyrm-uplink.service wyrm-uplink-watch.service wyrm-uplink-watch.timer 2>/dev/null || true
+"$VENV/bin/wyrm" --config "$CONFIG" vpn uplink down >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/wyrm-uplink.service /etc/systemd/system/wyrm-uplink-watch.service /etc/systemd/system/wyrm-uplink-watch.timer
 # The supervisor (wyrmd) is the default service model; the component
 # capture/detector/outbox/health units are installed but only enabled
 # with --component-units (and they stay inert without the marker).
@@ -373,9 +378,6 @@ install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-health.service /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-health.timer /etc/systemd/system/
 # Installed but deliberately not enabled. WireGuard is opt-in via vpn.enabled.
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-vpn.service /etc/systemd/system/
-install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-uplink.service /etc/systemd/system/
-install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-uplink-watch.service /etc/systemd/system/
-install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-uplink-watch.timer /etc/systemd/system/
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-vpn-watch.service /etc/systemd/system/
 # Installed but deliberately not enabled. Honeypot is opt-in via honeypot.enabled.
 install -m 0644 "$SCRIPT_DIR"/packaging/wyrm-honeypot.service /etc/systemd/system/

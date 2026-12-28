@@ -36,14 +36,18 @@ def unit_text(name: str) -> str:
 @pytest.mark.parametrize("name", SERVICES)
 def test_services_are_hardened(name):
     text = unit_text(name)
-    for directive in (
+    directives = [
         "NoNewPrivileges=yes",
         "PrivateTmp=yes",
         "ProtectSystem=strict",
         "ProtectHome=yes",
         "UMask=0077",
-        "RestrictAddressFamilies=",
-    ):
+    ]
+    # The merged VPN unit runs OpenVPN capng privilege-drop and needs its
+    # prctl/capset syscalls; it must not carry seccomp/address-family limits.
+    if name not in {"wyrm-vpn.service", "wyrm-vpn-watch.service"}:
+        directives.append("RestrictAddressFamilies=")
+    for directive in directives:
         assert directive in text, f"{name} missing {directive}"
 
 
@@ -65,7 +69,10 @@ def test_writable_paths_are_limited():
         assert path in retention
 
     vpn = unit_text("wyrm-vpn.service")
-    assert "ReadWritePaths=/etc/wireguard /etc/swanctl /var/lib/wyrm/state" in vpn
+    assert (
+        "ReadWritePaths=/etc/wireguard /etc/swanctl /var/lib/wyrm /run/wyrm /etc/resolv.conf"
+        in vpn
+    )
     # Docker rebuilds FORWARD with policy drop; apply must run after it so
     # the forward-accept rules land in DOCKER-USER.
     assert (
@@ -570,36 +577,92 @@ def test_deploy_script_wires_nids_producer_for_vpn_suricata():
     assert "suricata-update" in deploy
 
 
-def test_uplink_unit_installer_and_deploy_wiring():
-    unit = (PACKAGING / "wyrm-uplink.service").read_text()
-    assert "uplink apply" in unit and "uplink down" in unit
-    assert "NoNewPrivileges=yes" in unit
-    assert "wyrm-uplink.service" in (PACKAGING / "install.sh").read_text()
-    deploy = (PACKAGING / "deploy-host.sh").read_text()
-    assert "wyrm-uplink.service" in deploy
-    bundled = (
-        PACKAGING.parent / "packages" / "wyrm-common" / "src" / "wyrm" / "assets" / "units" / "wyrm-uplink.service"
+def test_merged_vpn_units_have_unified_hardening():
+    caps = "CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_SETUID CAP_SETGID CAP_SETPCAP"
+    rw = "ReadWritePaths=/etc/wireguard /etc/swanctl /var/lib/wyrm /run/wyrm /etc/resolv.conf"
+    forbidden = (
+        "RestrictAddressFamilies=",
+        "SystemCallFilter=",
+        "RestrictNamespaces=",
+        "ProtectClock=",
+        "ProtectKernelLogs=",
+        "LockPersonality=",
+        "RestrictRealtime=",
+        "ProtectProc=",
+        "ProtectKernelTunables=",
     )
-    assert bundled.read_text() == unit
+    vpn = unit_text("wyrm-vpn.service")
+    assert (
+        "ExecStart=/opt/wyrm/venv/bin/wyrm --config /etc/wyrm/config.json vpn apply"
+        in vpn
+    )
+    assert (
+        "ExecStop=/opt/wyrm/venv/bin/wyrm --config /etc/wyrm/config.json vpn down"
+        in vpn
+    )
+    assert caps in vpn
+    assert rw in vpn
+    assert "NoNewPrivileges=yes" in vpn
+    assert "TimeoutStartSec=120" in vpn
+    assert "Restart=on-failure" in vpn
+    assert "RestartSec=10" in vpn
+    for directive in forbidden:
+        assert directive not in vpn, directive
+
+    watch = unit_text("wyrm-vpn-watch.service")
+    assert (
+        "ExecStart=/opt/wyrm/venv/bin/wyrm --config /etc/wyrm/config.json vpn watch --interval 15"
+        in watch
+    )
+    assert caps in watch
+    assert rw in watch
+    assert "NoNewPrivileges=yes" in watch
+    assert "Restart=on-failure" in watch
+    for directive in forbidden:
+        assert directive not in watch, directive
 
 
-def test_uplink_watch_units_capabilities_and_uninstall_cleanup():
-    unit = (PACKAGING / "wyrm-uplink.service").read_text()
-    watch = (PACKAGING / "wyrm-uplink-watch.service").read_text()
-    timer = (PACKAGING / "wyrm-uplink-watch.timer").read_text()
-    assert "CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_SETUID CAP_SETGID CAP_SETPCAP" in unit
-    assert "ReadWritePaths=/var/lib/wyrm /run/wyrm /etc/resolv.conf" in unit
-    assert "ReadWritePaths=/var/lib/wyrm /run/wyrm /etc/resolv.conf" in watch
-    assert "Restart=on-failure" in unit
-    assert "uplink reconcile" in watch
-    assert "wyrm-uplink-watch.service" in timer
-    uninstall = (PACKAGING / "uninstall.sh").read_text()
-    assert "wyrm-uplink.service" in uninstall
-    assert "wyrm-uplink-watch.timer" in uninstall
-    assert "uplink down" in uninstall
+def test_legacy_uplink_units_are_removed_and_cleaned_up():
+    bundled_dir = (
+        PACKAGING.parent
+        / "packages"
+        / "wyrm-common"
+        / "src"
+        / "wyrm"
+        / "assets"
+        / "units"
+    )
+    legacy = (
+        "wyrm-uplink.service",
+        "wyrm-uplink-watch.service",
+        "wyrm-uplink-watch.timer",
+    )
+    manifest = (PACKAGING / "deb" / "manifest.txt").read_text()
     installer = (PACKAGING / "install.sh").read_text()
+    deploy = (PACKAGING / "deploy-host.sh").read_text()
+    uninstaller = (PACKAGING / "uninstall.sh").read_text()
+    for name in legacy:
+        assert not (PACKAGING / name).exists(), name
+        assert not (bundled_dir / name).exists(), name
+        assert name not in manifest
+        assert f'"$SCRIPT_DIR"/packaging/{name}' not in installer
+        assert f'"{name}"' not in deploy.split("for unit in wyrm-vpn-watch.service", 1)[-1]
+    for name in ("wyrm-vpn.service", "wyrm-vpn-watch.service"):
+        assert (bundled_dir / name).read_text() == (PACKAGING / name).read_text()
+    for name in legacy:
+        assert name in installer
+        assert name in uninstaller
+    assert "rm -f /etc/systemd/system/wyrm-uplink.service" in installer
+    assert "rm -f /etc/systemd/system/wyrm-uplink.service" in deploy
+    assert "wyrm uplink down" not in uninstaller
+    assert "wyrm vpn down" in uninstaller
     assert "wyrm-openvpn" in installer
     assert "/var/lib/wyrm/wyrm-uplink" in installer
-    for name in ("wyrm-uplink.service", "wyrm-uplink-watch.service", "wyrm-uplink-watch.timer"):
-        bundled = PACKAGING.parent / "packages" / "wyrm-common" / "src" / "wyrm" / "assets" / "units" / name
-        assert bundled.read_text() == (PACKAGING / name).read_text()
+
+
+def test_deploy_wires_merged_vpn_units_when_either_side_is_enabled():
+    deploy = (PACKAGING / "deploy-host.sh").read_text()
+    assert "systemctl enable --now wyrm-uplink.service" not in deploy
+    assert "systemctl enable --now wyrm-vpn.service" in deploy
+    assert "systemctl enable --now wyrm-vpn-watch.service" in deploy
+    assert "for unit in wyrm-vpn-watch.service wyrm-vpn.service wyrm-honeypot.service" in deploy

@@ -49,11 +49,10 @@ if [ -f /etc/wyrm/config.json ]; then
   SWANCTL_PSK="$(python3 -c 'import json; print((json.load(open("/etc/wyrm/config.json")).get("vpn", {}).get("strongswan", {}).get("psk_file") or "/etc/swanctl/private/wyrm.psk"))' 2>/dev/null || echo /etc/swanctl/private/wyrm.psk)"
 fi
 
-# Remove the opt-in WireGuard interface before deleting the CLI. This is a
-# no-op when VPN is disabled and never touches non-WireGuard interfaces.
+# Remove the opt-in merged VPN/uplink interfaces before deleting the CLI.
+# This is a no-op when disabled and never touches unrelated interfaces.
 if [ -x /usr/local/bin/wyrm ] && [ -f /etc/wyrm/config.json ]; then
   /usr/local/bin/wyrm vpn down >/dev/null 2>&1 || true
-  /usr/local/bin/wyrm uplink down >/dev/null 2>&1 || true
 fi
 # If uplink down could not restore a managed resolv.conf, restore its raw
 # backup before deleting /var/lib/wyrm so uninstall never leaves DNS pinned

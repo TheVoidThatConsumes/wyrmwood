@@ -22,6 +22,7 @@ mkdir -p /opt/wyrm /etc/wyrm /var/lib/wyrm /var/log/wyrm /etc/systemd/system \
   /etc/swanctl/conf.d /etc/swanctl/private /etc/credstore.encrypted \
   /etc/suricata /var/lib/systemd/timers /run/wyrm
 touch /etc/wyrm/config.json /var/lib/wyrm/state.db /etc/systemd/system/wyrmd.service \
+  /etc/systemd/system/wyrm-vpn.service /etc/systemd/system/wyrm-vpn-watch.service \
   /etc/systemd/system/wyrm-uplink.service /etc/systemd/system/wyrm-uplink-watch.timer \
   /etc/NetworkManager/conf.d/99-wyrm.conf /etc/sysctl.d/99-wyrm-capture.conf \
   /etc/modules-load.d/wyrm-wireguard.conf /etc/logrotate.d/wyrm \
@@ -38,6 +39,8 @@ test ! -e /var/lib/wyrm
 test ! -e /var/log/wyrm
 test ! -e /run/wyrm
 test ! -e /etc/systemd/system/wyrmd.service
+test ! -e /etc/systemd/system/wyrm-vpn.service
+test ! -e /etc/systemd/system/wyrm-vpn-watch.service
 test ! -e /etc/systemd/system/wyrm-uplink.service
 test ! -e /etc/NetworkManager/conf.d/99-wyrm.conf
 test ! -e /etc/swanctl/conf.d/wyrm.conf

@@ -124,7 +124,7 @@ cat > "$STAGE/DEBIAN/postrm" <<'EOF'
 #!/bin/sh
 set -e
 if [ "$1" = "purge" ]; then
-  systemctl disable --now wyrmd.service wyrm-vpn-verify.timer wyrm-uplink.service wyrm-uplink-watch.timer 2>/dev/null || true
+  systemctl disable --now wyrmd.service wyrm-vpn-verify.timer wyrm-vpn.service wyrm-vpn-watch.service 2>/dev/null || true
   rm -rf /opt/wyrm /etc/wyrm /var/lib/wyrm /var/log/wyrm /run/wyrm
   rm -f /usr/local/bin/wyrm
   rm -f /etc/systemd/system/wyrm*.service /etc/systemd/system/wyrm*.timer

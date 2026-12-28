@@ -360,6 +360,11 @@ if ! "$VENV/bin/wyrm" config-migrate --help >/dev/null 2>&1; then
 fi
 
 echo "[4/6] installing systemd units and reloading"
+# Migrate from the standalone wyrm-uplink units (<=0.7.x): stop/remove them
+# and clean any leftover uplink state before installing the merged unit.
+systemctl disable --now wyrm-uplink.service wyrm-uplink-watch.service wyrm-uplink-watch.timer 2>/dev/null || true
+"$VENV/bin/wyrm" --config "$CONFIG" vpn uplink down >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/wyrm-uplink.service /etc/systemd/system/wyrm-uplink-watch.service /etc/systemd/system/wyrm-uplink-watch.timer
 install -m 0644 "$STAGE"/packaging/*.service "$STAGE"/packaging/*.timer /etc/systemd/system/
 # The enforcer socket gate and wyrm-control.service need this group.
 getent group wyrm-control >/dev/null 2>&1 || groupadd -r wyrm-control || true
@@ -452,22 +457,13 @@ else
     wyrm-outbox.service wyrm-health.service wyrm-health.timer >/dev/null 2>&1 || true
   systemctl restart wyrmd.service
 fi
-# strongSwan has no WireGuard handshake state to watch; leaving the
-# WireGuard-only watcher enabled makes it restart-loop. Disable it for this
-# provider (the unit stays installed for WireGuard installs).
-if "$VENV/bin/python" -c 'import json,sys; cfg=json.load(open(sys.argv[1])); sys.exit(0 if cfg.get("vpn", {}).get("provider") == "strongswan" else 1)' "$CONFIG" 2>/dev/null; then
-  systemctl disable --now wyrm-vpn-watch.service >/dev/null 2>&1 || true
-fi
-# Restart the standalone opt-in workers too — but only those that are active
-# OR enabled (try-restart alone skips a crashed/cleanly-exited unit, which is
-# exactly the version-skew failure mode seen on the host).
-# Start opt-in services when the live config enables them, even if the
-# previous deploy left the unit disabled.
-if "$VENV/bin/python" -c 'import json,sys; cfg=json.load(open(sys.argv[1])); sys.exit(0 if cfg.get("vpn", {}).get("enabled") else 1)' "$CONFIG" 2>/dev/null; then
+# Restart the opt-in workers too — but only those that are active OR enabled
+# (try-restart alone skips a crashed/cleanly-exited unit, which is exactly the
+# version-skew failure mode seen on the host). The merged VPN apply/watch pair
+# starts when either the downstream VPN or the outbound uplink is enabled.
+if "$VENV/bin/python" -c 'import json,sys; cfg=json.load(open(sys.argv[1])); sys.exit(0 if (cfg.get("vpn", {}).get("enabled") or cfg.get("uplink", {}).get("enabled")) else 1)' "$CONFIG" 2>/dev/null; then
   systemctl enable --now wyrm-vpn.service || true
-fi
-if "$VENV/bin/python" -c 'import json,sys; cfg=json.load(open(sys.argv[1])); sys.exit(0 if cfg.get("uplink", {}).get("enabled") else 1)' "$CONFIG" 2>/dev/null; then
-  systemctl enable --now wyrm-uplink.service || true
+  systemctl enable --now wyrm-vpn-watch.service || true
 fi
 if "$VENV/bin/python" -c 'import json,sys; cfg=json.load(open(sys.argv[1])); sys.exit(0 if cfg.get("honeypot", {}).get("enabled") else 1)' "$CONFIG" 2>/dev/null; then
   systemctl enable --now wyrm-honeypot.service || true
@@ -479,7 +475,7 @@ if "$VENV/bin/python" -c 'import json,sys; cfg=json.load(open(sys.argv[1])); sys
   systemctl enable --now wyrm-enforcer.service || true
   systemctl enable --now wyrm-control.service || true
 fi
-for unit in wyrm-vpn-watch.service wyrm-vpn.service wyrm-uplink.service wyrm-uplink-watch.service wyrm-honeypot.service wyrm-canary.service wyrm-enforcer.service wyrm-control.service; do
+for unit in wyrm-vpn-watch.service wyrm-vpn.service wyrm-honeypot.service wyrm-canary.service wyrm-enforcer.service wyrm-control.service; do
   if systemctl is-active "$unit" >/dev/null 2>&1 || systemctl is-enabled "$unit" >/dev/null 2>&1; then
     systemctl restart "$unit" || true
   fi
