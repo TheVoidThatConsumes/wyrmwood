@@ -467,7 +467,7 @@ requires-dist = [{ name = "wyrm-common", editable = "packages/wyrm-common" }]
 
 [[package]]
 name = "wyrm-common"
-version = "0.6.1"
+version = "0.6.2"
 source = { editable = "packages/wyrm-common" }
 
 [[package]]
@@ -548,7 +548,7 @@ wheels = [
 
 [[package]]
 name = "wyrmwood"
-version = "0.6.1"
+version = "0.6.2"
 source = { editable = "." }
 dependencies = [
     { name = "wyrm-canary" },

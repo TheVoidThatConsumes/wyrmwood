@@ -2,9 +2,9 @@
 
 # The wyrmwood product train. Components (wyrm-common, wyrm-ids, ...) patch
 # independently; `wyrm update` compares release bundles against this.
-PRODUCT_VERSION = "0.6.1"
+PRODUCT_VERSION = "0.6.2"
 
-_FALLBACK_VERSION = "0.6.1"
+_FALLBACK_VERSION = "0.6.2"
 
 
 def _dist_version() -> str:
