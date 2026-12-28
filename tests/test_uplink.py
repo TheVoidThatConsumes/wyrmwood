@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from wyrm.config import Config
-from wyrm_uplink import uplink
+from wyrm_vpn import store as uplink
 
 PRIVATE = base64.b64encode(b"a" * 32).decode()
 PUBLIC = base64.b64encode(b"b" * 32).decode()
@@ -151,15 +151,17 @@ def test_cli_registers_uplink_commands():
     from wyrm.cli import build_parser
 
     parser = build_parser()
-    assert parser.parse_args(["uplink"]).action == "status"
-    assert parser.parse_args(["uplink", "list"]).action == "list"
-    args = parser.parse_args(["uplink", "import", "wg0.conf"])
+    assert parser.parse_args(["vpn", "uplink"]).action == "status"
+    assert parser.parse_args(["vpn", "uplink", "list"]).action == "list"
+    args = parser.parse_args(["vpn", "uplink", "import", "wg0.conf"])
     assert args.file == "wg0.conf"
-    assert not hasattr(parser.parse_args(["uplink", "import", "wg0.conf"]), "country")
+    assert not hasattr(parser.parse_args(["vpn", "uplink", "import", "wg0.conf"]), "country")
+    with pytest.raises(SystemExit):
+        parser.parse_args(["uplink"])
 
 
 def test_cli_import_and_list(tmp_path, monkeypatch, capsys):
-    from wyrm_uplink.cli import cmd_uplink
+    from wyrm_vpn.cli import cmd_uplink
 
     source = tmp_path / "de-fra.conf"
     source.write_text(SAMPLE)
@@ -281,8 +283,8 @@ def test_read_private_key_refuses_symlink_and_bad_mode(tmp_path, monkeypatch):
 def test_cli_apply_down_verify_dispatch(tmp_path, monkeypatch, capsys):
     from types import SimpleNamespace
 
-    from wyrm_uplink import engine as engine_mod
-    from wyrm_uplink.cli import cmd_uplink
+    from wyrm_vpn import engine as engine_mod
+    from wyrm_vpn.cli import cmd_uplink
 
     config_path = tmp_path / "config.json"
     _config(tmp_path).save(config_path)
@@ -318,9 +320,9 @@ def test_cli_apply_down_verify_dispatch(tmp_path, monkeypatch, capsys):
 def test_cli_up_with_proton_wireguard_config(tmp_path, monkeypatch, capsys):
     from types import SimpleNamespace
 
-    from wyrm_uplink import cli as cli_mod
-    from wyrm_uplink import engine as engine_mod
-    from wyrm_uplink.cli import cmd_uplink
+    from wyrm_vpn import cli as cli_mod
+    from wyrm_vpn import engine as engine_mod
+    from wyrm_vpn.cli import cmd_uplink
 
     source = tmp_path / "proton.conf"
     source.write_text(SAMPLE)
@@ -360,9 +362,9 @@ def test_cli_up_with_proton_wireguard_config(tmp_path, monkeypatch, capsys):
 def test_cli_up_delegates_to_systemd_service_once(tmp_path, monkeypatch, capsys):
     from types import SimpleNamespace
 
-    from wyrm_uplink import cli as cli_mod
-    from wyrm_uplink import engine as engine_mod
-    from wyrm_uplink.cli import cmd_uplink
+    from wyrm_vpn import cli as cli_mod
+    from wyrm_vpn import engine as engine_mod
+    from wyrm_vpn.cli import cmd_uplink
 
     source = tmp_path / "proton.conf"
     source.write_text(SAMPLE)
@@ -404,10 +406,10 @@ def test_cli_up_delegates_to_systemd_service_once(tmp_path, monkeypatch, capsys)
 def test_cli_up_without_file_provisions_warp(tmp_path, monkeypatch, capsys):
     from types import SimpleNamespace
 
-    from wyrm_uplink import cli as cli_mod
-    from wyrm_uplink import engine as engine_mod
-    from wyrm_uplink.cli import cmd_uplink
-    from wyrm_uplink import warp as warp_mod
+    from wyrm_vpn import cli as cli_mod
+    from wyrm_vpn import engine as engine_mod
+    from wyrm_vpn.cli import cmd_uplink
+    from wyrm_vpn import warp as warp_mod
 
     config_path = tmp_path / "config.json"
     _config(tmp_path).save(config_path)
@@ -450,8 +452,8 @@ def test_cli_up_without_file_provisions_warp(tmp_path, monkeypatch, capsys):
 def test_cli_status_permission_error_reports_root_only(tmp_path, monkeypatch, capsys):
     from types import SimpleNamespace
 
-    from wyrm_uplink.cli import cmd_uplink
-    from wyrm_uplink.uplink import UplinkStore
+    from wyrm_vpn.cli import cmd_uplink
+    from wyrm_vpn.store import UplinkStore
 
     config_path = tmp_path / "config.json"
     _config(tmp_path).save(config_path)
@@ -469,8 +471,8 @@ def test_cli_up_reports_wireguard_runtime_error(tmp_path, monkeypatch, capsys):
     from types import SimpleNamespace
 
     from wyrm.wireguard_runtime import WireguardRuntimeError
-    from wyrm_uplink import cli as cli_mod
-    from wyrm_uplink.cli import cmd_uplink
+    from wyrm_vpn import cli as cli_mod
+    from wyrm_vpn.cli import cmd_uplink
 
     config_path = tmp_path / "config.json"
     _config(tmp_path).save(config_path)
@@ -541,10 +543,10 @@ def test_secure_uplink_dir_rejects_symlink_and_writable_parent(tmp_path, monkeyp
 def test_cli_reconcile_and_warp_actions(tmp_path, monkeypatch, capsys):
     from types import SimpleNamespace
 
-    from wyrm_uplink import cli as cli_mod
-    from wyrm_uplink import engine as engine_mod
-    from wyrm_uplink import warp as warp_mod
-    from wyrm_uplink.cli import cmd_uplink
+    from wyrm_vpn import cli as cli_mod
+    from wyrm_vpn import engine as engine_mod
+    from wyrm_vpn import warp as warp_mod
+    from wyrm_vpn.cli import cmd_uplink
 
     config_path = tmp_path / "config.json"
     _config(tmp_path).save(config_path)

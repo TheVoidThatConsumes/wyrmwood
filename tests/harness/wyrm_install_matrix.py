@@ -26,7 +26,7 @@ IMPORT_ALL = textwrap.dedent("""
     import importlib, pkgutil, sys, warnings
     warnings.simplefilter("always")
     bad = []
-    for top in ("wyrmtap", "wyrm", "wyrm_ids", "wyrm_vpn", "wyrm_pot", "wyrm_canary", "wyrm_uplink"):
+    for top in ("wyrmtap", "wyrm", "wyrm_ids", "wyrm_vpn", "wyrm_pot", "wyrm_canary"):
         try:
             pkg = importlib.import_module(top)
         except Exception as e:

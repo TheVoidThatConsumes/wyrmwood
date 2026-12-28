@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from hypothesis import HealthCheck, given, settings, strategies as st
 
-from wyrm_uplink.openvpn import parse_ovpn
-from wyrm_uplink.uplink import UplinkError, parse_config
+from wyrm_vpn.openvpn import parse_ovpn
+from wyrm_vpn.store import UplinkError, parse_config
 
 
 @settings(max_examples=80, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])

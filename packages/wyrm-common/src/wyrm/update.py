@@ -257,7 +257,6 @@ def installed_mismatches() -> list[str]:
         "wyrm-vpn",
         "wyrm-pot",
         "wyrm-canary",
-        "wyrm-uplink",
         "wyrmwood",
         "wyrmtap",
     ):

@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 
 from wyrm.config import Config
-from wyrm_uplink.openvpn import OpenVpnStore, parse_ovpn, render_ovpn
-from wyrm_uplink.uplink import UplinkError
+from wyrm_vpn.openvpn import OpenVpnStore, parse_ovpn, render_ovpn
+from wyrm_vpn.store import UplinkError
 
 OVPN = """client
 dev tun
@@ -150,7 +150,7 @@ def test_parser_rejects_duplicate_material_and_tls_crypt_v2_supported(tmp_path):
 
 
 def test_verify_config_detects_tamper_and_traversal_and_auth_symlink(tmp_path):
-    from wyrm_uplink.openvpn import OpenVpnStore
+    from wyrm_vpn.openvpn import OpenVpnStore
 
     cfg = Config(state_dir=str(tmp_path / "state"), spool_dir=str(tmp_path / "s"), alert_file=str(tmp_path / "a"))
     store = OpenVpnStore(cfg)

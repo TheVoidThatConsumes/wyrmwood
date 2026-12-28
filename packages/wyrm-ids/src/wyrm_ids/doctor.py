@@ -1706,7 +1706,7 @@ def _check_uplink(config: Config) -> list[Check]:
     if not config.uplink.enabled:
         return [Check("uplink", "PASS", "disabled")]
     try:
-        from wyrm_uplink.health import collect_uplink_health
+        from wyrm_vpn.vpn import collect_uplink_health
 
         state = collect_uplink_health(config)
     except ImportError:

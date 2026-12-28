@@ -30,7 +30,7 @@ from wyrm.wireguard_runtime import (
 )
 
 from .openvpn import OpenVpnStore
-from .uplink import (
+from .store import (
     UplinkError,
     UplinkStore,
     ensure_private_dir,

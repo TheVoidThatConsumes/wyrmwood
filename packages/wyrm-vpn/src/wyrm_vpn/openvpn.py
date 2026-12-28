@@ -18,7 +18,7 @@ from pathlib import Path
 
 from wyrm.util import write_private_atomic
 
-from .uplink import (
+from .store import (
     UplinkError,
     ensure_private_dir,
     uplink_base,

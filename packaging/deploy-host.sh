@@ -326,7 +326,6 @@ if [ "$OFFLINE" = 1 ]; then
     "$STAGE/packages/wyrm-vpn" \
     "$STAGE/packages/wyrm-pot" \
     "$STAGE/packages/wyrm-canary" \
-    "$STAGE/packages/wyrm-uplink" \
     "$STAGE" || rollback
 else
   # Online: pin third-party dependencies by artifact hash before installing
@@ -342,13 +341,11 @@ else
     "$STAGE/packages/wyrm-vpn" \
     "$STAGE/packages/wyrm-pot" \
     "$STAGE/packages/wyrm-canary" \
-    "$STAGE/packages/wyrm-uplink" \
     "$STAGE" || rollback
 fi
 rm -rf "$BACKUP"
 for project in "" packages/wyrm-common packages/wyrm-ids \
-               packages/wyrm-vpn packages/wyrm-pot packages/wyrm-canary \
-               packages/wyrm-uplink; do
+               packages/wyrm-vpn packages/wyrm-pot packages/wyrm-canary; do
   expected="$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["project"]["version"])' "$STAGE/$project/pyproject.toml")"
   name="$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["project"]["name"])' "$STAGE/$project/pyproject.toml")"
   installed="$("$VENV/bin/pip" show "$name" 2>/dev/null | sed -n 's/^Version: //p')"

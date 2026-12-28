@@ -297,7 +297,6 @@ if [ -n "$WHEELHOUSE" ]; then
     "$SCRIPT_DIR/packages/wyrm-vpn" \
     "$SCRIPT_DIR/packages/wyrm-pot" \
     "$SCRIPT_DIR/packages/wyrm-canary" \
-    "$SCRIPT_DIR/packages/wyrm-uplink" \
     "$SCRIPT_DIR"
 else
   # Online: install third-party dependencies from the hash-pinned lock first,
@@ -311,7 +310,6 @@ else
     "$SCRIPT_DIR/packages/wyrm-vpn" \
     "$SCRIPT_DIR/packages/wyrm-pot" \
     "$SCRIPT_DIR/packages/wyrm-canary" \
-    "$SCRIPT_DIR/packages/wyrm-uplink" \
     "$SCRIPT_DIR"
 fi
 

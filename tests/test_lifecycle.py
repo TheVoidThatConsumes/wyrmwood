@@ -388,7 +388,6 @@ def test_workspace_dependencies_are_bounded():
         ("wyrm-vpn", "0.8"),
         ("wyrm-pot", "0.8"),
         ("wyrm-canary", "0.8"),
-        ("wyrm-uplink", "0.3"),
     ):
         project = (ROOT / "packages" / name / "pyproject.toml").read_text(
             encoding="utf-8"

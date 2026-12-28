@@ -17,19 +17,15 @@ CASES = [
     # package directory, forbidden top-level imports
     (
         ROOT / "packages" / "wyrm-common" / "src" / "wyrm",
-        {"wyrm_ids", "wyrm_vpn", "wyrm_pot", "wyrmtap", "wyrm_canary", "wyrm_uplink"},
+        {"wyrm_ids", "wyrm_vpn", "wyrm_pot", "wyrmtap", "wyrm_canary"},
     ),
     (
         ROOT / "packages" / "wyrm-vpn" / "src" / "wyrm_vpn",
-        {"wyrm_ids", "wyrm_pot", "wyrmtap", "wyrm_uplink"},
+        {"wyrm_ids", "wyrm_pot", "wyrmtap"},
     ),
     (
         ROOT / "packages" / "wyrm-pot" / "src" / "wyrm_pot",
-        {"wyrm_ids", "wyrm_vpn", "wyrmtap", "wyrm_canary", "wyrm_uplink"},
-    ),
-    (
-        ROOT / "packages" / "wyrm-uplink" / "src" / "wyrm_uplink",
-        {"wyrm_ids", "wyrm_vpn", "wyrm_pot", "wyrmtap", "wyrm_canary"},
+        {"wyrm_ids", "wyrm_vpn", "wyrmtap", "wyrm_canary"},
     ),
     (
         ROOT / "packages" / "wyrm-canary" / "src" / "wyrm_canary",

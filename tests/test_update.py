@@ -103,7 +103,6 @@ def test_installed_mismatches_does_not_flag_component_patch_skew(monkeypatch):
         "wyrm-vpn": "0.4.2",
         "wyrm-pot": "0.4.1",
         "wyrm-canary": "0.4.1",
-        "wyrm-uplink": "0.1.1",
         "wyrmwood": "0.4.0",
         "wyrmtap": "0.1.1",
     }

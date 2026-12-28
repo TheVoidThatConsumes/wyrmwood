@@ -687,7 +687,7 @@ def test_vpn_suricata_state_checks_provider_unit(monkeypatch):
 
 
 def test_uplink_health_enabled_down_is_degraded(monkeypatch, tmp_path):
-    from wyrm_uplink.health import collect_uplink_health
+    from wyrm_vpn.vpn import collect_uplink_health
 
     health_module = health
     cfg = _fresh_health(monkeypatch, tmp_path)
@@ -705,14 +705,14 @@ def test_uplink_health_enabled_down_is_degraded(monkeypatch, tmp_path):
 def test_uplink_status_snapshot_drives_health(monkeypatch, tmp_path):
     import json as _json
     import subprocess as _subprocess
-    from wyrm_uplink.health import collect_uplink_health, status_path
+    from wyrm_vpn.vpn import collect_uplink_health, status_path
 
     cfg = _fresh_health(monkeypatch, tmp_path)
     cfg.uplink.enabled = True
     status_path(cfg).write_text(_json.dumps({"kind": "wireguard", "name": "warp", "interface": "wyrmup0", "state": "applied", "handshake_age_s": 5}))
     # Fake an existing/up interface by patching /sys check via health module.
-    import wyrm_uplink.health as uh
-    monkeypatch.setattr(uh, "_interface_state", lambda name: (True, True))
+    import wyrm_vpn.vpn as uh
+    monkeypatch.setattr(uh, "interface_state", lambda name: (True, True))
     state = collect_uplink_health(cfg)
     assert state["state"] == "up"
     assert state["handshake_age_s"] == 5

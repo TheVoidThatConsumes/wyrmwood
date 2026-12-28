@@ -77,7 +77,7 @@ except ImportError:  # pragma: no cover - exercised by the package matrix
 
 
 try:  # wyrm-uplink is an optional add-on
-    from wyrm_uplink.health import collect_uplink_health
+    from wyrm_vpn.vpn import collect_uplink_health
 except ImportError:  # pragma: no cover - exercised by the package matrix
 
     def collect_uplink_health(config: Config) -> dict:

@@ -18,7 +18,7 @@ from pathlib import Path
 
 from wyrm.util import write_private_atomic
 
-from .uplink import UplinkError, UplinkStore, ensure_private_dir
+from .store import UplinkError, UplinkStore, ensure_private_dir
 
 API_BASE = "https://api.cloudflareclient.com/v0a5641"
 WARP_ENDPOINT = "engage.cloudflareclient.com:2408"

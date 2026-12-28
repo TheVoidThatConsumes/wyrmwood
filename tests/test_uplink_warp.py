@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 from wyrm.config import Config
-from wyrm_uplink import warp
-from wyrm_uplink.uplink import UplinkError, UplinkStore
+from wyrm_vpn import warp
+from wyrm_vpn.store import UplinkError, UplinkStore
 
 PRIVATE = base64.b64encode(b"a" * 32).decode()
 PUBLIC = base64.b64encode(b"b" * 32).decode()

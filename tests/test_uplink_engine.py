@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 
 from wyrm.config import Config
-from wyrm_uplink import engine as eng
-from wyrm_uplink.engine import UplinkEngine
-from wyrm_uplink.uplink import UplinkError, UplinkStore
+from wyrm_vpn import engine as eng
+from wyrm_vpn.engine import UplinkEngine
+from wyrm_vpn.store import UplinkError, UplinkStore
 
 PRIVATE = base64.b64encode(b"a" * 32).decode()
 PUBLIC = base64.b64encode(b"b" * 32).decode()
@@ -210,7 +210,7 @@ def test_run_error_does_not_echo_stdin_secret(tmp_path, monkeypatch):
 
 
 def test_openvpn_apply_and_verify(tmp_path, monkeypatch):
-    from wyrm_uplink.openvpn import OpenVpnStore
+    from wyrm_vpn.openvpn import OpenVpnStore
 
     cfg = _config(tmp_path)
     auth = tmp_path / "auth.txt"
@@ -328,7 +328,7 @@ def test_apply_failure_cleanup_keeps_live_state_when_interface_stuck(tmp_path, m
 
 
 def test_openvpn_verify_degrades_without_fresh_status(tmp_path, monkeypatch):
-    from wyrm_uplink.openvpn import OpenVpnStore
+    from wyrm_vpn.openvpn import OpenVpnStore
 
     cfg = _config(tmp_path)
     auth = tmp_path / "auth.txt"
@@ -393,7 +393,7 @@ def test_public_status_snapshot_contains_no_secrets(tmp_path, monkeypatch):
 
 def test_openvpn_cleanup_finds_daemon_without_pidfile(tmp_path, monkeypatch):
     cfg = _config(tmp_path)
-    from wyrm_uplink import uplink as uplink_mod
+    from wyrm_vpn import store as uplink_mod
 
     base = uplink_mod.uplink_base(cfg)
     base.mkdir(parents=True, exist_ok=True)
@@ -423,7 +423,7 @@ def test_openvpn_cleanup_finds_daemon_without_pidfile(tmp_path, monkeypatch):
 
 
 def test_openvpn_kill_switch_allows_all_remotes_and_proto_port(tmp_path, monkeypatch):
-    from wyrm_uplink.openvpn import OpenVpnStore
+    from wyrm_vpn.openvpn import OpenVpnStore
 
     cfg = _config(tmp_path)
     cfg.uplink.kill_switch = True
@@ -590,7 +590,7 @@ def test_dns_policy_tunnel_requires_dns_servers_and_nft(tmp_path, monkeypatch):
 
 
 def test_openvpn_dns_policy_uses_profile_dns_metadata(tmp_path, monkeypatch):
-    from wyrm_uplink.openvpn import OpenVpnStore
+    from wyrm_vpn.openvpn import OpenVpnStore
 
     cfg = _config(tmp_path)
     cfg.uplink.dns_policy = "tunnel"

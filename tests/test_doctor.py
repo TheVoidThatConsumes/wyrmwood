@@ -782,10 +782,10 @@ def test_doctor_uplink_check_disabled_and_enabled(monkeypatch, tmp_path):
     cfg = Config(state_dir=str(tmp_path / "state"))
     assert doctor._check_uplink(cfg)[0].status == "PASS"
     cfg.uplink.enabled = True
-    monkeypatch.setattr("wyrm_uplink.health.collect_uplink_health", lambda config: {"enabled": True, "state": "up", "name": "warp", "kind": "wireguard", "interface": "wyrmup0"})
+    monkeypatch.setattr("wyrm_vpn.vpn.collect_uplink_health", lambda config: {"enabled": True, "state": "up", "name": "warp", "kind": "wireguard", "interface": "wyrmup0"})
     monkeypatch.setattr(doctor, "_unit_enabled", lambda unit: "enabled")
     checks = doctor._check_uplink(cfg)
     assert checks[0].status == "PASS"
     assert checks[1].name == "uplink service"
-    monkeypatch.setattr("wyrm_uplink.health.collect_uplink_health", lambda config: {"enabled": True, "state": "down"})
+    monkeypatch.setattr("wyrm_vpn.vpn.collect_uplink_health", lambda config: {"enabled": True, "state": "down"})
     assert doctor._check_uplink(cfg)[0].status == "FAIL"
