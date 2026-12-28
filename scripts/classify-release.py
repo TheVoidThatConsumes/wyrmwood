@@ -3,7 +3,7 @@
 
 Two tag shapes are accepted:
 
-  v<version>            product release   -> publish all seven distributions
+  v<version>            product release   -> publish all six distributions
   <project>-v<version>  component release -> publish that one project only
                           (e.g. wyrm-common-v0.6.1)
 

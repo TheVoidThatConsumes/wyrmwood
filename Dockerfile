@@ -24,7 +24,6 @@ RUN pip install --no-cache-dir --require-hashes -r requirements-hashes.txt \
         ./packages/wyrm-vpn \
         ./packages/wyrm-pot \
         ./packages/wyrm-canary \
-        ./packages/wyrm-uplink \
         .
 
 # Non-root service user for detector/outbox. The capture service overrides
