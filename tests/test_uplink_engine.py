@@ -391,6 +391,37 @@ def test_public_status_snapshot_contains_no_secrets(tmp_path, monkeypatch):
     assert stat.S_IMODE(snapshot.stat().st_mode) == 0o644
 
 
+def test_openvpn_cleanup_finds_daemon_without_pidfile(tmp_path, monkeypatch):
+    cfg = _config(tmp_path)
+    from wyrm_uplink import uplink as uplink_mod
+
+    base = uplink_mod.uplink_base(cfg)
+    base.mkdir(parents=True, exist_ok=True)
+    config_path = str(tmp_path / "client.ovpn")
+    live = {
+        "version": 1,
+        "kind": "openvpn",
+        "name": "proton",
+        "interface": "wyrmup0",
+        "route_table": 51820,
+        "rule_priority": 1000,
+        "families": ["4"],
+        "remote_ips": [],
+        "pidfile": str(tmp_path / "missing.pid"),
+        "statusfile": str(tmp_path / "missing.status"),
+        "config": config_path,
+    }
+    (base / "live.json").write_text(json.dumps(live))
+    stopped = []
+    monkeypatch.setattr(eng, "_euid", lambda: 0)
+    monkeypatch.setattr(eng, "_run", lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, "", ""))
+    monkeypatch.setattr(eng, "interface_state", lambda name: (False, False))
+    monkeypatch.setattr(eng, "_openvpn_pids", lambda config: [4242])
+    monkeypatch.setattr(eng, "_stop_openvpn_pid", lambda pid, config: stopped.append((pid, config)))
+    assert UplinkEngine(cfg).down()["status"] == "down"
+    assert stopped == [(4242, config_path)]
+
+
 def test_openvpn_kill_switch_allows_all_remotes_and_proto_port(tmp_path, monkeypatch):
     from wyrm_uplink.openvpn import OpenVpnStore
 

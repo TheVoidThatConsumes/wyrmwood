@@ -339,6 +339,50 @@ def test_cli_up_with_proton_wireguard_config(tmp_path, monkeypatch, capsys):
     assert "applied" in capsys.readouterr().out
 
 
+def test_cli_up_delegates_to_systemd_service_once(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from wyrm_uplink import cli as cli_mod
+    from wyrm_uplink import engine as engine_mod
+    from wyrm_uplink.cli import cmd_uplink
+
+    source = tmp_path / "proton.conf"
+    source.write_text(SAMPLE)
+    config_path = tmp_path / "config.json"
+    _config(tmp_path).save(config_path)
+    monkeypatch.setattr(uplink.socket, "getaddrinfo", lambda *a, **k: [])
+    import wyrm.wireguard_runtime as wrt
+
+    monkeypatch.setattr(
+        wrt,
+        "ensure_wireguard",
+        lambda **k: {
+            "available": True, "backend": "kernel", "wg": "/usr/bin/wg",
+            "wireguard_go": None, "installed": [], "module_loaded": True,
+        },
+    )
+    monkeypatch.setattr(cli_mod, "_enable_uplink_service", lambda: True)
+    monkeypatch.setattr(cli_mod, "_euid", lambda: 0)
+    monkeypatch.setattr(
+        engine_mod.UplinkEngine,
+        "apply",
+        lambda self: (_ for _ in ()).throw(AssertionError("must not double-apply")),
+    )
+    monkeypatch.setattr(
+        engine_mod.UplinkEngine,
+        "applied_result",
+        lambda self: {"status": "applied", "kind": "wireguard", "name": "proton", "interface": "wyrmup0"},
+    )
+    rc = cmd_uplink(
+        SimpleNamespace(
+            config=str(config_path), action="up", file=str(source),
+            import_file=None, name=None, auth_file=None, json=True,
+        )
+    )
+    assert rc == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "applied"
+
+
 def test_cli_up_without_file_provisions_warp(tmp_path, monkeypatch, capsys):
     from types import SimpleNamespace
 

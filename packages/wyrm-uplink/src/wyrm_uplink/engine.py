@@ -150,6 +150,55 @@ def _pid_is_openvpn(pid: int, config: str | None) -> bool:
     return True
 
 
+def _openvpn_pids(config: str | None) -> list[int]:
+    """Find live OpenVPN processes bound to one managed config path."""
+    if not config:
+        return []
+    pids: list[int] = []
+    try:
+        entries = Path("/proc").iterdir()
+    except OSError:
+        return []
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        if pid <= 1 or pid == os.getpid():
+            continue
+        if _pid_is_openvpn(pid, config):
+            pids.append(pid)
+    return sorted(pids)
+
+
+def _stop_openvpn_pid(pid: int, config: str | None) -> None:
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError:
+        return
+    alive = True
+    for _ in range(50):
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            alive = False
+            break
+        time.sleep(0.1)
+    if alive and _pid_is_openvpn(pid, config):
+        # Do not delete a TUN device underneath a still-live OpenVPN: that
+        # makes it spin on a bad fd and flood the log. Escalate, then delete
+        # only after it exits.
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+        for _ in range(20):
+            try:
+                os.kill(pid, 0)
+            except OSError:
+                break
+            time.sleep(0.1)
+
+
 def _is_tun_interface(interface: str) -> bool:
     ip = shutil.which("ip")
     if not ip:
@@ -412,35 +461,22 @@ class UplinkEngine:
                 _run([ip, flag, "route", "flush", "table", str(table)], ignore_error=True)
         if live.get("kind") in {"wireguard", "openvpn"}:
             self._nft_delete()
-        if live.get("kind") == "openvpn" and live.get("pidfile"):
-            try:
-                pid = int(Path(live["pidfile"]).read_text().strip())
-                if _pid_is_openvpn(pid, live.get("config")):
-                    os.kill(pid, signal.SIGTERM)
-                    alive = True
-                    for _ in range(50):
-                        try:
-                            os.kill(pid, 0)
-                        except OSError:
-                            alive = False
-                            break
-                        time.sleep(0.1)
-                    if alive and _pid_is_openvpn(pid, live.get("config")):
-                        # Do not delete a TUN device underneath a still-live
-                        # OpenVPN: that makes it spin on a bad fd and flood
-                        # the log. Escalate, then delete only after it exits.
-                        try:
-                            os.kill(pid, signal.SIGKILL)
-                        except OSError:
-                            pass
-                        for _ in range(20):
-                            try:
-                                os.kill(pid, 0)
-                            except OSError:
-                                break
-                            time.sleep(0.1)
-            except (OSError, ValueError):
-                pass
+        if live.get("kind") == "openvpn":
+            pids: set[int] = set()
+            pidfile = live.get("pidfile")
+            config = live.get("config")
+            if pidfile:
+                try:
+                    pid = int(Path(pidfile).read_text().strip())
+                    if pid > 1 and _pid_is_openvpn(pid, config):
+                        pids.add(pid)
+                except (OSError, ValueError):
+                    pass
+            # A daemon that has not written (or has overwritten) its pidfile
+            # must still be stopped before its TUN is removed.
+            pids.update(_openvpn_pids(config))
+            for pid in sorted(pids):
+                _stop_openvpn_pid(pid, config)
         iface = live.get("interface")
         if iface and ip:
             present, _ = interface_state(iface)
@@ -833,6 +869,35 @@ class UplinkEngine:
         else:
             self._write_public_status(verified)
         return {"status": "reconciled", "apply": result, "live": verified}
+
+    def applied_result(self) -> dict:
+        """Public apply result reconstructed from the service's live state."""
+        live = self._load_live()
+        if live is None:
+            raise UplinkError("uplink service did not write live state")
+        cfg = self.config.uplink
+        result = {
+            "status": "applied",
+            "kind": live.get("kind"),
+            "name": live.get("name"),
+            "interface": live.get("interface"),
+            "route_table": live.get("route_table"),
+            "rule_priority": live.get("rule_priority"),
+            "kill_switch": bool(cfg.kill_switch),
+            "dns_policy": "unchanged",
+            "created_interface": bool(live.get("created_interface", True)),
+        }
+        if live.get("kind") == "wireguard":
+            result.update(
+                {
+                    "fwmark": live.get("fwmark"),
+                    "routes": live.get("allowed_ips") or [],
+                    "rules": live.get("families") or [],
+                }
+            )
+        elif live.get("kind") == "openvpn":
+            result["remote_ips"] = live.get("remote_ips") or []
+        return result
 
     def status(self) -> dict:
         store_status = self.store.status()

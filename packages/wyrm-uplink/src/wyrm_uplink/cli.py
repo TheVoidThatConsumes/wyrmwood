@@ -123,23 +123,46 @@ def _import_file(config, store: UplinkStore, ovpn: OpenVpnStore, path: Path, *, 
     return "wireguard", endpoint.public()
 
 
-def _enable_uplink_service() -> None:
+def _enable_uplink_service() -> bool:
+    """Enable and restart the systemd uplink owner for one apply pass."""
     import shutil
     import subprocess
 
     unit = Path("/etc/systemd/system/wyrm-uplink.service")
     if not shutil.which("systemctl") or not unit.exists():
-        return
-    try:
-        subprocess.run(
-            ["systemctl", "enable", "--now", "wyrm-uplink.service", "wyrm-uplink-watch.timer"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        pass
+        return False
+
+    def run(cmd: list[str], timeout: int) -> int:
+        try:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise UplinkError(f"{' '.join(cmd)} failed: {type(exc).__name__}") from exc
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout or "").strip().splitlines()
+            tail = detail[-1][:200] if detail else f"exit {proc.returncode}"
+            raise UplinkError(f"{' '.join(cmd)} failed: {tail}")
+        return proc.returncode
+
+    run(
+        [
+            "systemctl",
+            "enable",
+            "wyrm-uplink.service",
+            "wyrm-uplink-watch.timer",
+        ],
+        timeout=30,
+    )
+    # Restart (not `enable --now`) guarantees a single apply pass, including
+    # when switching profiles while the service is already active.
+    run(["systemctl", "restart", "wyrm-uplink.service"], timeout=150)
+    run(["systemctl", "start", "wyrm-uplink-watch.timer"], timeout=30)
+    return True
 
 
 def cmd_uplink(args) -> int:
@@ -229,8 +252,10 @@ def cmd_uplink(args) -> int:
             config.uplink.enabled = True
             config.save(args.config)
             engine = UplinkEngine(config)
-            result = engine.apply()
-            _enable_uplink_service()
+            if _enable_uplink_service():
+                result = engine.applied_result()
+            else:
+                result = engine.apply()
             if as_json:
                 print(json.dumps(result, indent=2, sort_keys=True))
             else:

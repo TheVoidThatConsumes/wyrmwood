@@ -14,18 +14,13 @@ PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
 ProtectControlGroups=yes
-RestrictRealtime=yes
-LockPersonality=yes
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
-SystemCallFilter=@system-service
+# OpenVPN 2.6/2.7 capng privilege-drop needs prctl/capset and reads
+# /proc across CLI/service boundaries; do not add seccomp/proc-hiding
+# restrictions here without testing the OpenVPN path.
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_SETUID CAP_SETGID CAP_SETPCAP
 MemoryHigh=512M
 MemoryMax=768M
 TasksMax=128
-RestrictNamespaces=yes
-ProtectClock=yes
-ProtectKernelLogs=yes
-ProtectProc=invisible
 RuntimeDirectory=wyrm
 RuntimeDirectoryMode=0700
 ReadWritePaths=/var/lib/wyrm /run/wyrm
