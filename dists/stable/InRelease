@@ -4,40 +4,40 @@ Hash: SHA512
 Architectures: all
 Codename: stable
 Components: main
-Date: Tue, 22 Dec 2026 14:43:19 +0000
+Date: Mon, 28 Dec 2026 11:25:20 +0000
 Description: Wyrmwood 802.11 intrusion detection sensor
 Label: Wyrmwood
 Origin: Wyrmwood
 Suite: stable
 MD5Sum:
- 568a99bf183a984aa35f116b246ddfab              194 Release
- 695d576e5e04ffb09b744252252777dd             1794 main/binary-all/Packages
- 4baba866eda0643bf9513c8a5a28f47e              805 main/binary-all/Packages.gz
+ 2eb18d9fe5ebdfeaf6a58773103b5db0              194 Release
+ 7444792fec22f57d214e621650d6e653             2691 main/binary-all/Packages
+ 433f721ab2a631a88dc5995c08a8ae33              990 main/binary-all/Packages.gz
 SHA1:
- 7afa3880874f7b68a43c468e99f60dfa616afbaa              194 Release
- 3a71c47be8d8b9d48520d39dc99488bdedb3be67             1794 main/binary-all/Packages
- 472ea181d5d59a6eaf4b9242ed6040cbf503b05d              805 main/binary-all/Packages.gz
+ 2d0925965512b715e8a58a6f2d3367ccc9c96610              194 Release
+ 7920987876c85ac3dd5140474d5e50cf57d5aca2             2691 main/binary-all/Packages
+ 936fb9f8ff6ce52eb1b8c6663ac5cc9504293edd              990 main/binary-all/Packages.gz
 SHA256:
- cf4a3a4a46d663feabe3e0d3918f1e52422e851a1663528feac58c007c172263              194 Release
- 067387849b4179fcb24a3dffbd09bc60b930b936108c2072bde2792906221116             1794 main/binary-all/Packages
- 7e6c594964a06108b916db41d5a0429cd5d02e6960a233c1209d4b87293528a8              805 main/binary-all/Packages.gz
+ fe3a0b450e91d65c1afbf141d785580bf5d4f893ecc61d61909dabb00165632d              194 Release
+ 8c63a25a6c524243b8e508260d04948c08ee3428244fd98dc8bff093f28e0325             2691 main/binary-all/Packages
+ 9b92d7d491a465b17c9e953b0ceb2e14432fdefc73708f24abf7d7ec298ab958              990 main/binary-all/Packages.gz
 SHA512:
- 7d1912238c98686a93671d2a202c29e2ce4b102d9e3093320ae36b814c1c50f1d73ef41e047eafa8a2d07992c892d9c870079bb091e6b713f65750579c15fccc              194 Release
- 21b2bd1182e470405bff1ac9c26a00b6411488aa208672905ca166cf795cebb479d2a3e4fd9b5d8d811c44ec85e4b28b3ad50914383daef8e2f294be4d6bda98             1794 main/binary-all/Packages
- 40e9105549ac64040a27d837f599023b72c634589de56b124f5a31f13616834451195ef55a3407d1041a45ee9997f4f96f2e390363a9e6081cace36b87239a5f              805 main/binary-all/Packages.gz
+ ee5f175514b1127e31e74c77c3f7fc3a9586467f23d1f4281fe1078fbfad50c792631ba3fc5bea07057e4c9504fe9d72b743beb10845595827cf3d71f5216f1d              194 Release
+ 86afdfcd6a273652539e002e0c27e5422b270c75562239909a37168356d7a6cf88664a00524d95c8a02538c4b67a429b7538b74c78405e9cafc2b4fad7b59813             2691 main/binary-all/Packages
+ 819f2b68401ce69fea6d7fe67b33ea31ae47be95368df3d836118a631bd793da2a9d493aeac4c0d9dae8a944ef5c3bef46e3fd01d8ad6ac8af932bbba5d8d055              990 main/binary-all/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iQIzBAEBCgAdFiEEixeOAm7Zr4QrH+6IymA7nr97Y68FAmsqjIkACgkQymA7nr97
-Y68jKQ/8C3RUZ1/kVslJBskMEZN4ABLH3WyMpkyQ8jEDPJr5GGT3Dr6rKzMfxGSE
-KLsjjCGde4Svc0ZK+zv4S6xfwvOISHbGKmBapIgYNQPWXkP6wOM2EeVZbPXokACn
-v2fne6B/We/LbWiGhm4QHBy/+r3i3hlh+MOANrX9bE7VxR+wpp/HgaU40h7BFNOC
-5AtmSI77WlzyFmZ8xhyP4lxBpRwyhSTVK7v7LGhb/1VeDAh0otPikI1tnhYfy2SB
-Eg+uBKDeh8b2WcFwTA9W4KF5SCRKOiUC08Fg3RpSgGO783U6Uok/T62FI+j3e1W0
-87gbJ+Y5Hd5HIVHQg3MBi8YVKrtOMWrbyuBZ8EjQcTSMFwIuTRF0WDgXlb7nd48r
-evSCzHKmnI7MtGSuae1rJln4qqWk6gA0quXlhOcAsadrhFdOXlfrWWMTVcgQDOAG
-TwNY5PY2i9kOC0LTi+YLiZi3kZfyU65YF0snRuNiPywBIyKJ/y8KfkO80d35nORY
-Srwhwa0Cw4QPy9EQcjUkLOm28BS6p4+xIFrzdN/8bCpjnaD2GV3PdOPUuS6wOY7j
-Ijysg8K0HU1LzxPZ0/eISYHtOCsunIKzzrCqEFkIiUIX339G3pNsk2dd99K28fVv
-PB3T5hsL6WFEU+Tgl3pP57cTdJT6QQu2HLFdOWv1v+5cn9fn1DY=
-=HNZ3
+iQIyBAEBCgAdFiEEixeOAm7Zr4QrH+6IymA7nr97Y68FAmsyRyIACgkQymA7nr97
+Y6+xDQ/4/sXrG8ptqXGsOBu1uasAN468FoWH4Cgw9GtKR9PWt4VVgDtT7mLm55yq
+uOBX10wOxgicFwg9adcZNlUlCRuPB6zThNAT88a+8nnsoYKcHzJa0gaBnkcHkIkI
+gnqacbKRUUeNwQGq4eLcBFmPKIGLSRW6pC21/qlXpo+zRsm10UU9imTftF8J1/bL
+64jj/VFJRxqtQtmhV7hal8/2NA856qMWaopCEhFdIiPaNLQX+DOw6FmLS6r/JEKh
+80jRGhQD+NNVdHoznRS8NhgkZhXLy2TyoSVGoKSB14pTtm+I5UNU9n9Q2P8vmfM9
+qhnOrjUfc/ZI4gw1JEhmcv29JbOWMokKzvCxWQgp/Bnm/Jb+iE1SbrVDzKv+WcjQ
+YXRYaT3uXORuRBl69YBhAwY2WRJKzeHvYqSlH8BfTTtSnG39Y/1oLi9AL9Ujtu2E
+43vyolate8AjjYKmR0tX6EP7yZXpTbgTbdhllQpq8i3N+4kTr4GTWZe+2/THghde
+P6OHBtIQy2sYSUuf8AhPLzOE3wCb7tJnZbUvL3cWSuvJSNroim1tMwPPSUETdnBi
+E85Ez6fcykROgj0+hbD49yezbFG8Oe5l6/CUmUKelMcr/6thaKLXalBorem8ZCgt
+u0VU/tS9MrCq2vkb+3v3RtBp88Z/uPuF759Bfyf7i5+yu9T3Mg==
+=WNNC
 -----END PGP SIGNATURE-----

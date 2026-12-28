@@ -38,3 +38,23 @@ Description: 802.11 wireless intrusion detection sensor
  device timelines, opt-in WireGuard VPN and passive honeypot, and Oculi
  SIEM delivery.
 
+Package: wyrmwood
+Architecture: all
+Version: 0.7.0
+Priority: optional
+Section: net
+Maintainer: Wyrmwood contributors
+Depends: python3, python3-venv, python3-pip, tcpdump, iw, wireless-regdb, libpcap0.8, wireguard-tools, ieee-data
+Recommends: tshark
+Filename: pool/main/w/wyrmwood/wyrmwood_0.7.0_all.deb
+Size: 282892
+MD5sum: a29bd651521d51fb980da8943af96f64
+SHA1: 28059ecf3493f2023fe6a234d74375fcba5c2650
+SHA256: 49628069c11d3d4c3be7aa682b9a45641a278245d6828f34fee987c700092faa
+SHA512: 6fbb70b92c9c1b4a8aa430950513d0b6d8279d5966a14bade2a581fab6caaad6bc92c499bd572682945edc196a57a7040e3b52c5a9e1048c9f490ce032f35902
+Description: 802.11 wireless intrusion detection sensor
+ A small, installable 802.11 intrusion detection sensor for Linux:
+ monitor-mode capture, management-frame flood/evil-twin/PMF detection,
+ device timelines, opt-in WireGuard VPN and passive honeypot, and Oculi
+ SIEM delivery.
+
