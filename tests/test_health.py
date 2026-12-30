@@ -29,6 +29,14 @@ def _daemon_status(tmp_path, components: dict) -> None:
     )
 
 
+def _mock_healthy_disk(monkeypatch):
+    """Pin the disk check to a healthy value so host disk headroom cannot
+    flip a health assertion to 'degraded' (DISK_WARN_PCT is 15%)."""
+    usage = type("_Usage", (), {"free": 500_000_000_000,
+                                "total": 1_000_000_000_000})()
+    monkeypatch.setattr(health.shutil, "disk_usage", lambda path: usage)
+
+
 def test_build_health_event_shape(monkeypatch, tmp_path):
     cfg = Config(state_dir=str(tmp_path / "state"), spool_dir=str(tmp_path / "spool"))
     (tmp_path / "spool").mkdir()
@@ -176,6 +184,7 @@ def test_collect_health_prefers_fresh_daemon_status(monkeypatch, tmp_path):
             "spool_bytes": 0,
         },
     )
+    _mock_healthy_disk(monkeypatch)
     result = health.collect_health(cfg)
     assert result["status"] == "ok"
     assert "capture/detector inactive" not in result["health"]["reasons"]
@@ -471,6 +480,7 @@ def _fresh_health(monkeypatch, tmp_path, cfg=None):
             "spool_bytes": 0,
         },
     )
+    _mock_healthy_disk(monkeypatch)
     return cfg
 
 
