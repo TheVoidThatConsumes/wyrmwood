@@ -17,6 +17,11 @@ from wyrm.util import mac_norm, ts_to_iso
 
 MAX_DEV_COUNTERS = 20_000
 MAX_BSSID_TABLES = 20_000
+# Consecutive observations of a new RSN digest before _security_change_alert
+# re-baselines. A genuine one-time reconfiguration alerts once and then
+# adopts the new value; a lone (twin) frame never reaches this count, so it
+# cannot silently become the new baseline.
+_RSN_REBASELINE_OBSERVATIONS = 2
 # 802.11 sequence numbers are 12 bits. A deauth behind the AP's counter by at
 # least this tolerance (but less than half the space, i.e. not a wrap) is
 # treated as forged; a few frames of capture reordering are tolerated.
@@ -207,6 +212,9 @@ class Detector:
         self._fingerprints: dict[str, set[str]] = {}
         self._rsn_digests: dict[str, str | None] = {}
         self._rsn_summaries: dict[str, dict | None] = {}
+        # Debounced re-baseline state for _security_change_alert: per-BSSID
+        # (candidate digest, consecutive count).
+        self._rsn_pending: dict[str, tuple[str | None, int]] = {}
         self._signals: dict[str, deque] = defaultdict(
             lambda: deque(maxlen=20)
         )
@@ -389,6 +397,7 @@ class Detector:
             (self._fingerprints, MAX_BSSID_TABLES),
             (self._rsn_digests, MAX_BSSID_TABLES),
             (self._rsn_summaries, MAX_BSSID_TABLES),
+            (self._rsn_pending, MAX_BSSID_TABLES),
             (self._signals, MAX_BSSID_TABLES),
             (self._channels, MAX_BSSID_TABLES),
             (self._beacons, MAX_BSSID_TABLES),
@@ -1602,6 +1611,8 @@ class Detector:
             # Populate the decoded baseline if it came from unsummarised
             # persistent state (known_devices carries only the digest).
             self._rsn_summaries.setdefault(bssid, summary)
+            # Back on the baseline: cancel any in-flight re-baseline candidate.
+            self._rsn_pending.pop(bssid, None)
             return None
         previous_summary = self._rsn_summaries.get(bssid)
         changed: list[str] = []
@@ -1624,6 +1635,21 @@ class Detector:
                 return None
         else:
             changed = ["rsn_element"]
+        # Debounced re-baseline: alert on a genuine change, then adopt the new
+        # digest as the baseline once it has been seen consecutively. This
+        # prevents a single reconfiguration from alerting on every subsequent
+        # beacon forever, while a lone (twin) frame never re-baselines.
+        pending = self._rsn_pending.get(bssid)
+        if pending is not None and pending[0] == digest:
+            pending = (digest, pending[1] + 1)
+            self._rsn_pending[bssid] = pending
+            if pending[1] >= _RSN_REBASELINE_OBSERVATIONS:
+                self._rsn_digests[bssid] = digest
+                self._rsn_summaries[bssid] = summary
+                self._rsn_pending.pop(bssid, None)
+                return None
+        else:
+            self._rsn_pending[bssid] = (digest, 1)
         key = ("SECURITY_CHANGE", bssid)
         last = self._last_alert.get(key)
         if last is not None and ts - last < self.config.window_seconds:

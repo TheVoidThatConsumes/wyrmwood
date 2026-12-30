@@ -1161,6 +1161,24 @@ def test_security_change_is_always_on_and_throttled():
     assert evidence["observed"]["mfpc"] is True
 
 
+def test_security_change_rebaselines_after_a_change():
+    # A one-time RSN change must alert once and then adopt the new digest as
+    # the baseline, not re-alert on every subsequent beacon (which is what the
+    # pre-debounce baseline did and flooded the queue).
+    rsn_a = bytes.fromhex("0100000fac040100000fac040100000fac020000")
+    rsn_b = bytes.fromhex("0100000fac040100000fac040100000fac028000")
+    packets = [beacon_ext("Corp", bssid=AP, ts=1000, rsn=rsn_a)]
+    for i in range(1, 20):
+        packets.append(
+            beacon_ext("Corp", bssid=AP, ts=1000 + i * 20, rsn=rsn_b)
+        )
+    alerts = [
+        a for a in detect_packets(packets, DetectionConfig(window_seconds=10))
+        if a.type == "SECURITY_CHANGE"
+    ]
+    assert len(alerts) == 1
+
+
 def test_process_pcap_keeps_alerts_before_a_truncated_record(monkeypatch):
     from wyrmtap import WirelessError
     from wyrm_ids import detector as detector_mod
